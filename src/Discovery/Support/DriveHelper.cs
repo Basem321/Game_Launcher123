@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-namespace RadialLauncher.Discovery.Util;
+namespace RadialLauncher.Discovery.Support;
 
 public static class DriveHelper
 {

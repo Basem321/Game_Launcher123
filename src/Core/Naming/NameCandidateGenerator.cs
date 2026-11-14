@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace RadialLauncher.Discovery.Util;
+namespace RadialLauncher.Core.Naming;
 
 public sealed record NameCandidate(string Name, bool Reduced, string Kind);
 

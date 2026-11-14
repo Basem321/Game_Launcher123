@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace RadialLauncher.Discovery.Util;
+namespace RadialLauncher.Core.Naming;
 
 public static class NameCleaner
 {

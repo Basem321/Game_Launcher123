@@ -87,12 +87,12 @@ namespace RadialLauncher
             }
         }
 
-        public static List<Discovery.SteamSearchResult> GetAlternativeMatches(string title)
+        public static List<SteamSearchResult> GetAlternativeMatches(string title)
         {
             string key = CleanGameTitle(title);
             if (!_cache.TryGetValue(key, out var media) || media.AlternativeSteamMatches == null)
-                return new List<Discovery.SteamSearchResult>();
-            return media.AlternativeSteamMatches.Select(match => new Discovery.SteamSearchResult(
+                return new List<SteamSearchResult>();
+            return media.AlternativeSteamMatches.Select(match => new SteamSearchResult(
                 match.AppId,
                 match.Name,
                 $"https://cdn.akamai.steamstatic.com/steam/apps/{match.AppId}/header.jpg"))

@@ -2,7 +2,7 @@
 using System;
 using System.Linq;
 
-namespace RadialLauncher.Discovery.Util;
+namespace RadialLauncher.Core.Naming;
 
 public static class NameMatchRules
 {

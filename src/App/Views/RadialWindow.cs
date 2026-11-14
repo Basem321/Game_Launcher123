@@ -742,7 +742,7 @@ namespace RadialLauncher
 
         void OpenFixMatchDialog(ItemConfig item, int sliceIndex)
         {
-            var detected = new Discovery.DetectedGame(
+            var detected = new DetectedGame(
                 Name: item.Label,
                 Source: item.Source ?? "Manual",
                 LaunchTarget: item.Path,

@@ -3,7 +3,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace RadialLauncher.Discovery.Util;
+namespace RadialLauncher.Core.Naming;
 
 public static class NameNormalizer
 {

@@ -1,7 +1,7 @@
 #nullable enable
 using System;
 
-namespace RadialLauncher.Discovery.Util;
+namespace RadialLauncher.Core.Naming;
 
 /// <summary>
 /// Decides whether a discovered entry is a real game. Steam and IGDB are the two

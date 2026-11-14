@@ -1,7 +1,7 @@
 using System.IO;
 using RadialLauncher.Discovery.Util;
 
-namespace RadialLauncher.Discovery;
+namespace RadialLauncher.Core.Models;
 
 public record DetectedGame(
     string Name,

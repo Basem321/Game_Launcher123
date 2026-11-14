@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace RadialLauncher.Discovery;
+namespace RadialLauncher.Core.Abstractions;
 
 public interface IGameProvider
 {

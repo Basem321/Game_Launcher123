@@ -1,0 +1,15 @@
+global using System;
+global using System.Collections.Generic;
+global using System.IO;
+global using System.Linq;
+global using System.Threading;
+global using System.Threading.Tasks;
+global using Xunit;
+global using RadialLauncher;
+global using RadialLauncher.Core.Abstractions;
+global using RadialLauncher.Core.Models;
+global using RadialLauncher.Core.Naming;
+global using RadialLauncher.Core.Parsing;
+global using RadialLauncher.Discovery;
+global using RadialLauncher.Discovery.Providers;
+global using RadialLauncher.Discovery.Support;

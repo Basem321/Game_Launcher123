@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace RadialLauncher.Discovery.Util;
+namespace RadialLauncher.Core.Parsing;
 
 /// <summary>
 /// Simple Valve Data Format (VDF/ACF) parser.
