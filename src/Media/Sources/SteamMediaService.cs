@@ -9,54 +9,6 @@ using System.Threading.Tasks;
 
 namespace RadialLauncher
 {
-    public class GameMediaInfo
-    {
-        public string Title { get; set; }
-        public string AppId { get; set; }
-        public string IgdbGameId { get; set; }
-        public string Genre { get; set; }
-        public string Description { get; set; }
-        public string HeroUrl { get; set; }      // 1920x620 wide cinematic art (online URL)
-        public string LogoUrl { get; set; }      // transparent logo png (online URL)
-        public string CoverUrl { get; set; }     // vertical 600x900 cover (online URL)
-        public string VideoUrl { get; set; }     // HLS m3u8 or MP4 streaming URL or YouTube id (never saved to disk)
-        public string VideoType { get; set; }    // "hls" | "mp4" | "youtube"
-        public List<string> VideoIds { get; set; } = new List<string>(); // alternate videos (YouTube ids) tried when the first fails
-        public string Source { get; set; }       // "Steam" | "IGDB" | "Local"
-        public string PosterUrl { get; set; }    // Poster / header image URL
-        public string LocalLogoPath { get; set; }
-        public string LocalHeroPath { get; set; }
-        public DateTime CachedAt { get; set; }
-        public int LookupVersion { get; set; }
-        public List<GameMediaImageCandidate> BackgroundCandidates { get; set; } = new List<GameMediaImageCandidate>();
-        public List<SteamMediaAlternative> AlternativeSteamMatches { get; set; } = new List<SteamMediaAlternative>();
-        public string ImageSource { get; set; }
-        public string VideoSource { get; set; }
-        public string SteamGridDbGameId { get; set; }
-        public string DominantColor { get; set; } = "#191624";
-        public bool IsPanoramicBackground { get; set; }
-        public string SteamLookupResult { get; set; }
-        public string IgdbLookupResult { get; set; }
-        public string SteamGridDbLookupResult { get; set; }
-    }
-
-    public class GameMediaImageCandidate
-    {
-        public string Url { get; set; }
-        public string Source { get; set; }
-        public bool IsPanoramicFallback { get; set; }
-        public int Width { get; set; }
-        public int Height { get; set; }
-        public double Score { get; set; }
-    }
-
-    public class SteamMediaAlternative
-    {
-        public string AppId { get; set; }
-        public string Name { get; set; }
-        public double Similarity { get; set; }
-    }
-
     public static class SteamMediaService
     {
         private static readonly HttpClient _http = new HttpClient();

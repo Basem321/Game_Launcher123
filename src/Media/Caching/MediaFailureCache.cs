@@ -8,15 +8,6 @@ using System.Text.Json;
 
 namespace RadialLauncher;
 
-public enum MediaFailureKind
-{
-    NotFound,      // provider answered, but no qualifying match -> cached 7 days
-    NetworkError,  // connection / timeout / 5xx -> cached 24 hours
-    RateLimited,   // 429 -> cached 24 hours
-    InvalidKey,    // 401 / 403 -> cached 24 hours (cleared on key change)
-    NotAGame       // Steam AND IGDB both answered "unknown" -> dropped for 30 days
-}
-
 /// <summary>
 /// Per (UniqueId + source) failure cache. Prevents hammering providers for games
 /// that already failed recently. Persisted to %APPDATA%\RadialLauncher\cache_failures.json.

@@ -14,19 +14,6 @@ using RadialLauncher.Discovery.Util;
 
 namespace RadialLauncher.Discovery;
 
-public record ResolutionResult(
-    string? AppId,
-    string DisplayName,
-    double Confidence,
-    string Method
-);
-
-public record SteamSearchResult(
-    string AppId,
-    string Name,
-    string CapsuleUrl
-);
-
 public static class SteamIdResolver
 {
     private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(8) };
@@ -39,14 +26,6 @@ public static class SteamIdResolver
 
     public static readonly TimeSpan PositiveMatchTtl = TimeSpan.FromDays(30);
     public static readonly TimeSpan NegativeMatchTtl = TimeSpan.FromDays(3);
-
-    public class OverrideEntry
-    {
-        public string AppId { get; set; } = "";
-        public string DisplayName { get; set; } = "";
-        public string IgdbGameId { get; set; } = "";
-        public string SteamGridDbGameId { get; set; } = "";
-    }
 
     /// <summary>Steam's placeholder "Spacewar" AppID. It ships with the client as a sandbox entry,
     /// so it must never be trusted as a real match for an installed game.</summary>
@@ -62,16 +41,6 @@ public static class SteamIdResolver
     private static readonly Regex IniAppIdPattern = new(
         @"^\s*(appid|AppId)\s*=\s*(\d+)",
         RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Compiled);
-
-    public class CachedResolution
-    {
-        public string? AppId { get; set; }
-        public string DisplayName { get; set; } = "";
-        public double Confidence { get; set; }
-        public string Method { get; set; } = "";
-        public DateTime CachedAt { get; set; } = DateTime.UtcNow;
-        public int ResolverVersion { get; set; }
-    }
 
     private const int CurrentResolverVersion = 2;
 
