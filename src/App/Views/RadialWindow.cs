@@ -25,11 +25,8 @@ namespace RadialLauncher
         readonly Grid _root;
         readonly WheelView _view;
         readonly HeroCardView _heroCard;
-        readonly Image _bgPrimary;
-        readonly Image _bgSecondary;
-        readonly Border _bgOverlay;
-        bool _isPrimaryActive = true;
-        string _currentBgUrl = "";
+        readonly BackgroundTransitionManager _bgManager;
+        readonly RadialKeyboardHandler _keyboardHandler;
         bool _viewNeedsRedraw = true;
 
         Grid _loadingOverlay;
@@ -118,34 +115,26 @@ namespace RadialLauncher
             _view.Center = new Point(cx, cy);
             _view.SetPage(_pages[0], 0);
 
-            // Both image elements fill the entire grid. Their sources are fully decoded before
-            // crossfading so an old image remains visible until the new one is ready.
-            _bgPrimary = new Image
-            {
-                Stretch = Stretch.UniformToFill,
-                Opacity = 1,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch
-            };
-            _bgSecondary = new Image
-            {
-                Stretch = Stretch.UniformToFill,
-                Opacity = 0,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch
-            };
-
-            _bgOverlay = new Border();
-            var readabilityGradient = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(1, 0)
-            };
-            readabilityGradient.GradientStops.Add(new GradientStop(Color.FromArgb(64, 0, 0, 0), 0.0));
-            readabilityGradient.GradientStops.Add(new GradientStop(Color.FromArgb(140, 0, 0, 0), 0.22));
-            readabilityGradient.GradientStops.Add(new GradientStop(Color.FromArgb(140, 0, 0, 0), 0.78));
-            readabilityGradient.GradientStops.Add(new GradientStop(Color.FromArgb(64, 0, 0, 0), 1.0));
-            _bgOverlay.Background = readabilityGradient;
+            _bgManager = new BackgroundTransitionManager();
+            _keyboardHandler = new RadialKeyboardHandler(
+                () => _closing,
+                () => _history.Count > 0,
+                GoBack,
+                CloseWheel,
+                () => _hover,
+                LaunchSlice,
+                () => _group.Center,
+                OpenGamble,
+                ToggleOrder,
+                OpenWrapped,
+                OpenTimeline,
+                StartPTT,
+                keyboardCycling,
+                () => _pages.Count,
+                () => _page,
+                SetPage,
+                () => _pages != null && _page < _pages.Count ? _pages[_page].Count : 0
+            );
 
             // Layer 1: Hero Card View positioned at the right
             _heroCard = new HeroCardView();
@@ -182,10 +171,10 @@ namespace RadialLauncher
             closeBox.MouseLeftButtonUp += (snd, ea) => CloseWheel();
 
             _root = new Grid();
-            _root.Background = BuildBackgroundGradient(Color.FromRgb(25, 22, 36));
-            _root.Children.Add(_bgPrimary);
-            _root.Children.Add(_bgSecondary);
-            _root.Children.Add(_bgOverlay);
+            _root.Background = BackgroundTransitionManager.BuildBackgroundGradient(Color.FromRgb(25, 22, 36));
+            _root.Children.Add(_bgManager.PrimaryImage);
+            _root.Children.Add(_bgManager.SecondaryImage);
+            _root.Children.Add(_bgManager.Overlay);
             _root.Children.Add(_view);
             _root.Children.Add(_heroCard);
             _root.Children.Add(closeBox);
@@ -811,72 +800,7 @@ namespace RadialLauncher
 
         void OnKeyDown(object sender, KeyEventArgs e)
         {
-            if (_closing) return;
-            Key k = e.Key;
-            switch (k)
-            {
-                case Key.Escape:
-                    if (_history.Count > 0) GoBack();
-                    else CloseWheel();
-                    e.Handled = true;
-                    break;
-
-                case Key.Back:
-                    if (_history.Count > 0) { GoBack(); e.Handled = true; }
-                    break;
-
-                case Key.Enter:
-                    if (_hover >= 0) { LaunchSlice(_hover); e.Handled = true; }
-                    break;
-
-                case Key.G:
-                case Key.Space:
-                    if ((_group.Center ?? "") == "gamble") { OpenGamble(); e.Handled = true; }
-                    break;
-
-                case Key.C:
-                    ToggleOrder(); e.Handled = true; break;
-
-                case Key.W:
-                    OpenWrapped(); e.Handled = true; break;
-
-                case Key.T:
-                    OpenTimeline(); e.Handled = true; break;
-
-                case Key.V:
-                    StartPTT(); e.Handled = true; break;
-
-                case Key.Left:
-                    keyboardCycling(-1);
-                    e.Handled = true;
-                    break;
-
-                case Key.Right:
-                    keyboardCycling(1);
-                    e.Handled = true;
-                    break;
-
-                case Key.PageDown:
-                    if (_pages.Count > 1) { SetPage(_page + 1); e.Handled = true; }
-                    break;
-
-                case Key.PageUp:
-                    if (_pages.Count > 1) { SetPage(_page - 1); e.Handled = true; }
-                    break;
-
-            }
-
-            // Number keys 1..n launch directly
-            if (k >= Key.D1 && k <= Key.D9)
-            {
-                int idx = (int)(k - Key.D1);
-                if (idx < _pages[_page].Count) { LaunchSlice(idx); e.Handled = true; }
-            }
-            else if (k >= Key.NumPad1 && k <= Key.NumPad9)
-            {
-                int idx = (int)(k - Key.NumPad1);
-                if (idx < _pages[_page].Count) { LaunchSlice(idx); e.Handled = true; }
-            }
+            _keyboardHandler.HandleKeyDown(e);
         }
 
         void keyboardCycling(int dir)
@@ -1069,89 +993,7 @@ namespace RadialLauncher
 
         void CrossfadeBackground(string url, bool panoramic = false, string dominantColor = null)
         {
-            if (string.IsNullOrEmpty(url) || url == _currentBgUrl) return;
-            _currentBgUrl = url;
-
-            try
-            {
-                Uri uri;
-                if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                    url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Remote URL — not ideal but keep as fallback
-                    uri = new Uri(url, UriKind.Absolute);
-                }
-                else
-                {
-                    // Local file path (most common case after DownloadAndCacheImageAsync)
-                    // Use UriBuilder for guaranteed file:// scheme
-                    var fi = new System.IO.FileInfo(url);
-                    if (!fi.Exists) return;
-                    uri = new Uri(fi.FullName);
-                }
-
-                BitmapImage bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.UriSource = uri;
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.EndInit();
-                bmp.Freeze();
-
-                // We are on the UI thread. Keep the previous frame until this decode completes.
-                _root.Background = BuildBackgroundGradient(ParseColor(dominantColor));
-                DoApplyCrossfade(bmp, panoramic);
-            }
-            catch { }
-        }
-
-        static Brush BuildBackgroundGradient(Color dominant)
-        {
-            Color edge = Color.FromArgb(255,
-                (byte)(dominant.R * 0.28), (byte)(dominant.G * 0.28), (byte)(dominant.B * 0.28));
-            var gradient = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(1, 1)
-            };
-            gradient.GradientStops.Add(new GradientStop(edge, 0));
-            gradient.GradientStops.Add(new GradientStop(dominant, 0.5));
-            gradient.GradientStops.Add(new GradientStop(edge, 1));
-            return gradient;
-        }
-
-        static Color ParseColor(string value)
-        {
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(value))
-                    return (Color)ColorConverter.ConvertFromString(value);
-            }
-            catch { }
-            return Color.FromRgb(25, 22, 36);
-        }
-
-        void DoApplyCrossfade(BitmapSource bmp, bool panoramic)
-        {
-            // Must be called on the UI thread
-            Image incoming = _isPrimaryActive ? _bgSecondary : _bgPrimary;
-            Image outgoing  = _isPrimaryActive ? _bgPrimary   : _bgSecondary;
-
-            incoming.Stretch = panoramic ? Stretch.Uniform : Stretch.UniformToFill;
-            incoming.Source = bmp;
-
-            DoubleAnimation fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(420))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            DoubleAnimation fadeOut = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(420))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-
-            incoming.BeginAnimation(UIElement.OpacityProperty, fadeIn);
-            outgoing.BeginAnimation(UIElement.OpacityProperty, fadeOut);
-
-            _isPrimaryActive = !_isPrimaryActive;
+            _bgManager.ApplyCrossfade(url, _root, panoramic, dominantColor);
         }
 
         void SetPage(int page)
