@@ -1,685 +1,132 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Windows.Media;   // Color (accent parsing)
+using System.Windows.Media;
+using RadialLauncher.App.Theming;
+using RadialLauncher.Core.Models;
+using RadialLauncher.Core.Wheel;
+using RadialLauncher.Infrastructure.Storage;
+using RadialLauncher.Infrastructure.Windows;
 
-namespace RadialLauncher
+namespace RadialLauncher;
+
+/// <summary>
+/// Static facade for wheel configuration, settings, theming, and launching.
+/// Delegates specialized concerns to WheelConfigLoader, ProcessLauncher,
+/// PlaytimeTracker, ColorHelper, and WheelPaginator.
+/// </summary>
+public static class Config
 {
-    public static class Config
+    public class UITheme : RadialLauncher.App.Theming.UITheme
     {
-        static readonly string[] LaunchableExtensions =
-            { ".lnk", ".exe", ".url", ".bat", ".cmd", ".msc" };
+    }
 
-        // ------------------------------------------------------------------
-        // Entry point: figure out what the user right-clicked / passed
-        // ------------------------------------------------------------------
-        public static GroupConfig Load(string target)
+    public static string GroupsRoot => WheelConfigLoader.GroupsRoot;
+
+    public static GroupConfig Load(string target) =>
+        WheelConfigLoader.Load(target);
+
+    public static GroupConfig FromJsonFile(string jsonPath) =>
+        WheelConfigLoader.FromJsonFile(jsonPath);
+
+    public static GroupConfig SingleFile(string file) =>
+        WheelConfigLoader.SingleFile(file);
+
+    public static GroupConfig LoadGamesHub() =>
+        WheelConfigLoader.LoadGamesHub();
+
+    public static GroupConfig? LoadSubWheel(string name, GroupConfig from) =>
+        WheelConfigLoader.LoadSubWheel(name, from);
+
+    public static GroupConfig? LoadHubWheel() =>
+        WheelConfigLoader.LoadHubWheel();
+
+    public static HashSet<string> ExcludedNonGameApps => WheelConfigLoader.ExcludedNonGameApps;
+
+    public static bool IsExcludedGame(string? label, string? path) =>
+        WheelConfigLoader.IsExcludedGame(label, path);
+
+    public static List<ItemConfig> AllGames() =>
+        WheelConfigLoader.AllGames();
+
+    public static Dictionary<string, double> Playtime =>
+        PlaytimeTracker.GetPlaytime(GroupsRoot);
+
+    public static double MinutesFor(string label) =>
+        PlaytimeTracker.MinutesFor(label, GroupsRoot);
+
+    public static string NormalizeKey(string s) =>
+        PlaytimeTracker.NormalizeKey(s);
+
+    public static string? ArtFor(string label) =>
+        WheelConfigLoader.ArtFor(label);
+
+    public static Color AverageColor(string imageFile) =>
+        ColorHelper.AverageColor(imageFile);
+
+    public static Color EnrichAccent(Color c) =>
+        ColorHelper.EnrichAccent(c);
+
+    public static void LogLaunch(string label) =>
+        PlaytimeTracker.LogLaunch(label, GroupsRoot);
+
+    public static string? FindWheelFor(string label) =>
+        WheelConfigLoader.FindWheelFor(label);
+
+    public static List<KeyValuePair<string, double>> TopPlaytime(int count) =>
+        PlaytimeTracker.TopPlaytime(count, GroupsRoot);
+
+    public static string HoursText(double minutes) =>
+        PlaytimeTracker.HoursText(minutes);
+
+    public static List<List<ItemConfig>> SplitPages(List<ItemConfig> items, out int perPage) =>
+        WheelPaginator.SplitPages(items, out perPage);
+
+    public static Color AccentColor(string hex) =>
+        ColorHelper.AccentColor(hex);
+
+    public static void SortNatural(List<ItemConfig> items) =>
+        WheelConfigLoader.SortNatural(items);
+
+    public static string? ShortcutTarget(string lnkPath) =>
+        ShortcutResolver.Resolve(lnkPath);
+
+    public static bool IsHelperExecutable(string exePath) =>
+        ProcessLauncher.IsHelperExecutable(exePath);
+
+    public static string? FindExecutableInFolder(string dir) =>
+        ProcessLauncher.FindExecutableInFolder(dir);
+
+    public static void Launch(ItemConfig item) =>
+        ProcessLauncher.Launch(item);
+
+    public static void MessageBox(string message, bool warning)
+    {
+        System.Windows.MessageBox.Show(
+            message,
+            "Radial Launcher",
+            System.Windows.MessageBoxButton.OK,
+            warning ? System.Windows.MessageBoxImage.Warning : System.Windows.MessageBoxImage.Information);
+    }
+
+    private static readonly List<System.Windows.Media.MediaPlayer> _sounds = new();
+
+    public static void PlaySound(string file)
+    {
+        if (!UITheme.Cur.Sounds || string.IsNullOrEmpty(file)) return;
+        try
         {
-            UITheme.Load();
-            if (string.IsNullOrEmpty(target) || target.Equals("--demo", StringComparison.OrdinalIgnoreCase))
-            {
-                return LoadGamesHub();
-            }
-
-            if (target.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                return FromJsonFile(target);
-
-            if (Directory.Exists(target))
-                return FromFolder(target);
-
-            if (File.Exists(target))
-            {
-                string ext = System.IO.Path.GetExtension(target);
-                if (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase))
-                {
-                    string resolved = ShortcutTarget(target);
-                    if (!string.IsNullOrEmpty(resolved))
-                    {
-                        if (Directory.Exists(resolved)) return FromFolder(resolved);
-                        if (File.Exists(resolved)) return SingleFile(resolved);
-                    }
-                    return SingleFile(target);
-                }
-                return SingleFile(target);
-            }
-
-            throw new FileNotFoundException("Nothing found at \"" + target + "\"");
+            string p = file;
+            if (!Path.IsPathRooted(p)) p = Path.Combine(GroupsRoot, p);
+            if (!File.Exists(p)) return;
+            var m = new System.Windows.Media.MediaPlayer();
+            m.Open(new Uri(p));
+            m.Volume = 0.6;
+            m.Play();
+            _sounds.Add(m);
+            if (_sounds.Count > 8) _sounds.RemoveRange(0, _sounds.Count - 8);
         }
-
-        // ------------------------------------------------------------------
-        // Folder -> wheel of everything launchable inside it
-        // ------------------------------------------------------------------
-        static GroupConfig FromFolder(string folder)
-        {
-            string ini = Path.Combine(folder, "radial.json");
-            if (File.Exists(ini)) return FromJsonFile(ini);
-
-            GroupConfig group = new GroupConfig();
-            group.Name = LastSegment(folder);
-            group.IconPath = folder;
-            group.Source = folder;
-
-            List<ItemConfig> files = new List<ItemConfig>();
-            List<ItemConfig> folders = new List<ItemConfig>();
-            var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            skip.Add("radial.json");
-            skip.Add("desktop.ini");
-            skip.Add("autorun.inf");
-            skip.Add("thumbs.db");
-
-            foreach (FileInfo fi in new DirectoryInfo(folder).GetFiles())
-            {
-                if ((fi.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
-                if (skip.Contains(fi.Name)) continue;
-                string ext = fi.Extension.ToLowerInvariant();
-                if (Array.IndexOf(LaunchableExtensions, ext) < 0) continue;
-                ItemConfig it = new ItemConfig();
-                it.Label = CleanLabel(fi.Name, ext);
-                it.Path = fi.FullName;
-                it.WorkingDir = fi.DirectoryName;
-                files.Add(it);
-            }
-
-            foreach (DirectoryInfo di in new DirectoryInfo(folder).GetDirectories())
-            {
-                if ((di.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
-                ItemConfig it = new ItemConfig();
-                it.Label = di.Name;
-                it.Path = di.FullName;
-                folders.Add(it);
-            }
-
-            SortNatural(files);
-            SortNatural(folders);
-            group.Items.AddRange(files);
-            group.Items.AddRange(folders);
-
-            if (group.Items.Count == 0)
-            {
-                // Nothing launchable in this folder: open Games Hub instead of dummy item
-                return LoadGamesHub();
-            }
-            return group;
-        }
-
-        // ------------------------------------------------------------------
-        // Config file: radial.json  (or any *.json group file)
-        // ------------------------------------------------------------------
-        public static IEnumerable<object> AsEnumerable(object obj)
-        {
-            if (obj is IEnumerable<object> seq) return seq;
-            if (obj is System.Collections.IEnumerable nonGen)
-                return nonGen.Cast<object>();
-            return null;
-        }
-
-        public static GroupConfig FromJsonFile(string jsonPath)
-        {
-            if (string.IsNullOrWhiteSpace(jsonPath) || !File.Exists(jsonPath))
-                return LoadGamesHub();
-
-            Dictionary<string, object> root = null;
-            try
-            {
-                JavaScriptSerializer ser = new JavaScriptSerializer();
-                object des = ser.DeserializeObject(File.ReadAllText(jsonPath));
-                root = des as Dictionary<string, object>;
-            }
-            catch { }
-
-            if (root == null)
-            {
-                // Graceful fallback on bad or invalid JSON
-                return LoadGamesHub();
-            }
-
-            string dir = Path.GetDirectoryName(System.IO.Path.GetFullPath(jsonPath)) ?? "";
-            GroupConfig group = new GroupConfig();
-            group.Source = jsonPath;
-            group.Name = ValueStr(root, "group");
-            if (string.IsNullOrEmpty(group.Name))
-                group.Name = ValueStr(root, "name");
-            if (string.IsNullOrEmpty(group.Name))
-                group.Name = System.IO.Path.GetFileNameWithoutExtension(jsonPath);
-
-            string accent = ValueStr(root, "accent");
-            if (!string.IsNullOrEmpty(accent)) group.Accent = accent;
-
-            string theme = ValueStr(root, "theme");
-            if (!string.IsNullOrEmpty(theme)) group.Theme = theme;
-
-            string center = ValueStr(root, "center");
-            if (!string.IsNullOrEmpty(center))
-            {
-                string c = center.Trim().ToLowerInvariant();
-                group.Center = c;
-            }
-
-            string icon = ValueStr(root, "icon");
-            if (!string.IsNullOrEmpty(icon)) group.IconPath = ResolvePath(dir, icon);
-
-            object itemsObj;
-            if (root.TryGetValue("items", out itemsObj))
-            {
-                var arr = AsEnumerable(itemsObj);
-                if (arr != null)
-                {
-                    foreach (object o in arr)
-                    {
-                        Dictionary<string, object> it = o as Dictionary<string, object>;
-                        if (it == null) continue;
-
-                        string path = ValueStr(it, "path");
-                        string wheelRef = ValueStr(it, "wheel");
-                        if (string.IsNullOrEmpty(path) && string.IsNullOrEmpty(wheelRef)) continue;
-                        if (!string.IsNullOrEmpty(path))
-                            path = ResolvePath(dir, path);
-
-                        ItemConfig item = new ItemConfig();
-                        item.Path = path;
-                        item.Label = ValueStr(it, "label");
-                        if (string.IsNullOrEmpty(item.Label))
-                            item.Label = ValueStr(it, "name");
-                        if (string.IsNullOrEmpty(item.Label) && !string.IsNullOrEmpty(path))
-                            item.Label = CleanLabel(System.IO.Path.GetFileName(path), System.IO.Path.GetExtension(path));
-                        item.Args = ValueStr(it, "args");
-                        string wd = ValueStr(it, "workingDir");
-                        item.WorkingDir = string.IsNullOrEmpty(wd) ? null : ResolvePath(dir, wd);
-                        string ic = ValueStr(it, "icon");
-                        item.IconPath = string.IsNullOrEmpty(ic) ? null : ResolvePath(dir, ic);
-                        item.Wheel = ValueStr(it, "wheel");
-                        item.Date = ValueStr(it, "date");
-                        item.Universe = ValueStr(it, "universe");
-                        item.Desc = ValueStr(it, "desc");
-
-                        // franchise: rest of the series as sub-slices
-                        object frObj;
-                        if (it.TryGetValue("franchise", out frObj))
-                        {
-                            var frArr = AsEnumerable(frObj);
-                            if (frArr != null)
-                            {
-                                List<ItemConfig> fr = new List<ItemConfig>();
-                                foreach (object fo in frArr)
-                                {
-                                    Dictionary<string, object> fd = fo as Dictionary<string, object>;
-                                    if (fd == null) continue;
-                                    string fp = ValueStr(fd, "path");
-                                    if (string.IsNullOrEmpty(fp)) continue;
-                                    ItemConfig ci = new ItemConfig();
-                                    ci.Path = ResolvePath(dir, fp);
-                                    ci.Label = ValueStr(fd, "label");
-                                    if (string.IsNullOrEmpty(ci.Label))
-                                        ci.Label = ValueStr(fd, "name");
-                                    if (string.IsNullOrEmpty(ci.Label))
-                                        ci.Label = CleanLabel(System.IO.Path.GetFileName(ci.Path),
-                                            System.IO.Path.GetExtension(ci.Path));
-                                    string ciIcon = ValueStr(fd, "icon");
-                                    ci.IconPath = string.IsNullOrEmpty(ciIcon) ? null : ResolvePath(dir, ciIcon);
-                                    ci.Date = ValueStr(fd, "date");
-                                    fr.Add(ci);
-                                }
-                                if (fr.Count > 0) item.Franchise = fr;
-                            }
-                        }
-
-                        group.Items.Add(item);
-                    }
-                }
-            }
-
-            if (group.Items.Count == 0)
-            {
-                return LoadGamesHub();
-            }
-            return group;
-        }
-
-        // ------------------------------------------------------------------
-        // A single file icon was clicked: wheel with useful actions
-        // ------------------------------------------------------------------
-        static GroupConfig SingleFile(string file)
-        {
-            GroupConfig group = new GroupConfig();
-            group.Name = System.IO.Path.GetFileNameWithoutExtension(file);
-            group.IconPath = file;
-            group.Source = file;
-
-            ItemConfig open = new ItemConfig();
-            open.Label = "Open";
-            open.Path = file;
-            group.Items.Add(open);
-
-            ItemConfig reveal = new ItemConfig();
-            reveal.Label = "Show in Folder";
-            reveal.Path = "C:\\Windows\\explorer.exe";
-            reveal.Args = "/select,\"" + file + "\"";
-            group.Items.Add(reveal);
-            return group;
-        }
-
-        // ------------------------------------------------------------------
-        // Games Hub (automatically populated by GameDiscoveryService)
-        // ------------------------------------------------------------------
-        public static GroupConfig LoadGamesHub()
-        {
-            UITheme.Load();
-            GroupConfig group = new GroupConfig();
-            group.Name = "Games";
-            group.Accent = "#A855F7";
-            group.Theme = "neon";
-            group.Source = null;
-            group.Center = "gamble";
-
-            var detected = Discovery.GameDiscoveryService.GetLibrary();
-            foreach (var g in detected)
-            {
-                ItemConfig it = new ItemConfig();
-                it.Label = g.Name;
-                it.Path = g.LaunchTarget;
-                it.Args = g.LaunchArgs;
-                it.WorkingDir = g.InstallDir;
-                it.IconPath = !string.IsNullOrEmpty(g.ExePath) ? g.ExePath : (!string.IsNullOrEmpty(g.InstallDir) ? g.InstallDir : g.LaunchTarget);
-                it.SteamAppId = g.SteamAppId;
-                it.Source = g.Source;
-                it.UniqueId = g.UniqueId;
-                it.MediaLookupName = g.GetMediaLookupName();
-                group.Items.Add(it);
-            }
-
-            return group;
-        }
-
-        static void Add(GroupConfig group, string label, string path)
-        {
-            ItemConfig it = new ItemConfig();
-            it.Label = label;
-            it.Path = path;
-            group.Items.Add(it);
-        }
-
-        // ------------------------------------------------------------------
-        // Sub-wheel navigation + gamble helpers
-        // ------------------------------------------------------------------
-        public static string GroupsRoot
-        {
-            get
-            {
-                return Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                    "Game Groups");
-            }
-        }
-
-        /// <summary>Load a named wheel referenced by the hub ("wheel": "Action & Combat").
-        /// Looks next to the hub's config first, then in Game Groups.</summary>
-        public static GroupConfig LoadSubWheel(string name, GroupConfig from)
-        {
-            if (string.IsNullOrEmpty(name)) return null;
-            string[] candidates;
-            List<string> c = new List<string>();
-            try
-            {
-                string baseDir = string.IsNullOrEmpty(from.Source) || !File.Exists(from.Source)
-                    ? GroupsRoot
-                    : Path.GetDirectoryName(Path.GetFullPath(from.Source)) ?? GroupsRoot;
-                c.Add(Path.Combine(baseDir, name, "radial.json"));
-            }
-            catch { }
-            c.Add(Path.Combine(GroupsRoot, name, "radial.json"));
-            candidates = c.ToArray();
-            foreach (string cand in candidates)
-            {
-                try
-                {
-                    if (File.Exists(cand)) return FromJsonFile(cand);
-                }
-                catch { }
-            }
-            return null;
-        }
-
-        public static readonly HashSet<string> ExcludedNonGameApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "Antigravity", "Antigravity IDE", "Visual Studio", "Visual Studio Code",
-            "Visual Studio 2022", "Cursor", "Flowgorithm", "NetMod",
-            "Google Chrome", "Microsoft Edge", "Personal - Edge",
-            "Telegram", "Discord", "Internet Download Manager", "OBS Studio",
-            "OpenCode", "Firefox", "Opera", "Brave", "Spotify",
-            "VLC media player", "7-Zip", "WinRAR", "Notepad++", "Paint",
-            "Calculator", "Snipping Tool", "PowerShell", "Terminal", "Command Prompt",
-            "Steam", "Epic Games Launcher", "Riot Client", "Battle.net",
-            "EA", "Ubisoft Connect", "GOG GALAXY", "Language Selector", "language.changer",
-            "ValShop", "Settings", "Open", "Show in Folder", "Back", "Games"
-        };
-
-        public static bool IsExcludedGame(string label, string path)
-        {
-            if (string.IsNullOrWhiteSpace(label)) return true;
-
-            string clean = label.Trim();
-            if (ExcludedNonGameApps.Contains(clean)) return true;
-            if (clean.EndsWith(" Studio", StringComparison.OrdinalIgnoreCase)) return true;
-
-            if (!string.IsNullOrEmpty(path))
-            {
-                if (IsHelperExecutable(path)) return true;
-                try
-                {
-                    string fileName = Path.GetFileNameWithoutExtension(path);
-                    if (ExcludedNonGameApps.Contains(fileName)) return true;
-                }
-                catch { }
-            }
-
-            return false;
-        }
-
-        /// <summary>Every game in every generated wheel and discovered library (flattened, de-duplicated).
-        /// Used by the GAMBLE dice in the centre of the hub wheel.</summary>
-        public static List<ItemConfig> AllGames()
-        {
-            List<ItemConfig> pool = new List<ItemConfig>();
-            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            try
-            {
-                // Discovered games from GameDiscoveryService are the primary verified source of games
-                var detected = Discovery.GameDiscoveryService.GetLibrary();
-                if (detected != null && detected.Count > 0)
-                {
-                    foreach (var g in detected)
-                    {
-                        if (g == null || string.IsNullOrWhiteSpace(g.Name)) continue;
-                        if (IsExcludedGame(g.Name, g.LaunchTarget)) continue;
-
-                        ItemConfig it = new ItemConfig();
-                        it.Label = g.Name;
-                        it.Path = g.LaunchTarget;
-                        it.Args = g.LaunchArgs;
-                        it.WorkingDir = g.InstallDir;
-                        it.IconPath = !string.IsNullOrEmpty(g.ExePath) ? g.ExePath : (!string.IsNullOrEmpty(g.InstallDir) ? g.InstallDir : g.LaunchTarget);
-                        it.SteamAppId = g.SteamAppId;
-                        it.Source = g.Source;
-                        it.UniqueId = g.UniqueId;
-                        AddToPool(pool, seen, it);
-                    }
-                }
-            }
-            catch { }
-
-            // If discovery found no games, fallback to checking custom wheels in Game Groups
-            if (pool.Count == 0)
-            {
-                try
-                {
-                    string root = GroupsRoot;
-                    if (Directory.Exists(root))
-                    {
-                        foreach (string dir in Directory.GetDirectories(root))
-                        {
-                            string group = Path.GetFileName(dir);
-                            if (group.Equals("Games", StringComparison.OrdinalIgnoreCase)) continue; // hub itself
-                            string json = Path.Combine(dir, "radial.json");
-                            if (!File.Exists(json)) continue;
-                            GroupConfig g;
-                            try { g = FromJsonFile(json); } catch { continue; }
-                            foreach (ItemConfig it in g.Items)
-                            {
-                                AddToPool(pool, seen, it);
-                                if (it.Franchise != null)
-                                    foreach (ItemConfig ci in it.Franchise) AddToPool(pool, seen, ci);
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }
-
-            return pool;
-        }
-
-        static void AddToPool(List<ItemConfig> pool, HashSet<string> seen, ItemConfig it)
-        {
-            if (it == null || string.IsNullOrEmpty(it.Path)) return;
-            if (IsExcludedGame(it.Label, it.Path)) return;
-
-            string key = !string.IsNullOrEmpty(it.UniqueId) ? it.UniqueId : it.Path;
-            if (!seen.Add(key)) return;
-
-            string p = it.Path;
-            if (p.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".url", StringComparison.OrdinalIgnoreCase) ||
-                p.StartsWith("steam:", StringComparison.OrdinalIgnoreCase) ||
-                p.StartsWith("com.epicgames.launcher:", StringComparison.OrdinalIgnoreCase) ||
-                p.StartsWith("uplay:", StringComparison.OrdinalIgnoreCase) ||
-                p.StartsWith("battlenet:", StringComparison.OrdinalIgnoreCase) ||
-                p.StartsWith("origin:", StringComparison.OrdinalIgnoreCase) ||
-                p.StartsWith("goggalaxy:", StringComparison.OrdinalIgnoreCase) ||
-                p.StartsWith("shell:AppsFolder", StringComparison.OrdinalIgnoreCase) ||
-                p.StartsWith("http:", StringComparison.OrdinalIgnoreCase) ||
-                p.StartsWith("https:", StringComparison.OrdinalIgnoreCase))
-            {
-                pool.Add(it);
-            }
-        }
-
-        // ==================================================================
-        // UI theme  (Documents\Game Groups\theme.json, written by Theme Studio)
-        // ==================================================================
-        public class UITheme : RadialLauncher.App.Theming.UITheme
-        {
-        }
-
-        // ==================================================================
-        // Steam playtime, artwork and the personal launch log
-        // ==================================================================
-        public static Dictionary<string, double> Playtime =>
-            PlaytimeTracker.GetPlaytime(GroupsRoot);
-
-        /// <summary>Known playtime in minutes for a label (exact, then fuzzy).</summary>
-        public static double MinutesFor(string label) =>
-            PlaytimeTracker.MinutesFor(label, GroupsRoot);
-
-        /// <summary>Lowercase alphanumeric only ("Don't Sta.. Together" -> "dontstarvetogether").</summary>
-        public static string NormalizeKey(string s) =>
-            PlaytimeTracker.NormalizeKey(s);
-
-        static Dictionary<string, string> _artCache;
-        /// <summary>Local cover art downloaded by the generator (Art\<clean label>.jpg).</summary>
-        public static string ArtFor(string label)
-        {
-            if (string.IsNullOrEmpty(label)) return null;
-            if (_artCache == null) _artCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            string v;
-            if (_artCache.TryGetValue(label, out v)) return v;
-            string safe = CleanFileForArt(label);
-            string f = Path.Combine(GroupsRoot, "Art", safe + ".jpg");
-            v = File.Exists(f) ? f : null;
-            _artCache[label] = v;
-            return v;
-        }
-
-        static string CleanFileForArt(string s)
-        {
-            char[] bad = { '\\', '/', ':', '*', '?', '"', '<', '>', '|' };
-            foreach (char c in bad) s = s.Replace(c, ' ');
-            string[] parts = s.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            return string.Join(" ", parts);
-        }
-
-        public static System.Windows.Media.Color AverageColor(string imageFile) =>
-            ColorHelper.AverageColor(imageFile);
-
-        public static Color EnrichAccent(Color c) =>
-            ColorHelper.EnrichAccent(c);
-
-        /// <summary>Record a launch (month + count) for Gaming Wrapped.</summary>
-        public static void LogLaunch(string label) =>
-            PlaytimeTracker.LogLaunch(label, GroupsRoot);
-
-        /// <summary>Find the smallest wheel that contains a game (voice commands).</summary>
-        public static string FindWheelFor(string label)
-        {
-            if (string.IsNullOrEmpty(label)) return null;
-            string lo = label.Trim().ToLowerInvariant();
-            string best = null; int bestCount = int.MaxValue;
-            try
-            {
-                string root = GroupsRoot;
-                if (Directory.Exists(root))
-                {
-                    foreach (string dir in Directory.GetDirectories(root))
-                    {
-                        string name = Path.GetFileName(dir);
-                        if (name.Equals("Games", StringComparison.OrdinalIgnoreCase)) continue;
-                        string json = Path.Combine(dir, "radial.json");
-                        if (!File.Exists(json)) continue;
-                        GroupConfig g;
-                        try { g = FromJsonFile(json); } catch { continue; }
-                        if (g.Items.Count == 0) continue;
-                        bool hit = false;
-                        foreach (ItemConfig it in g.Items)
-                        {
-                            if (it.Label.ToLowerInvariant().Equals(lo)) { hit = true; break; }
-                            if (it.Franchise != null)
-                            {
-                                foreach (ItemConfig ci in it.Franchise)
-                                    if (ci.Label.ToLowerInvariant().Equals(lo)) { hit = true; break; }
-                            }
-                            if (hit) break;
-                        }
-                        if (hit && g.Items.Count < bestCount) { best = name; bestCount = g.Items.Count; }
-                    }
-                }
-            }
-            catch { }
-            return best;
-        }
-
-        // ------------------------------------------------------------------
-        // Sounds + Gaming Wrapped data
-        // ------------------------------------------------------------------
-        static readonly List<System.Windows.Media.MediaPlayer> _sounds =
-            new List<System.Windows.Media.MediaPlayer>();
-
-        public static void PlaySound(string file)
-        {
-            if (!UITheme.Cur.Sounds || string.IsNullOrEmpty(file)) return;
-            try
-            {
-                string p = file;
-                if (!Path.IsPathRooted(p)) p = Path.Combine(GroupsRoot, p);
-                if (!File.Exists(p)) return;
-                System.Windows.Media.MediaPlayer m = new System.Windows.Media.MediaPlayer();
-                m.Open(new Uri(p));
-                m.Volume = 0.6;
-                m.Play();
-                _sounds.Add(m);
-                if (_sounds.Count > 8) _sounds.RemoveRange(0, _sounds.Count - 8);
-            }
-            catch { }
-        }
-
-        /// <summary>Top games by Steam playtime for the Gaming Wrapped wheel.</summary>
-        public static List<KeyValuePair<string, double>> TopPlaytime(int count) =>
-            PlaytimeTracker.TopPlaytime(count, GroupsRoot);
-
-        /// <summary>Minutes formatted as hours, e.g. "12.4 h".</summary>
-        public static string HoursText(double minutes) =>
-            PlaytimeTracker.HoursText(minutes);
-
-        /// <summary>The hub wheel ("Games") when it exists.</summary>
-        public static GroupConfig LoadHubWheel()
-        {
-            try
-            {
-                string json = Path.Combine(GroupsRoot, "Games", "radial.json");
-                if (File.Exists(json)) return FromJsonFile(json);
-            }
-            catch { }
-            return null;
-        }
-
-        // ------------------------------------------------------------------
-        // Helpers
-        // ------------------------------------------------------------------
-        public static List<List<ItemConfig>> SplitPages(List<ItemConfig> items, out int perPage) =>
-            WheelPaginator.SplitPages(items, out perPage);
-
-        public static Color AccentColor(string hex) =>
-            ColorHelper.AccentColor(hex);
-
-        static string ValueStr(Dictionary<string, object> d, string key)
-        {
-            object v;
-            if (d.TryGetValue(key, out v) && v != null) return v.ToString();
-            return null;
-        }
-
-        static string ResolvePath(string baseDir, string path)
-        {
-            if (string.IsNullOrEmpty(path)) return null;
-            try
-            {
-                if (Path.IsPathRooted(path)) return System.IO.Path.GetFullPath(path);
-                return Path.Combine(baseDir, path);
-            }
-            catch { return path; }
-        }
-
-        static string CleanLabel(string fileName, string ext)
-        {
-            string label = fileName;
-            if (!string.IsNullOrEmpty(ext) &&
-                (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ||
-                 ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
-                 ext.Equals(".url", StringComparison.OrdinalIgnoreCase) ||
-                 ext.Equals(".bat", StringComparison.OrdinalIgnoreCase) ||
-                 ext.Equals(".cmd", StringComparison.OrdinalIgnoreCase) ||
-                 ext.Equals(".msc", StringComparison.OrdinalIgnoreCase)))
-            {
-                label = System.IO.Path.GetFileNameWithoutExtension(fileName);
-            }
-            return string.IsNullOrEmpty(label) ? fileName : label;
-        }
-
-        static string LastSegment(string path)
-        {
-            try { return System.IO.Path.GetFileName(System.IO.Path.GetFullPath(path.TrimEnd('\\'))); }
-            catch { return "Group"; }
-        }
-
-        public static void SortNatural(List<ItemConfig> items)
-        {
-            Comparison<ItemConfig> byLabel = delegate(ItemConfig a, ItemConfig b)
-            {
-                return Native.StrCmpLogicalW(a.Label, b.Label);
-            };
-            items.Sort(byLabel);
-        }
-
-        public static string ShortcutTarget(string lnkPath) =>
-            ShortcutResolver.Resolve(lnkPath);
-
-        public static bool IsHelperExecutable(string exePath) =>
-            ProcessLauncher.IsHelperExecutable(exePath);
-
-        public static string FindExecutableInFolder(string dir) =>
-            ProcessLauncher.FindExecutableInFolder(dir);
-
-        public static void Launch(ItemConfig item) =>
-            ProcessLauncher.Launch(item);
-
-        public static void MessageBox(string message, bool warning)
-        {
-            System.Windows.MessageBox.Show(
-                message,
-                "Radial Launcher",
-                System.Windows.MessageBoxButton.OK,
-                warning ? System.Windows.MessageBoxImage.Warning : System.Windows.MessageBoxImage.Information);
-        }
+        catch { }
     }
 }
