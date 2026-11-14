@@ -10,6 +10,7 @@ global using RadialLauncher.Core.Models;
 global using RadialLauncher.Core.Naming;
 global using RadialLauncher.Core.Parsing;
 global using RadialLauncher.Core.Wheel;
+global using RadialLauncher.App.Theming;
 global using RadialLauncher.Discovery;
 global using RadialLauncher.Discovery.Providers;
 global using RadialLauncher.Discovery.Support;
