@@ -6,35 +6,6 @@ using System.Windows.Media;   // Color (accent parsing)
 
 namespace RadialLauncher
 {
-    public class ItemConfig
-    {
-        public string Label;
-        public string Path;
-        public string IconPath;
-        public string Args;
-        public string WorkingDir;
-        public string Wheel;                    // open this sub-wheel instead of launching
-        public string Date;                     // release date (yyyy-MM-dd when known)
-        public string Desc;                     // short description
-        public string Universe;                 // multiverse tag on franchise primaries
-        public List<ItemConfig> Franchise;      // rest of the game series (pop-out slices)
-        public string SteamAppId;
-        public string Source;
-        public string UniqueId;
-        internal string MediaLookupName;
-    }
-
-    public class GroupConfig
-    {
-        public string Name;
-        public string IconPath;
-        public string Accent = "#FF7A2E";
-        public string Theme;
-        public string Source;
-        public string Center;                   // "gamble" | "back" | null (close)
-        public List<ItemConfig> Items = new List<ItemConfig>();
-    }
-
     public static class Config
     {
         static readonly string[] LaunchableExtensions =
