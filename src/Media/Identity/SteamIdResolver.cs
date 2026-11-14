@@ -34,7 +34,6 @@ public static class SteamIdResolver
     public static bool IsUntrustedAppId(string? appId) =>
         string.Equals(appId?.Trim(), UntrustedPlaceholderAppId, StringComparison.Ordinal);
 
-    private static ConcurrentDictionary<string, OverrideEntry> _overrides = new(StringComparer.OrdinalIgnoreCase);
     private static ConcurrentDictionary<string, CachedResolution> _cache = new(StringComparer.OrdinalIgnoreCase);
     private static bool _initialized;
 
@@ -50,87 +49,18 @@ public static class SteamIdResolver
         lock (_fileLock)
         {
             if (_initialized) return;
-            LoadOverrides();
             LoadCache();
             _initialized = true;
         }
     }
 
-    private static void LoadOverrides()
-    {
-        try
-        {
-            if (File.Exists(OverridesPath))
-            {
-                string json = File.ReadAllText(OverridesPath);
-                using var doc = JsonDocument.Parse(json);
-                var dict = new ConcurrentDictionary<string, OverrideEntry>(StringComparer.OrdinalIgnoreCase);
-                foreach (var prop in doc.RootElement.EnumerateObject())
-                {
-                    if (prop.Value.ValueKind == JsonValueKind.String)
-                    {
-                        dict[prop.Name] = new OverrideEntry { AppId = prop.Value.GetString() ?? "" };
-                    }
-                    else if (prop.Value.ValueKind == JsonValueKind.Object)
-                    {
-                        string appId = prop.Value.TryGetProperty("AppId", out var a) ? a.GetString() ?? "" : "";
-                        string name = prop.Value.TryGetProperty("DisplayName", out var d) ? d.GetString() ?? "" : "";
-                        string igdbId = prop.Value.TryGetProperty("IgdbGameId", out var i) ? i.GetString() ?? "" : "";
-                        string sgdbId = prop.Value.TryGetProperty("SteamGridDbGameId", out var s) ? s.GetString() ?? "" : "";
-                        dict[prop.Name] = new OverrideEntry
-                        {
-                            AppId = appId,
-                            DisplayName = name,
-                            IgdbGameId = igdbId,
-                            SteamGridDbGameId = sgdbId
-                        };
-                    }
-                }
-                _overrides = dict;
-            }
-        }
-        catch { }
-    }
-
-    public static OverrideEntry? TryGetOverride(string uniqueId)
-    {
-        Initialize();
-        return !string.IsNullOrWhiteSpace(uniqueId) &&
-               _overrides.TryGetValue(uniqueId, out var entry) &&
-               (!string.IsNullOrWhiteSpace(entry.AppId) ||
-                !string.IsNullOrWhiteSpace(entry.IgdbGameId) ||
-                !string.IsNullOrWhiteSpace(entry.SteamGridDbGameId))
-            ? entry
-            : null;
-    }
+    public static OverrideEntry? TryGetOverride(string uniqueId) =>
+        OverrideRepository.Default.TryGetOverride(uniqueId);
 
     /// <summary>Stores a manual IGDB / SteamGridDB override chosen in "Fix match".
     /// Steam AppId overrides keep using SetOverride.</summary>
-    public static void SetMediaOverride(string uniqueId, string? igdbGameId, string? steamGridDbGameId, string displayName = "")
-    {
-        if (string.IsNullOrWhiteSpace(uniqueId)) return;
-        if (string.IsNullOrWhiteSpace(igdbGameId) && string.IsNullOrWhiteSpace(steamGridDbGameId)) return;
-
-        Initialize();
-        var entry = _overrides.TryGetValue(uniqueId, out var existing)
-            ? existing
-            : new OverrideEntry();
-        if (!string.IsNullOrWhiteSpace(igdbGameId)) entry.IgdbGameId = igdbGameId.Trim();
-        if (!string.IsNullOrWhiteSpace(steamGridDbGameId)) entry.SteamGridDbGameId = steamGridDbGameId.Trim();
-        if (!string.IsNullOrWhiteSpace(displayName)) entry.DisplayName = displayName.Trim();
-        _overrides[uniqueId] = entry;
-
-        lock (_fileLock)
-        {
-            try
-            {
-                Directory.CreateDirectory(AppDataDir);
-                string json = JsonSerializer.Serialize(_overrides, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(OverridesPath, json);
-            }
-            catch { }
-        }
-    }
+    public static void SetMediaOverride(string uniqueId, string? igdbGameId, string? steamGridDbGameId, string displayName = "") =>
+        OverrideRepository.Default.SetMediaOverride(uniqueId, igdbGameId, steamGridDbGameId, displayName);
 
     public static void SetOverride(string uniqueId, string appId, string displayName = "")
     {
@@ -139,24 +69,8 @@ public static class SteamIdResolver
         if (!long.TryParse(cleanAppId, out long numericId) || numericId <= 0) return;
         if (IsUntrustedAppId(cleanAppId)) return; // 480 = Spacewar placeholder, never trusted
 
+        OverrideRepository.Default.SetOverride(uniqueId, appId, displayName);
         Initialize();
-
-        _overrides[uniqueId] = new OverrideEntry
-        {
-            AppId = cleanAppId,
-            DisplayName = !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : ""
-        };
-
-        lock (_fileLock)
-        {
-            try
-            {
-                Directory.CreateDirectory(AppDataDir);
-                string json = JsonSerializer.Serialize(_overrides, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(OverridesPath, json);
-            }
-            catch { }
-        }
 
         // Also update resolution cache
         _cache[uniqueId] = new CachedResolution
@@ -219,7 +133,8 @@ public static class SteamIdResolver
         string uniqueId = game.UniqueId ?? "";
 
         // 1. Manual Override check
-        if (_overrides.TryGetValue(uniqueId, out var manualEntry) && !string.IsNullOrWhiteSpace(manualEntry.AppId))
+        var manualEntry = TryGetOverride(uniqueId);
+        if (manualEntry != null && !string.IsNullOrWhiteSpace(manualEntry.AppId))
         {
             string chosenName = !string.IsNullOrWhiteSpace(manualEntry.DisplayName) ? manualEntry.DisplayName : origName;
             var res = new ResolutionResult(manualEntry.AppId, chosenName, 1.0, "ManualOverride");
