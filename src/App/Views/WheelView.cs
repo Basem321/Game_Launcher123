@@ -380,82 +380,34 @@ namespace RadialLauncher
         // ------------------------------------------------------------------
         static Point Polar(Point c, double r, double degrees)
         {
-            double rad = degrees * Math.PI / 180.0;
-            return new Point(c.X + r * Math.Cos(rad), c.Y + r * Math.Sin(rad));
+            var (x, y) = WheelGeometry.Polar(c.X, c.Y, r, degrees);
+            return new Point(x, y);
         }
 
-        double SliceCenterAngle(int index)
-        {
-            int n = _items.Count;
-            if (n == 0) return -90;
-            return -90 + index * (360.0 / n);
-        }
+        double SliceCenterAngle(int index) =>
+            WheelGeometry.SliceCenterAngle(index, _items == null ? 0 : _items.Count);
 
         /// <summary>Angle-based hit test: picks the slice the cursor points at.
         /// Accepts points slightly beyond the outer edge so franchise pop-out
         /// slices (which live there) keep their parent slice hovered.</summary>
-        public int HitTest(Point p)
-        {
-            double dx = p.X - Center.X;
-            double dy = p.Y - Center.Y;
-            double dist = Math.Sqrt(dx * dx + dy * dy);
-            int n = _items == null ? 0 : _items.Count;
-            if (n == 0 || dist < DeadZone || dist > _outer + 64) return -1;
-            double a = Math.Atan2(dy, dx) * 180.0 / Math.PI;      // -180..180
-            double sliceSpan = 360.0 / n;
-            double rel = (a + 90.0 + sliceSpan * 0.5) % 360.0;    // 0..360, slice 0 starts at -90-span/2
-            if (rel < 0) rel += 360;
-            return ((int)(rel / sliceSpan)) % n;
-        }
+        public int HitTest(Point p) =>
+            WheelGeometry.HitTest(p.X, p.Y, Center.X, Center.Y, _items == null ? 0 : _items.Count, DeadZone, _outer);
 
         /// <summary>Hit test inside a franchise pop-out fan (the small slices that
         /// appear beyond the wheel edge when hovering a series).</summary>
         public bool TryFranchiseHit(Point p, out int parent, out int childIdx)
         {
-            parent = -1;
-            childIdx = -1;
-            if (_items == null || _frCount == null) return false;
-            int n = _items.Count;
-            if (n == 0) return false;
-            double dx = p.X - Center.X;
-            double dy = p.Y - Center.Y;
-            double dist = Math.Sqrt(dx * dx + dy * dy);
-            if (dist < _outer + 6 || dist > _outer + 62) return false;
-            double a = Math.Atan2(dy, dx) * 180.0 / Math.PI;
-            double sliceSpan = 360.0 / n;
-            double rel = (a + 90.0 + sliceSpan * 0.5) % 360.0;
-            if (rel < 0) rel += 360;
-            int idx = ((int)(rel / sliceSpan)) % n;
-            int m = _frCount[idx];
-            if (m == 0) return false;
-            double fan = FanSpan(m);
-            double fanStart = SliceCenterAngle(idx) - fan * 0.5;
-            double offset = ((a - fanStart) % 360.0 + 360.0) % 360.0;
-            if (offset > 180.0) offset -= 360.0;
-            if (offset < 0 || offset > fan) return false;
-            int j = (int)(offset / (fan / m));
-            if (j >= m) j = m - 1;
-            parent = idx;
-            childIdx = j;
-            return true;
+            int n = _items == null ? 0 : _items.Count;
+            return WheelGeometry.TryFranchiseHit(p.X, p.Y, Center.X, Center.Y, n, _frCount, _outer, out parent, out childIdx);
         }
 
-        static double FanSpan(int childCount)
-        {
-            return Clamp(childCount * 11.0, 26.0, 68.0);
-        }
+        static double FanSpan(int childCount) => WheelGeometry.FanSpan(childCount);
 
-        static double FanChildAngle(double parentAngle, double fan, int m, int j)
-        {
-            return parentAngle - fan * 0.5 + ((j + 0.5) * fan / m);
-        }
+        static double FanChildAngle(double parentAngle, double fan, int m, int j) =>
+            WheelGeometry.FanChildAngle(parentAngle, fan, m, j);
 
-        public bool IsCenter(Point p)
-        {
-            double dx = p.X - Center.X;
-            double dy = p.Y - Center.Y;
-            return dx * dx + dy * dy <= CenterRadius * CenterRadius;
-        }
+        public bool IsCenter(Point p) =>
+            WheelGeometry.IsCenter(p.X, p.Y, Center.X, Center.Y, CenterRadius);
 
         // ------------------------------------------------------------------
         // Animation frame

@@ -1,44 +1,11 @@
 using System;
 using Xunit;
+using RadialLauncher.Core.Wheel;
 
 namespace RadialLauncher.Tests;
 
 public class WheelGeometryGoldenTests
 {
-    // Golden reference calculations matching WheelView.cs exact original formulas
-    private static double CalcSliceCenterAngle(int index, int n)
-    {
-        if (n == 0) return -90;
-        return -90 + index * (360.0 / n);
-    }
-
-    private static int CalcHitTest(double px, double py, double cx, double cy, int n, double deadZone = 78.72, double outer = 300)
-    {
-        double dx = px - cx;
-        double dy = py - cy;
-        double dist = Math.Sqrt(dx * dx + dy * dy);
-        if (n == 0 || dist < deadZone || dist > outer + 64) return -1;
-        double a = Math.Atan2(dy, dx) * 180.0 / Math.PI;
-        double sliceSpan = 360.0 / n;
-        double rel = (a + 90.0 + sliceSpan * 0.5) % 360.0;
-        if (rel < 0) rel += 360;
-        return ((int)(rel / sliceSpan)) % n;
-    }
-
-    private static double CalcFanSpan(int count) => Math.Clamp(count * 11.0, 26.0, 68.0);
-
-    private static double CalcFanChildAngle(double parentAngle, double fan, int m, int j)
-    {
-        return parentAngle - fan * 0.5 + ((j + 0.5) * fan / m);
-    }
-
-    private static bool CalcIsCenter(double px, double py, double cx, double cy, double centerRadius = 82)
-    {
-        double dx = px - cx;
-        double dy = py - cy;
-        return dx * dx + dy * dy <= centerRadius * centerRadius;
-    }
-
     [Theory]
     [InlineData(5)]
     [InlineData(6)]
@@ -54,7 +21,7 @@ public class WheelGeometryGoldenTests
         for (int i = 0; i < sliceCount; i++)
         {
             double expected = -90.0 + i * span;
-            double actual = CalcSliceCenterAngle(i, sliceCount);
+            double actual = WheelGeometry.SliceCenterAngle(i, sliceCount);
             Assert.Equal(expected, actual, 5);
         }
     }
@@ -73,12 +40,12 @@ public class WheelGeometryGoldenTests
         double cx = 500, cy = 500, testRadius = 200;
         for (int i = 0; i < sliceCount; i++)
         {
-            double angleDeg = CalcSliceCenterAngle(i, sliceCount);
+            double angleDeg = WheelGeometry.SliceCenterAngle(i, sliceCount);
             double rad = angleDeg * Math.PI / 180.0;
             double px = cx + testRadius * Math.Cos(rad);
             double py = cy + testRadius * Math.Sin(rad);
 
-            int hit = CalcHitTest(px, py, cx, cy, sliceCount);
+            int hit = WheelGeometry.HitTest(px, py, cx, cy, sliceCount, 78.72, 300);
             Assert.Equal(i, hit);
         }
     }
@@ -88,7 +55,7 @@ public class WheelGeometryGoldenTests
     {
         double cx = 500, cy = 500;
         // Radius 50 is inside deadZone (78.72)
-        int hit = CalcHitTest(cx + 50, cy, cx, cy, 8);
+        int hit = WheelGeometry.HitTest(cx + 50, cy, cx, cy, 8, 78.72, 300);
         Assert.Equal(-1, hit);
     }
 
@@ -97,7 +64,7 @@ public class WheelGeometryGoldenTests
     {
         double cx = 500, cy = 500;
         // Radius 400 is outside outer + 64 (364)
-        int hit = CalcHitTest(cx + 400, cy, cx, cy, 8);
+        int hit = WheelGeometry.HitTest(cx + 400, cy, cx, cy, 8, 78.72, 300);
         Assert.Equal(-1, hit);
     }
 
@@ -105,9 +72,9 @@ public class WheelGeometryGoldenTests
     public void CenterCircle_HitTesting()
     {
         double cx = 500, cy = 500, r = 82;
-        Assert.True(CalcIsCenter(cx, cy, cx, cy, r));
-        Assert.True(CalcIsCenter(cx + 80, cy, cx, cy, r));
-        Assert.False(CalcIsCenter(cx + 85, cy, cx, cy, r));
+        Assert.True(WheelGeometry.IsCenter(cx, cy, cx, cy, r));
+        Assert.True(WheelGeometry.IsCenter(cx + 80, cy, cx, cy, r));
+        Assert.False(WheelGeometry.IsCenter(cx + 85, cy, cx, cy, r));
     }
 
     [Theory]
@@ -120,7 +87,7 @@ public class WheelGeometryGoldenTests
     [InlineData(7, 68.0)]
     public void FanSpan_GoldenValues(int childCount, double expectedSpan)
     {
-        Assert.Equal(expectedSpan, CalcFanSpan(childCount));
+        Assert.Equal(expectedSpan, WheelGeometry.FanSpan(childCount));
     }
 
     [Fact]
@@ -129,8 +96,8 @@ public class WheelGeometryGoldenTests
         double parentAngle = 0;
         double fan = 40.0;
         int m = 2;
-        double child0 = CalcFanChildAngle(parentAngle, fan, m, 0);
-        double child1 = CalcFanChildAngle(parentAngle, fan, m, 1);
+        double child0 = WheelGeometry.FanChildAngle(parentAngle, fan, m, 0);
+        double child1 = WheelGeometry.FanChildAngle(parentAngle, fan, m, 1);
         Assert.Equal(-10.0, child0, 5);
         Assert.Equal(10.0, child1, 5);
     }
