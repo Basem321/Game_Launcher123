@@ -27,6 +27,12 @@
     <None Remove="tests\**" />
   </ItemGroup>
 
+  <!-- Prevent WinForms/Drawing namespaces from conflicting with WPF when ImplicitUsings is active -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
   <ItemGroup Condition="Exists('src\Secrets.cs') or Exists('src\Infrastructure\Settings\Secrets.cs')">
     <Compile Remove="**\*Secrets.example.cs" />
   </ItemGroup>
