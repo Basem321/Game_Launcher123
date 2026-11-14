@@ -96,7 +96,7 @@ namespace RadialLauncher
         /// <summary>Pull geometry/style knobs from the Theme Studio export.</summary>
         static void ApplyUITheme()
         {
-            Config.UITheme u = Config.UITheme.Cur;
+            var u = UITheme.Cur;
             CenterRadius = Clamp(u.CenterRadius, 60, 120);
             InnerRadius = CenterRadius + Clamp(u.InnerGap, 0, 44);
             DeadZone = CenterRadius * 0.96;

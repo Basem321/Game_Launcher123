@@ -13,3 +13,4 @@ global using RadialLauncher.Core.Parsing;
 global using RadialLauncher.Discovery;
 global using RadialLauncher.Discovery.Providers;
 global using RadialLauncher.Discovery.Support;
+global using RadialLauncher.Infrastructure.Storage;

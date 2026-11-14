@@ -469,71 +469,8 @@ namespace RadialLauncher
         // ==================================================================
         // UI theme  (Documents\Game Groups\theme.json, written by Theme Studio)
         // ==================================================================
-        public class UITheme
+        public class UITheme : RadialLauncher.App.Theming.UITheme
         {
-            public static UITheme Cur = new UITheme();
-
-            public static void Load()
-            {
-                try
-                {
-                    string file = Path.Combine(GroupsRoot, "theme.json");
-                    if (!File.Exists(file)) return;
-                    JavaScriptSerializer ser = new JavaScriptSerializer();
-                    object o = ser.DeserializeObject(File.ReadAllText(file));
-                    Dictionary<string, object> d = o as Dictionary<string, object>;
-                    if (d == null) return;
-                    UITheme t = new UITheme();
-                    Num(d, "centerRadius", ref t.CenterRadius);
-                    Num(d, "innerGap", ref t.InnerGap);
-                    Num(d, "slicePad", ref t.SlicePad);
-                    Num(d, "tileSize", ref t.TileSize);
-                    Num(d, "animSpeed", ref t.AnimSpeed);
-                    Num(d, "openEase", ref t.OpenEase);
-                    if (t.OpenEase < 1.5) t.OpenEase = 1.5;
-                    Num(d, "fontScale", ref t.FontScale);
-                    Num(d, "dimAlpha", ref t.DimAlpha);
-                    t.FontFamily = Str(d, "fontFamily") ?? t.FontFamily;
-                    t.Accent = Str(d, "accent") ?? t.Accent;
-                    object b; if (d.TryGetValue("adaptive", out b)) t.Adaptive = ValueBool(b); 
-                    if (d.TryGetValue("sounds", out b)) t.Sounds = ValueBool(b);
-                    t.OpenSound = Str(d, "openSound");
-                    t.DiceSound = Str(d, "diceSound");
-                    Cur = t;
-                }
-                catch { }
-            }
-
-            static void Num(Dictionary<string, object> d, string k, ref double f)
-            {
-                object v; if (d.TryGetValue(k, out v) && v != null) { try { f = Convert.ToDouble(v); } catch { } }
-            }
-            static string Str(Dictionary<string, object> d, string k)
-            {
-                object v; if (d.TryGetValue(k, out v) && v != null) return v.ToString();
-                return null;
-            }
-            static bool ValueBool(object o)
-            {
-                if (o is bool) return (bool)o;
-                return o != null && o.ToString().Equals("true", StringComparison.OrdinalIgnoreCase);
-            }
-
-            // defaults (all customisable by Theme Studio)
-            public double CenterRadius = 82;
-            public double InnerGap = 10;
-            public double SlicePad = 1.6;
-            public double TileSize = 50;
-            public double AnimSpeed = 1;
-            public double OpenEase = 3;
-            public double FontScale = 1;
-            public double DimAlpha = 0.48;
-            public string FontFamily = "Segoe UI";
-            public string Accent;               // "auto" colour override, null = per-group accent
-            public bool Adaptive = true;        // recolour by hovered game's artwork
-            public bool Sounds = true;
-            public string OpenSound;            // path to .wav (relative to Game Groups or absolute)
-            public string DiceSound;
         }
 
         // ==================================================================

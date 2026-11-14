@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 
-namespace RadialLauncher
+namespace RadialLauncher.Infrastructure.Storage
 {
     public class JavaScriptSerializer
     {
