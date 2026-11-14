@@ -12,6 +12,7 @@ global using RadialLauncher.Core.Parsing;
 global using RadialLauncher.Core.Wheel;
 global using RadialLauncher.App.Theming;
 global using RadialLauncher.Infrastructure.Storage;
+global using RadialLauncher.Infrastructure.Windows;
 global using RadialLauncher.Discovery;
 global using RadialLauncher.Discovery.Providers;
 global using RadialLauncher.Discovery.Support;
