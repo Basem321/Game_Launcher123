@@ -476,75 +476,16 @@ namespace RadialLauncher
         // ==================================================================
         // Steam playtime, artwork and the personal launch log
         // ==================================================================
-        static Dictionary<string, double> _playtime;
-        public static Dictionary<string, double> Playtime
-        {
-            get
-            {
-                if (_playtime == null)
-                {
-                    _playtime = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-                    try
-                    {
-                        string f = Path.Combine(GroupsRoot, "_playtime.json");
-                        if (File.Exists(f))
-                        {
-                            object o = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(f));
-                            Dictionary<string, object> d = o as Dictionary<string, object>;
-                            if (d != null)
-                                foreach (var p in d)
-                                    try { _playtime[p.Key] = Convert.ToDouble(p.Value); } catch { }
-                        }
-                    }
-                    catch { }
-                }
-                return _playtime;
-            }
-        }
+        public static Dictionary<string, double> Playtime =>
+            PlaytimeTracker.GetPlaytime(GroupsRoot);
 
         /// <summary>Known playtime in minutes for a label (exact, then fuzzy).</summary>
-        public static double MinutesFor(string label)
-        {
-            if (string.IsNullOrEmpty(label) || Playtime.Count == 0) return 0;
-            string k = label.Trim().ToLowerInvariant();
-            double m;
-            if (Playtime.TryGetValue(k, out m)) return m;
-            foreach (var p in Playtime)
-            {
-                if (p.Key.Contains(k) || k.Contains(p.Key)) return p.Value;
-            }
-            // punctuation/space-insensitive: "a way out" <-> "AWayOut"
-            string nk = NormalizeKey(label);
-            if (nk.Length == 0) return 0;
-            if (NormPlaytime().TryGetValue(nk, out m)) return m;
-            foreach (var p in NormPlaytime())
-            {
-                if (p.Key.Contains(nk) || nk.Contains(p.Key)) return p.Value;
-            }
-            return 0;
-        }
-
-        static Dictionary<string, double> _normPlaytime;
-        static Dictionary<string, double> NormPlaytime()
-        {
-            if (_normPlaytime == null)
-            {
-                _normPlaytime = new Dictionary<string, double>();
-                foreach (var p in Playtime)
-                    _normPlaytime[NormalizeKey(p.Key)] = p.Value;
-            }
-            return _normPlaytime;
-        }
+        public static double MinutesFor(string label) =>
+            PlaytimeTracker.MinutesFor(label, GroupsRoot);
 
         /// <summary>Lowercase alphanumeric only ("Don't Sta.. Together" -> "dontstarvetogether").</summary>
-        public static string NormalizeKey(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            System.Text.StringBuilder sb = new System.Text.StringBuilder(s.Length);
-            foreach (char c in s.ToLowerInvariant())
-                if (char.IsLetterOrDigit(c)) sb.Append(c);
-            return sb.ToString();
-        }
+        public static string NormalizeKey(string s) =>
+            PlaytimeTracker.NormalizeKey(s);
 
         static Dictionary<string, string> _artCache;
         /// <summary>Local cover art downloaded by the generator (Art\<clean label>.jpg).</summary>
@@ -575,47 +516,9 @@ namespace RadialLauncher
         public static Color EnrichAccent(Color c) =>
             ColorHelper.EnrichAccent(c);
 
-        static readonly string LaunchLogPath = Path.Combine(GroupsRoot, "_launches.json");
-
         /// <summary>Record a launch (month + count) for Gaming Wrapped.</summary>
-        public static void LogLaunch(string label)
-        {
-            if (string.IsNullOrEmpty(label)) return;
-            try
-            {
-                Dictionary<string, object> log = new Dictionary<string, object>();
-                if (File.Exists(LaunchLogPath))
-                {
-                    try
-                    {
-                        object o = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(LaunchLogPath));
-                        Dictionary<string, object> d = o as Dictionary<string, object>;
-                        if (d != null) log = d;
-                    }
-                    catch { }
-                }
-                object counts = log.ContainsKey("counts") ? log["counts"] : null;
-                Dictionary<string, object> countsD = counts as Dictionary<string, object>;
-                if (countsD == null) countsD = new Dictionary<string, object>();
-                string k = label.ToLowerInvariant();
-                double cnt = 0;
-                if (countsD.ContainsKey(k)) { try { cnt = Convert.ToDouble(countsD[k]); } catch { } }
-                countsD[k] = cnt + 1;
-                log["counts"] = countsD;
-
-                object monthsObj = log.ContainsKey("months") ? log["months"] : null;
-                Dictionary<string, object> months = monthsObj as Dictionary<string, object>;
-                if (months == null) months = new Dictionary<string, object>();
-                string monthKey = DateTime.Now.ToString("yyyy-MM");
-                double mc = 0;
-                if (months.ContainsKey(monthKey)) { try { mc = Convert.ToDouble(months[monthKey]); } catch { } }
-                months[monthKey] = mc + 1;
-                log["months"] = months;
-
-                File.WriteAllText(LaunchLogPath, new JavaScriptSerializer().Serialize(log));
-            }
-            catch { }
-        }
+        public static void LogLaunch(string label) =>
+            PlaytimeTracker.LogLaunch(label, GroupsRoot);
 
         /// <summary>Find the smallest wheel that contains a game (voice commands).</summary>
         public static string FindWheelFor(string label)
@@ -681,25 +584,12 @@ namespace RadialLauncher
         }
 
         /// <summary>Top games by Steam playtime for the Gaming Wrapped wheel.</summary>
-        public static List<KeyValuePair<string, double>> TopPlaytime(int count)
-        {
-            List<KeyValuePair<string, double>> list = new List<KeyValuePair<string, double>>();
-            foreach (var p in Playtime)
-            {
-                if (p.Value > 0) list.Add(new KeyValuePair<string, double>(p.Key, p.Value));
-            }
-            list.Sort((a, b) => b.Value.CompareTo(a.Value));
-            if (list.Count > count) list = list.GetRange(0, count);
-            return list;
-        }
+        public static List<KeyValuePair<string, double>> TopPlaytime(int count) =>
+            PlaytimeTracker.TopPlaytime(count, GroupsRoot);
 
         /// <summary>Minutes formatted as hours, e.g. "12.4 h".</summary>
-        public static string HoursText(double minutes)
-        {
-            double h = minutes / 60.0;
-            if (h >= 10) return h.ToString("0") + " h";
-            return h.ToString("0.#") + " h";
-        }
+        public static string HoursText(double minutes) =>
+            PlaytimeTracker.HoursText(minutes);
 
         /// <summary>The hub wheel ("Games") when it exists.</summary>
         public static GroupConfig LoadHubWheel()
