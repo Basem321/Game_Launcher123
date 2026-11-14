@@ -1,0 +1,11 @@
+{
+  "group": "Example Group",
+  "accent": "#FF7A2E",
+  "theme": "glass",
+  "icon": "wheel.ico",
+  "items": [
+    { "label": "Game One", "path": "C:/Games/GameOne/GameOne.exe" },
+    { "label": "Game Two", "path": "C:/Games/GameTwo/GameTwo.exe",
+      "args": "-nosplash", "workingDir": "C:/Games/GameTwo" }
+  ]
+}

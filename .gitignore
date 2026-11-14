@@ -1,0 +1,23 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+RadialLauncher.exe
+
+# Secrets (never commit)
+*Secrets.cs
+!*Secrets.example.cs
+
+# IDE & User data
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Windows OS
+Thumbs.db
+Desktop.ini
+*.tmp
+*.lnk
