@@ -22,12 +22,12 @@ public class MediaResolver
     public static MediaResolver Default => _default ??= new MediaResolver();
 
     private readonly IReadOnlyList<IMediaSource> _sources;
-    private readonly SteamMediaSource _steamSource;
-    private readonly ProxyMediaSource _proxySource;
-    private readonly IgdbMediaSource _igdbSource;
-    private readonly SteamGridDbSource _steamGridDbSource;
-    private readonly WikipediaMediaSource _wikiSource;
-    private readonly LocalFallbackSource _localSource;
+    private readonly IMediaSource? _steamSource;
+    private readonly IMediaSource? _proxySource;
+    private readonly IMediaSource? _igdbSource;
+    private readonly IMediaSource? _steamGridDbSource;
+    private readonly IMediaSource? _wikiSource;
+    private readonly IMediaSource? _localSource;
 
     public static event Action? NotAGameVerdictRecorded;
 
@@ -36,22 +36,28 @@ public class MediaResolver
         if (sources != null)
         {
             _sources = sources.ToList();
-            _steamSource = _sources.OfType<SteamMediaSource>().FirstOrDefault() ?? new SteamMediaSource();
-            _proxySource = _sources.OfType<ProxyMediaSource>().FirstOrDefault() ?? new ProxyMediaSource();
-            _igdbSource = _sources.OfType<IgdbMediaSource>().FirstOrDefault() ?? new IgdbMediaSource();
-            _steamGridDbSource = _sources.OfType<SteamGridDbSource>().FirstOrDefault() ?? new SteamGridDbSource();
-            _wikiSource = _sources.OfType<WikipediaMediaSource>().FirstOrDefault() ?? new WikipediaMediaSource();
-            _localSource = _sources.OfType<LocalFallbackSource>().FirstOrDefault() ?? new LocalFallbackSource();
+            _steamSource = _sources.FirstOrDefault(s => s.Name.Equals("Steam", StringComparison.OrdinalIgnoreCase));
+            _proxySource = _sources.FirstOrDefault(s => s.Name.Equals("Proxy", StringComparison.OrdinalIgnoreCase));
+            _igdbSource = _sources.FirstOrDefault(s => s.Name.Equals("IGDB", StringComparison.OrdinalIgnoreCase));
+            _steamGridDbSource = _sources.FirstOrDefault(s => s.Name.Equals("SteamGridDB", StringComparison.OrdinalIgnoreCase));
+            _wikiSource = _sources.FirstOrDefault(s => s.Name.Equals("Wikipedia", StringComparison.OrdinalIgnoreCase));
+            _localSource = _sources.FirstOrDefault(s => s.Name.Equals("Local", StringComparison.OrdinalIgnoreCase)) ?? new LocalFallbackSource();
         }
         else
         {
-            _steamSource = new SteamMediaSource();
-            _proxySource = new ProxyMediaSource();
-            _igdbSource = new IgdbMediaSource();
-            _steamGridDbSource = new SteamGridDbSource();
-            _wikiSource = new WikipediaMediaSource();
-            _localSource = new LocalFallbackSource();
-            _sources = new IMediaSource[] { _steamSource, _proxySource, _igdbSource, _steamGridDbSource, _wikiSource, _localSource };
+            var s = new SteamMediaSource();
+            var p = new ProxyMediaSource();
+            var i = new IgdbMediaSource();
+            var sg = new SteamGridDbSource();
+            var w = new WikipediaMediaSource();
+            var l = new LocalFallbackSource();
+            _steamSource = s;
+            _proxySource = p;
+            _igdbSource = i;
+            _steamGridDbSource = sg;
+            _wikiSource = w;
+            _localSource = l;
+            _sources = new IMediaSource[] { s, p, i, sg, w, l };
         }
     }
 
@@ -111,16 +117,28 @@ public class MediaResolver
         }
 
         MediaResult? steamMedia = null;
-        if (IsBlockedByFailureCache(failKey, "Steam", trace))
+        if (_steamSource != null && (overrideEntry != null || !IsBlockedByFailureCache(failKey, "Steam", trace)))
         {
-            steamMedia = null;
-        }
-        else
-        {
-            var (sMedia, sStatus) = await _steamSource.ResolveWithStatusAsync(query, ct);
-            steamMedia = sMedia;
-            trace.SetSource("Steam", sStatus);
-            MediaFailureCache.RecordFromStatus(failKey, "Steam", sStatus);
+            try
+            {
+                if (_steamSource is SteamMediaSource sms)
+                {
+                    var (sMedia, sStatus) = await sms.ResolveWithStatusAsync(query, ct);
+                    steamMedia = sMedia;
+                    trace.SetSource("Steam", sStatus);
+                    MediaFailureCache.RecordFromStatus(failKey, "Steam", sStatus);
+                }
+                else
+                {
+                    steamMedia = await _steamSource.ResolveAsync(query, ct);
+                    string status = steamMedia != null ? $"verified {steamMedia.Title}" : "no match";
+                    trace.SetSource("Steam", status);
+                }
+            }
+            catch (Exception ex)
+            {
+                trace.SetSource("Steam", $"error: {ex.Message}");
+            }
         }
 
         ArtworkCandidatesResult? steamArtwork = null;
@@ -140,31 +158,38 @@ public class MediaResolver
 
         // Step 2: hosted media proxy
         MediaResult? proxyMedia = null;
-        if (steamMedia == null || string.IsNullOrWhiteSpace(media.VideoUrl) || string.IsNullOrWhiteSpace(media.Description))
+        if (_proxySource != null && (steamMedia == null || string.IsNullOrWhiteSpace(media.VideoUrl) || string.IsNullOrWhiteSpace(media.Description)))
         {
             if (!IsBlockedByFailureCache(failKey, "Proxy", trace))
             {
-                proxyMedia = await _proxySource.ResolveAsync(query, ct);
-                if (proxyMedia != null)
+                try
                 {
-                    FillMissingPieces(proxyMedia, media, steamMedia != null);
-                    if (string.IsNullOrWhiteSpace(media.VideoUrl) && !string.IsNullOrWhiteSpace(proxyMedia.VideoUrl))
+                    proxyMedia = await _proxySource.ResolveAsync(query, ct);
+                    if (proxyMedia != null)
                     {
-                        media.VideoUrl = proxyMedia.VideoUrl;
-                        media.VideoType = proxyMedia.VideoType;
-                        media.VideoIds = proxyMedia.VideoIds;
-                        media.VideoSource = proxyMedia.VideoSource;
+                        FillMissingPieces(proxyMedia, media, steamMedia != null);
+                        if (string.IsNullOrWhiteSpace(media.VideoUrl) && !string.IsNullOrWhiteSpace(proxyMedia.VideoUrl))
+                        {
+                            media.VideoUrl = proxyMedia.VideoUrl;
+                            media.VideoType = proxyMedia.VideoType;
+                            media.VideoIds = proxyMedia.VideoIds;
+                            media.VideoSource = proxyMedia.VideoSource;
+                        }
+                        if (steamArtwork == null && proxyMedia.BackgroundCandidates.Count > 0)
+                        {
+                            var evaluated = await BackgroundArtworkService.EvaluateAsync(proxyMedia.BackgroundCandidates, key, ct);
+                            steamArtwork = evaluated;
+                            trace.SetSource("Proxy artwork", DescribeArtwork(evaluated));
+                        }
                     }
-                    if (steamArtwork == null && proxyMedia.BackgroundCandidates.Count > 0)
+                    else
                     {
-                        var evaluated = await BackgroundArtworkService.EvaluateAsync(proxyMedia.BackgroundCandidates, key, ct);
-                        steamArtwork = evaluated;
-                        trace.SetSource("Proxy artwork", DescribeArtwork(evaluated));
+                        MediaFailureCache.RecordFromStatus(failKey, "Proxy", trace.GetSource("Proxy"));
                     }
                 }
-                else
+                catch (Exception ex)
                 {
-                    MediaFailureCache.RecordFromStatus(failKey, "Proxy", trace.GetSource("Proxy"));
+                    trace.SetSource("Proxy", $"error: {ex.Message}");
                 }
             }
         }
@@ -179,12 +204,16 @@ public class MediaResolver
         string igdbOverrideId = overrideEntry?.IgdbGameId ?? "";
         bool needsIgdb = selectedArtwork == null || string.IsNullOrWhiteSpace(media.VideoUrl) ||
                          (string.IsNullOrWhiteSpace(media.Description) && string.IsNullOrWhiteSpace(media.AppId));
-        if (!string.IsNullOrWhiteSpace(igdbOverrideId) || needsIgdb)
+        if (_igdbSource != null && (!string.IsNullOrWhiteSpace(igdbOverrideId) || (needsIgdb && !IsBlockedByFailureCache(failKey, "IGDB", trace))))
         {
-            if (!IsBlockedByFailureCache(failKey, "IGDB", trace))
+            try
             {
                 igdbMedia = await _igdbSource.ResolveAsync(query, ct);
                 MediaFailureCache.RecordFromStatus(failKey, "IGDB", trace.GetSource("IGDB"));
+            }
+            catch (Exception ex)
+            {
+                trace.SetSource("IGDB", $"error: {ex.Message}");
             }
         }
         else
@@ -231,12 +260,16 @@ public class MediaResolver
         MediaResult? steamGridMedia = null;
         ArtworkSelection? steamGridFallback = null;
         string sgdbOverrideId = overrideEntry?.SteamGridDbGameId ?? "";
-        if (!string.IsNullOrWhiteSpace(sgdbOverrideId) || selectedArtwork == null || string.IsNullOrWhiteSpace(media.LogoUrl))
+        if (_steamGridDbSource != null && (!string.IsNullOrWhiteSpace(sgdbOverrideId) || ((selectedArtwork == null || string.IsNullOrWhiteSpace(media.LogoUrl)) && !IsBlockedByFailureCache(failKey, "SteamGridDB", trace))))
         {
-            if (!IsBlockedByFailureCache(failKey, "SteamGridDB", trace))
+            try
             {
                 steamGridMedia = await _steamGridDbSource.ResolveAsync(query, ct);
                 MediaFailureCache.RecordFromStatus(failKey, "SteamGridDB", trace.GetSource("SteamGridDB"));
+            }
+            catch (Exception ex)
+            {
+                trace.SetSource("SteamGridDB", $"error: {ex.Message}");
             }
         }
         else
@@ -259,29 +292,36 @@ public class MediaResolver
         // Wikipedia
         MediaResult? wikiMedia = null;
         ArtworkSelection? wikiFallback = null;
-        if (string.IsNullOrWhiteSpace(media.Description) || string.IsNullOrWhiteSpace(media.CoverUrl))
+        if (_wikiSource != null && (string.IsNullOrWhiteSpace(media.Description) || string.IsNullOrWhiteSpace(media.CoverUrl)))
         {
             if (!IsBlockedByFailureCache(failKey, "Wikipedia", trace))
             {
-                wikiMedia = await _wikiSource.ResolveAsync(query, ct);
-                if (wikiMedia != null)
+                try
                 {
-                    if (string.IsNullOrWhiteSpace(media.Description)) media.Description = wikiMedia.Description;
-                    if (string.IsNullOrWhiteSpace(media.CoverUrl) && !string.IsNullOrWhiteSpace(wikiMedia.CoverUrl))
-                        media.CoverUrl = wikiMedia.CoverUrl;
-                    if (string.IsNullOrWhiteSpace(media.Title) || media.Title == candidates.FirstOrDefault()?.Name)
-                        media.Title = wikiMedia.Title;
-                    if (selectedArtwork == null && wikiMedia.BackgroundCandidates.Count > 0)
+                    wikiMedia = await _wikiSource.ResolveAsync(query, ct);
+                    if (wikiMedia != null)
                     {
-                        var evaluated = await BackgroundArtworkService.EvaluateAsync(wikiMedia.BackgroundCandidates, key, ct);
-                        selectedArtwork = evaluated.Preferred;
-                        wikiFallback = evaluated.Fallback;
-                        trace.SetSource("Wikipedia artwork", DescribeArtwork(evaluated));
+                        if (string.IsNullOrWhiteSpace(media.Description)) media.Description = wikiMedia.Description;
+                        if (string.IsNullOrWhiteSpace(media.CoverUrl) && !string.IsNullOrWhiteSpace(wikiMedia.CoverUrl))
+                            media.CoverUrl = wikiMedia.CoverUrl;
+                        if (string.IsNullOrWhiteSpace(media.Title) || media.Title == candidates.FirstOrDefault()?.Name)
+                            media.Title = wikiMedia.Title;
+                        if (selectedArtwork == null && wikiMedia.BackgroundCandidates.Count > 0)
+                        {
+                            var evaluated = await BackgroundArtworkService.EvaluateAsync(wikiMedia.BackgroundCandidates, key, ct);
+                            selectedArtwork = evaluated.Preferred;
+                            wikiFallback = evaluated.Fallback;
+                            trace.SetSource("Wikipedia artwork", DescribeArtwork(evaluated));
+                        }
+                    }
+                    else
+                    {
+                        MediaFailureCache.RecordFromStatus(failKey, "Wikipedia", trace.GetSource("Wikipedia"));
                     }
                 }
-                else
+                catch (Exception ex)
                 {
-                    MediaFailureCache.RecordFromStatus(failKey, "Wikipedia", trace.GetSource("Wikipedia"));
+                    trace.SetSource("Wikipedia", $"error: {ex.Message}");
                 }
             }
         }
@@ -296,16 +336,19 @@ public class MediaResolver
 
         if (selectedArtwork == null)
         {
-            var localRes = await _localSource.ResolveAsync(query, ct);
-            if (localRes != null)
+            if (_localSource != null)
             {
-                media.Source = localRes.Source;
-                media.HeroUrl = localRes.HeroUrl;
-                media.PosterUrl = localRes.PosterUrl;
-                media.LocalHeroPath = localRes.LocalHeroPath;
-                media.ImageSource = localRes.ImageSource;
-                media.DominantColor = localRes.DominantColor;
-                media.IsPanoramicBackground = localRes.IsPanoramicBackground;
+                var localRes = await _localSource.ResolveAsync(query, ct);
+                if (localRes != null)
+                {
+                    media.Source = localRes.Source;
+                    media.HeroUrl = localRes.HeroUrl;
+                    media.PosterUrl = localRes.PosterUrl;
+                    media.LocalHeroPath = localRes.LocalHeroPath;
+                    media.ImageSource = localRes.ImageSource;
+                    media.DominantColor = localRes.DominantColor;
+                    media.IsPanoramicBackground = localRes.IsPanoramicBackground;
+                }
             }
             trace.SetSource("Local fallback", "generated 1920x1080 artwork from the installed icon and title");
         }
