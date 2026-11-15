@@ -121,10 +121,10 @@ dotnet build RadialLauncher.csproj -c Release
 ```
 
 ### Running Unit Tests
-The test suite includes 106 automated xUnit tests covering VDF parsing, name normalization and candidate generation, title sanity, the game identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein matching, IGDB/SteamGridDB selection, media failure caching, secret masking/DPAPI behavior, AppID 480 rejection, and live machine discovery:
+The test suite includes **140 automated xUnit tests** (all passing) covering pure wheel math geometry, architecture dependency guard rules via reflection, VDF parsing, name normalization and candidate generation, title sanity, the game identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein matching, IGDB/SteamGridDB selection, media failure caching, secret masking/DPAPI behavior, AppID 480 rejection, MediaResolver pipeline and fallback degradation, and live machine discovery:
 
 ```powershell
-dotnet test tests\RadialLauncher.Tests\RadialLauncher.Tests.csproj
+dotnet test -c Release
 ```
 
 ---
@@ -180,62 +180,48 @@ All user configuration, logs, and caches are kept cleanly in `%APPDATA%\RadialLa
 
 ---
 
-## Source Code Structure
+## Modular Architecture & Source Structure
+
+Radial Launcher is built with clean architecture, strict SOLID principles, and low-token AI comprehensibility. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`AGENTS.md`](AGENTS.md) for architectural deep-dives.
 
 ```
 RadialLauncher/
-├── app.ico                      # Application icon
-├── build.ps1                    # Release build script
+├── AGENTS.md                    # Quick orientation guide for AI agents
+├── Directory.Build.props        # Centralized build configuration (ArtifactsOutput, LangVersion=latest)
+├── build.ps1                    # Release single-file publish script
 ├── RadialLauncher.csproj        # .NET 8 WPF project file
-├── tools/
-│   └── make-icon.ps1            # Icon generator utility
-├── examples/
-│   └── example.json             # Custom group config sample (neutral placeholders)
-├── proxy/
-│   └── worker.js                # Optional Cloudflare Worker media proxy (keys as Secrets)
-├── docs/
-│   ├── PROXY.md                 # Proxy deployment + contract
-│   ├── NOTICE.md                # Third-party data attribution
-├── assets/
-│   ├── app.ico
-│   ├── name_filters.json        # Release groups, junk words, generic exe lists
-│   └── web/
-│       └── hero.html            # WebView2 Hero Card UI (trailers, logos, info)
+├── assets/                      # Static web assets (hero.html), sounds, name filters, app icon
+├── docs/                        # Architecture guides, CODEMAP.md, refactor plan, screenshots
 ├── src/
-│   ├── Program.cs               # Entry point & CLI arguments
-│   ├── RadialWindow.cs          # Fullscreen transparent window, crossfade backdrop, context menus
-│   ├── WheelView.cs             # Radial wheel canvas, geometric math, slice rendering, animations
-│   ├── HeroCardView.cs          # WebView2 host component (multi-video + logo)
-│   ├── FixMatchDialog.cs        # Steam / IGDB / SteamGridDB manual match dialog
-│   ├── SettingsDialog.cs        # Media provider settings, proxy URL & key test GUI
-│   ├── AppSettings.cs           # Settings persistence manager (DPAPI-encrypted secrets)
-│   ├── GameMediaResolver.cs     # Source chain orchestrator (Steam→Proxy→IGDB→SGDB→Wikipedia→Local)
-│   ├── SteamMediaService.cs     # Steam Store API client, trailers, poster/hero downloader
-│   ├── IgdbMediaService.cs      # IGDB client (OAuth, artwork, multi-video, by-ID lookup)
-│   ├── SteamGridDbService.cs    # SteamGridDB client (heroes/logos/grids, ranked selection)
-│   ├── WikipediaMediaService.cs # Wikipedia fallback artwork with strict similarity
-│   ├── ProxyMediaService.cs     # Optional self-hosted media proxy client
-│   ├── MediaFailureCache.cs     # Per (game, source) failure TTL cache
-│   ├── MediaReportService.cs    # --media-report generator
-│   ├── Icons.cs                 # 256px high-DPI icon extraction & shortcut target resolution
-│   ├── Voice.cs                 # System.Speech speech recognizer
-│   ├── Config.cs                # Wheel page splitting, theme management, hub generator
-│   └── Discovery/
-│       ├── IGameProvider.cs     # Provider interface & DetectedGame record
-│       ├── GameDiscoveryService.cs # Discovery coordinator, deduplication, library.json v2
-│       ├── SteamIdResolver.cs   # Emulator config reader, fuzzy matcher, AppID 480 blocking
-│       ├── Providers/           # Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net, Registry,
-│       │                        # FolderScan (dynamic containers & shortcuts), Manual
-│       └── Util/
-│           ├── DriveHelper.cs
-│           ├── NameCleaner.cs
-│           ├── NameCandidateGenerator.cs
-│           ├── NameMatchRules.cs
-│           ├── NameNormalizer.cs
-│           ├── TitleSanity.cs   # Rejects version-hex/GUID/generic junk titles
-│           └── VdfParser.cs
+│   ├── Core/                    # Pure domain logic (0 WPF, 0 Registry, 0 Drawing dependencies)
+│   │   ├── Abstractions/        # IGameProvider, IMediaSource, IMediaCache, IFailureCache, ISecretStore...
+│   │   ├── Models/              # DetectedGame, MediaQuery, MediaResult, OverrideEntry...
+│   │   ├── Naming/              # NameCleaner, NameNormalizer, NameCandidateGenerator, TitleSanity
+│   │   ├── Parsing/             # VdfParser
+│   │   └── Wheel/               # WheelGeometry (pure angle/hit-testing math), WheelPaginator
+│   ├── Discovery/               # Local game scanner and deduplication engine
+│   │   ├── Providers/           # 10 game launcher providers (Steam, Epic, GOG, Xbox, EA...)
+│   │   └── Support/             # DriveHelper
+│   ├── Media/                   # Artwork, videos, and metadata resolution
+│   │   ├── MediaResolver.cs     # Open/Closed IMediaSource pipeline orchestrator
+│   │   ├── Identity/            # SteamIdResolver & SteamIdResolutionService
+│   │   ├── Sources/             # Steam, Proxy, IGDB, SteamGridDB, Wikipedia media sources
+│   │   ├── Caching/             # MediaFailureCache (TTL failure tracking)
+│   │   └── Reporting/           # MediaLookupDiagnostics & MediaReportService
+│   ├── Infrastructure/          # Platform and operating system integrations
+│   │   ├── Audio/               # SoundService & Voice
+│   │   ├── Graphics/            # BackgroundArtworkService & LocalFallbackSource
+│   │   ├── Settings/            # AppSettings (DPAPI-encrypted keys) & Secrets
+│   │   ├── Storage/             # OverrideRepository, WheelConfigLoader, PlaytimeTracker, AppPaths
+│   │   └── Windows/             # Native P/Invoke, ShellIntegration, ProcessLauncher, ShortcutResolver
+│   └── App/                     # Presentation layer and application startup
+│       ├── Program.cs           # Minimal entry point (15 lines) delegating to CompositionRoot
+│       ├── CompositionRoot.cs   # Pure constructor-injected service composition root
+│       ├── Config.cs            # Backward-compatible static delegating facade
+│       ├── Theming/             # ColorHelper & UITheme
+│       └── Views/               # RadialWindow, WheelView, HeroCardView, BackgroundTransitionManager...
 └── tests/
-    └── RadialLauncher.Tests/    # 106 automated xUnit unit tests
+    └── RadialLauncher.Tests/    # 140 automated xUnit tests (Core, Discovery, Media, Infrastructure, Guards)
 ```
 
 ---

@@ -43,7 +43,7 @@ foreach ($file in $files) {
     if ([string]::IsNullOrWhiteSpace($typesStr)) { $typesStr = "-" }
 
     $cleanSummary = $summary.Replace('|', '-').Trim()
-    $lines.Add("| `$rel` | $lineCount | $cleanSummary | `$typesStr` |")
+    $lines.Add("| ``$rel`` | $lineCount | $cleanSummary | ``$typesStr`` |")
 }
 
 $parent = Split-Path $OutputFile
