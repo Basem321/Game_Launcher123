@@ -136,8 +136,15 @@ public sealed class CompositionRoot : IDisposable
             }
 
             var app = new Application();
-            app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             var window = new RadialWindow(group);
+            window.Closed += (s, e) =>
+            {
+                if (!GameProcessMonitor.IsMonitoring)
+                {
+                    app.Shutdown();
+                }
+            };
             app.Run(window);
             return 0;
         }

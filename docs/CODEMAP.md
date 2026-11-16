@@ -1,19 +1,19 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-16 20:53:50
+Generated on: 2026-11-16 21:37:28
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
-| `src/App/CompositionRoot.cs` | 216 | CompositionRoot | `CompositionRoot` |
-| `src/App/Config.cs` | 959 | Config | `Config, UITheme` |
+| `src/App/CompositionRoot.cs` | 223 | CompositionRoot | `CompositionRoot` |
+| `src/App/Config.cs` | 961 | Config | `Config, UITheme` |
 | `src/App/Program.cs` | 15 | Application entry point delegating execution to CompositionRoot. | `Program` |
 | `src/App/Theming/ColorHelper.cs` | 113 | Calculates and adjusts accent colors, HSV lifts, and artwork average colors. | `ColorHelper` |
 | `src/App/Theming/UITheme.cs` | 83 | Theme settings defining wheel visual metrics, fonts, accents, and sound toggles. | `UITheme` |
 | `src/App/Views/BackgroundTransitionManager.cs` | 137 | BackgroundTransitionManager | `BackgroundTransitionManager` |
 | `src/App/Views/FixMatchDialog.cs` | 480 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
-| `src/App/Views/HeroCardView.cs` | 256 | HeroCardView | `HeroCardView` |
+| `src/App/Views/HeroCardView.cs` | 257 | HeroCardView | `HeroCardView` |
 | `src/App/Views/RadialKeyboardHandler.cs` | 135 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 1446 | RadialWindow | `RadialWindow` |
+| `src/App/Views/RadialWindow.cs` | 1459 | RadialWindow | `RadialWindow` |
 | `src/App/Views/SettingsDialog.cs` | 676 | SettingsDialog | `SettingsDialog` |
 | `src/App/Views/WheelView.cs` | 1641 | WheelView | `WheelView` |
 | `src/Core/Abstractions/IAppPaths.cs` | 12 | Standard file and directory paths used by the application. | `IAppPaths` |
@@ -29,7 +29,7 @@ Generated on: 2026-11-16 20:53:50
 | `src/Core/Models/CachedResolution.cs` | 15 | Persisted entry in the Steam resolution cache. | `CachedResolution` |
 | `src/Core/Models/DetectedGame.cs` | 48 | DetectedGame | `DetectedGame` |
 | `src/Core/Models/GroupConfig.cs` | 15 | GroupConfig | `GroupConfig` |
-| `src/Core/Models/ItemConfig.cs` | 22 | ItemConfig | `ItemConfig` |
+| `src/Core/Models/ItemConfig.cs` | 23 | ItemConfig | `ItemConfig` |
 | `src/Core/Models/MediaFailureKind.cs` | 11 | Classifies media lookup failure kinds and their retention TTLs. | `MediaFailureKind` |
 | `src/Core/Models/MediaQuery.cs` | 18 | Query parameters for resolving game media. | `MediaQuery` |
 | `src/Core/Models/MediaResult.cs` | 61 | Candidate image URL and resolution metadata. | `GameMediaImageCandidate, SteamMediaAlternative, MediaResult, GameMediaInfo` |
@@ -44,6 +44,7 @@ Generated on: 2026-11-16 20:53:50
 | `src/Core/Naming/TitleSanity.cs` | 63 | TitleSanity | `TitleSanity` |
 | `src/Core/Parsing/VdfParser.cs` | 164 | VdfParser | `VdfParser` |
 | `src/Core/Theming/AccentColorExtractor.cs` | 135 | AccentColorExtractor | `AccentColorExtractor` |
+| `src/Core/Theming/PlaytimeFormatter.cs` | 59 | PlaytimeFormatter | `PlaytimeFormatter` |
 | `src/Core/Wheel/WheelGeometry.cs` | 86 | Pure mathematical functions for radial wheel layout, trigonometry, and hit-testing. | `WheelGeometry` |
 | `src/Core/Wheel/WheelPaginator.cs` | 30 | Calculates wheel page distribution and slice batching. | `WheelPaginator` |
 | `src/Discovery/GameDiscoveryService.cs` | 807 | GameDiscoveryService | `GameDiscoveryService` |
@@ -69,10 +70,12 @@ Generated on: 2026-11-16 20:53:50
 | `src/Infrastructure/Storage/AccentColorStore.cs` | 127 | AccentColorStore | `AccentCacheEntry, AccentColorStore` |
 | `src/Infrastructure/Storage/AppPaths.cs` | 23 | Provides standard directory and file paths used by Radial Launcher. | `AppPaths` |
 | `src/Infrastructure/Storage/JsonCompat.cs` | 71 | JsonCompat | `JavaScriptSerializer` |
+| `src/Infrastructure/Storage/LaunchHistoryStore.cs` | 182 | LaunchHistoryStore | `LaunchHistoryEntry, LaunchHistoryStore` |
 | `src/Infrastructure/Storage/OverrideRepository.cs` | 152 | OverrideRepository | `OverrideRepository` |
 | `src/Infrastructure/Storage/PlaytimeTracker.cs` | 156 | Tracks game playtimes, launch history for Gaming Wrapped, and calculates top played titles. | `PlaytimeTracker` |
 | `src/Infrastructure/Storage/SystemClock.cs` | 14 | Standard system clock returning DateTime.UtcNow. | `SystemClock` |
-| `src/Infrastructure/Storage/WheelConfigLoader.cs` | 525 | Loads radial wheel configurations from JSON, directories, or auto-discovered game libraries. | `WheelConfigLoader` |
+| `src/Infrastructure/Storage/WheelConfigLoader.cs` | 527 | Loads radial wheel configurations from JSON, directories, or auto-discovered game libraries. | `WheelConfigLoader` |
+| `src/Infrastructure/Windows/GameProcessMonitor.cs` | 170 | GameProcessMonitor | `GameProcessMonitor` |
 | `src/Infrastructure/Windows/Icons.cs` | 181 | Icons | `Icons` |
 | `src/Infrastructure/Windows/Native.cs` | 136 | Native | `-` |
 | `src/Infrastructure/Windows/ProcessLauncher.cs` | 106 | Starts processes, games, and URL protocol handlers from ItemConfig items. | `ProcessLauncher` |

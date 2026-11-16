@@ -284,6 +284,7 @@ namespace RadialLauncher
                 it.SteamAppId = g.SteamAppId;
                 it.Source = g.Source;
                 it.UniqueId = g.UniqueId;
+                it.ExePath = g.ExePath;
                 it.MediaLookupName = g.GetMediaLookupName();
                 group.Items.Add(it);
             }
@@ -403,6 +404,7 @@ namespace RadialLauncher
                         it.SteamAppId = g.SteamAppId;
                         it.Source = g.Source;
                         it.UniqueId = g.UniqueId;
+                        it.ExePath = g.ExePath;
                         AddToPool(pool, seen, it);
                     }
                 }
