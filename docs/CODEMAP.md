@@ -1,21 +1,21 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-16 20:06:15
+Generated on: 2026-11-16 20:53:50
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
 | `src/App/CompositionRoot.cs` | 216 | CompositionRoot | `CompositionRoot` |
 | `src/App/Config.cs` | 959 | Config | `Config, UITheme` |
 | `src/App/Program.cs` | 15 | Application entry point delegating execution to CompositionRoot. | `Program` |
-| `src/App/Theming/ColorHelper.cs` | 78 | Calculates and adjusts accent colors, HSV lifts, and artwork average colors. | `ColorHelper` |
+| `src/App/Theming/ColorHelper.cs` | 113 | Calculates and adjusts accent colors, HSV lifts, and artwork average colors. | `ColorHelper` |
 | `src/App/Theming/UITheme.cs` | 83 | Theme settings defining wheel visual metrics, fonts, accents, and sound toggles. | `UITheme` |
 | `src/App/Views/BackgroundTransitionManager.cs` | 137 | BackgroundTransitionManager | `BackgroundTransitionManager` |
 | `src/App/Views/FixMatchDialog.cs` | 480 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
-| `src/App/Views/HeroCardView.cs` | 255 | HeroCardView | `HeroCardView` |
+| `src/App/Views/HeroCardView.cs` | 256 | HeroCardView | `HeroCardView` |
 | `src/App/Views/RadialKeyboardHandler.cs` | 135 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 1426 | RadialWindow | `RadialWindow` |
-| `src/App/Views/SettingsDialog.cs` | 625 | SettingsDialog | `SettingsDialog` |
-| `src/App/Views/WheelView.cs` | 1587 | WheelView | `WheelView` |
+| `src/App/Views/RadialWindow.cs` | 1446 | RadialWindow | `RadialWindow` |
+| `src/App/Views/SettingsDialog.cs` | 676 | SettingsDialog | `SettingsDialog` |
+| `src/App/Views/WheelView.cs` | 1641 | WheelView | `WheelView` |
 | `src/Core/Abstractions/IAppPaths.cs` | 12 | Standard file and directory paths used by the application. | `IAppPaths` |
 | `src/Core/Abstractions/IClock.cs` | 10 | Abstracts system clock for deterministic testing of cache TTL and timings. | `IClock` |
 | `src/Core/Abstractions/IFailureCache.cs` | 11 | Tracks provider failure history to avoid hammering unreachable or unhelpful endpoints. | `IFailureCache` |
@@ -43,6 +43,7 @@ Generated on: 2026-11-16 20:06:15
 | `src/Core/Naming/NameNormalizer.cs` | 116 | NameNormalizer | `NameNormalizer` |
 | `src/Core/Naming/TitleSanity.cs` | 63 | TitleSanity | `TitleSanity` |
 | `src/Core/Parsing/VdfParser.cs` | 164 | VdfParser | `VdfParser` |
+| `src/Core/Theming/AccentColorExtractor.cs` | 135 | AccentColorExtractor | `AccentColorExtractor` |
 | `src/Core/Wheel/WheelGeometry.cs` | 86 | Pure mathematical functions for radial wheel layout, trigonometry, and hit-testing. | `WheelGeometry` |
 | `src/Core/Wheel/WheelPaginator.cs` | 30 | Calculates wheel page distribution and slice batching. | `WheelPaginator` |
 | `src/Discovery/GameDiscoveryService.cs` | 807 | GameDiscoveryService | `GameDiscoveryService` |
@@ -62,9 +63,10 @@ Generated on: 2026-11-16 20:06:15
 | `src/Infrastructure/Audio/Voice.cs` | 98 | Voice | `Voice` |
 | `src/Infrastructure/Graphics/BackgroundArtworkService.cs` | 269 | BackgroundArtworkService | `ArtworkSelection, ArtworkCandidatesResult, BackgroundArtworkService` |
 | `src/Infrastructure/Graphics/LocalFallbackSource.cs` | 37 | Generates 1920x1080 procedural gradient background artwork from the installed game icon and title. | `LocalFallbackSource` |
-| `src/Infrastructure/Settings/AppSettings.cs` | 385 | AppSettings | `AppSettings` |
+| `src/Infrastructure/Settings/AppSettings.cs` | 395 | AppSettings | `AppSettings` |
 | `src/Infrastructure/Settings/Secrets.cs` | 8 | Secrets | `Secrets` |
 | `src/Infrastructure/Settings/Secrets.example.cs` | 8 | Secrets.example | `Secrets` |
+| `src/Infrastructure/Storage/AccentColorStore.cs` | 127 | AccentColorStore | `AccentCacheEntry, AccentColorStore` |
 | `src/Infrastructure/Storage/AppPaths.cs` | 23 | Provides standard directory and file paths used by Radial Launcher. | `AppPaths` |
 | `src/Infrastructure/Storage/JsonCompat.cs` | 71 | JsonCompat | `JavaScriptSerializer` |
 | `src/Infrastructure/Storage/OverrideRepository.cs` | 152 | OverrideRepository | `OverrideRepository` |

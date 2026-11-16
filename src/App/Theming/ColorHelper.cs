@@ -75,4 +75,39 @@ public static class ColorHelper
         catch { }
         return Color.FromRgb(0xFF, 0x7A, 0x2E);
     }
+
+    /// <summary>
+    /// Decodes an image scaled down to 64px width and extracts its dominant vibrant accent color using AccentColorExtractor.
+    /// </summary>
+    public static string ExtractAccentFromFile(string imagePath)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(imagePath))
+                return RadialLauncher.Core.Theming.AccentColorExtractor.DefaultFallbackHex;
+
+            var uri = new Uri(imagePath);
+            var bmp = new System.Windows.Media.Imaging.BitmapImage();
+            bmp.BeginInit();
+            bmp.DecodePixelWidth = 64;
+            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            bmp.UriSource = uri;
+            bmp.EndInit();
+            bmp.Freeze();
+
+            var converted = new System.Windows.Media.Imaging.FormatConvertedBitmap(bmp, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+            converted.Freeze();
+
+            int stride = 64 * 4;
+            int h = Math.Max(1, converted.PixelHeight);
+            byte[] pixels = new byte[stride * h];
+            converted.CopyPixels(pixels, stride, 0);
+
+            return RadialLauncher.Core.Theming.AccentColorExtractor.ExtractAccentHex(pixels, 4, isBgra: true);
+        }
+        catch
+        {
+            return RadialLauncher.Core.Theming.AccentColorExtractor.DefaultFallbackHex;
+        }
+    }
 }

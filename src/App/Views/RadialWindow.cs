@@ -11,6 +11,8 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using RadialLauncher.App.Theming;
+using RadialLauncher.Infrastructure.Storage;
 using RadialLauncher.Media;
 
 namespace RadialLauncher
@@ -908,6 +910,7 @@ namespace RadialLauncher
 
             Task.Run(async () =>
             {
+                var hoverSw = Stopwatch.StartNew();
                 try
                 {
                     await Task.Delay(130, token);
@@ -918,15 +921,19 @@ namespace RadialLauncher
                         mediaLookupName, token, item.SteamAppId, item.IconPath, item.UniqueId);
                     if (token.IsCancellationRequested || media == null) return;
 
-                    // Show hero card immediately
+                    // Try cached accent first (quick, no image decode needed)
+                    string uniqueId = item.UniqueId ?? item.Label;
+                    string accent = AccentColorStore.Instance.TryGet(uniqueId);
+
+                    // Show hero card immediately with whatever accent we have
                     Dispatcher.Invoke(() =>
                     {
                         if (token.IsCancellationRequested) return;
-                        _heroCard.UpdateGame(media);
+                        _heroCard.UpdateGame(media, accent);
+                        _view.SetGameAccent(accent);
                     });
 
                     string localHero = media.LocalHeroPath;
-                    bool generatedLastResort = false;
                     if (string.IsNullOrWhiteSpace(localHero) || !File.Exists(localHero))
                     {
                         localHero = BackgroundArtworkService.CreateLocalFallback(
@@ -938,7 +945,17 @@ namespace RadialLauncher
                         media.LocalHeroPath = localHero;
                         media.DominantColor = dominantColor;
                         media.IsPanoramicBackground = false;
-                        generatedLastResort = true;
+                    }
+
+                    // Extract accent from hero image if not cached
+                    if (accent == null && !string.IsNullOrEmpty(localHero) && File.Exists(localHero))
+                    {
+                        try
+                        {
+                            accent = ColorHelper.ExtractAccentFromFile(localHero);
+                            AccentColorStore.Instance.Set(uniqueId, accent);
+                        }
+                        catch { accent = null; }
                     }
 
                     if (!string.IsNullOrEmpty(localHero) && File.Exists(localHero))
@@ -946,7 +963,8 @@ namespace RadialLauncher
                         Dispatcher.Invoke(() =>
                         {
                             if (token.IsCancellationRequested) return;
-                            if (generatedLastResort) _heroCard.UpdateGame(media);
+                            _heroCard.UpdateGame(media, accent);
+                            _view.SetGameAccent(accent);
                             CrossfadeBackground(localHero, media.IsPanoramicBackground, media.DominantColor);
                             try
                             {
@@ -990,6 +1008,8 @@ namespace RadialLauncher
                             catch { }
                         });
                     }
+                    hoverSw.Stop();
+                    MediaLookupDiagnostics.WriteLog("(hover)", "Timing", $"Hover→card update: {hoverSw.ElapsedMilliseconds}ms (accent={accent ?? "none"})");
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception ex)

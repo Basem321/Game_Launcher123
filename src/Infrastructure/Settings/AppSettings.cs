@@ -42,6 +42,16 @@ public class AppSettings
     [JsonPropertyName("SoundVolume")]
     public double SoundVolume { get; set; } = 0.7;
 
+    // Appearance settings (Feature toggles, default enabled)
+    [JsonPropertyName("AccentColors")]
+    public bool AccentColors { get; set; } = true;
+
+    [JsonPropertyName("SlideArtwork")]
+    public bool SlideArtwork { get; set; } = true;
+
+    [JsonPropertyName("SpinEnabled")]
+    public bool SpinEnabled { get; set; } = true;
+
     public bool HasMediaProxy => Uri.TryCreate(NormalizeProxyUrl(MediaProxyUrl), UriKind.Absolute, out Uri? _);
 
     public static string NormalizeProxyUrl(string? value)
