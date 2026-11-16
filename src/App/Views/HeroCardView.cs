@@ -100,7 +100,7 @@ namespace RadialLauncher
             }
         }
 
-        public void UpdateGame(GameMediaInfo media, string accent = null)
+        public void UpdateGame(GameMediaInfo media, string accent = null, string playtime = null)
         {
             if (media == null) return;
 
@@ -140,7 +140,8 @@ namespace RadialLauncher
                     videoType = media.VideoType ?? "",
                     videoIds,
                     source = media.Source ?? "",
-                    accent = accent ?? media.DominantColor ?? "#A855F7"
+                    accent = accent ?? media.DominantColor ?? "#A855F7",
+                    playtime = playtime ?? ""
                 };
 
                 string json = JsonSerializer.Serialize(payload);

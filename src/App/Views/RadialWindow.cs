@@ -12,7 +12,9 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using RadialLauncher.App.Theming;
+using RadialLauncher.Core.Theming;
 using RadialLauncher.Infrastructure.Storage;
+using RadialLauncher.Infrastructure.Windows;
 using RadialLauncher.Media;
 
 namespace RadialLauncher
@@ -924,12 +926,13 @@ namespace RadialLauncher
                     // Try cached accent first (quick, no image decode needed)
                     string uniqueId = item.UniqueId ?? item.Label;
                     string accent = AccentColorStore.Instance.TryGet(uniqueId);
+                    string playtime = GetFormattedPlaytime(item);
 
                     // Show hero card immediately with whatever accent we have
                     Dispatcher.Invoke(() =>
                     {
                         if (token.IsCancellationRequested) return;
-                        _heroCard.UpdateGame(media, accent);
+                        _heroCard.UpdateGame(media, accent, playtime);
                         _view.SetGameAccent(accent);
                     });
 
@@ -963,7 +966,7 @@ namespace RadialLauncher
                         Dispatcher.Invoke(() =>
                         {
                             if (token.IsCancellationRequested) return;
-                            _heroCard.UpdateGame(media, accent);
+                            _heroCard.UpdateGame(media, accent, playtime);
                             _view.SetGameAccent(accent);
                             CrossfadeBackground(localHero, media.IsPanoramicBackground, media.DominantColor);
                             try
@@ -1059,7 +1062,17 @@ namespace RadialLauncher
             _closing = true;
             _view.BeginClose();
             Config.LogLaunch(item.Label);   // feed for Gaming Wrapped
+            GameProcessMonitor.TrackGame(item);
             Config.Launch(item);       // the close animation (130 ms) runs while the app starts
+        }
+
+        string GetFormattedPlaytime(ItemConfig item)
+        {
+            if (item == null) return null;
+            string uniqueId = item.UniqueId ?? item.Label;
+            double minutes = LaunchHistoryStore.Instance.GetTotalMinutes(uniqueId, item.Label, Config.GroupsRoot);
+            DateTime? lastPlayed = LaunchHistoryStore.Instance.Get(uniqueId)?.LastLaunchedUtc;
+            return PlaytimeFormatter.Format(minutes, lastPlayed);
         }
 
         // ------------------------------------------------------------------

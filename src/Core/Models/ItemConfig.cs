@@ -19,4 +19,5 @@ public class ItemConfig
     public string? Source;
     public string? UniqueId;
     public string? MediaLookupName;
+    public string? ExePath;
 }
