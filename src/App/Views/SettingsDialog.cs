@@ -19,6 +19,9 @@ public class SettingsDialog : Window
     private CheckBox _soundsEnabledBox = null!;
     private Slider _soundVolumeSlider = null!;
     private TextBlock _soundVolumeLabel = null!;
+    private CheckBox _accentColorsBox = null!;
+    private CheckBox _slideArtworkBox = null!;
+    private CheckBox _spinEnabledBox = null!;
     private TextBlock _statusText = null!;
     private Button _testBtn = null!;
     private Button _saveBtn = null!;
@@ -27,7 +30,7 @@ public class SettingsDialog : Window
     {
         Title = "Radial Launcher Settings";
         Width = 620;
-        Height = 630;
+        Height = 720;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -422,6 +425,48 @@ public class SettingsDialog : Window
         soundsBorder.Child = soundsStack;
         formStack.Children.Add(soundsBorder);
 
+        // Appearance section (AccentColors, SlideArtwork, SpinEnabled)
+        var appearanceBorder = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(120, 25, 20, 36)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(90, 147, 51, 234)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12),
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+        var appearanceStack = new StackPanel();
+        appearanceStack.Children.Add(new TextBlock
+        {
+            Text = "APPEARANCE",
+            FontSize = 10,
+            FontWeight = FontWeights.Bold,
+            Foreground = new SolidColorBrush(Color.FromArgb(200, 192, 132, 252)),
+            Margin = new Thickness(0, 0, 0, 6)
+        });
+        _accentColorsBox = new CheckBox
+        {
+            Content = "Dynamic Accent Colors",
+            Foreground = Brushes.White,
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        _slideArtworkBox = new CheckBox
+        {
+            Content = "Slice Artwork Covers",
+            Foreground = Brushes.White,
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        _spinEnabledBox = new CheckBox
+        {
+            Content = "Spin Animation (Surprise Me)",
+            Foreground = Brushes.White
+        };
+        appearanceStack.Children.Add(_accentColorsBox);
+        appearanceStack.Children.Add(_slideArtworkBox);
+        appearanceStack.Children.Add(_spinEnabledBox);
+        appearanceBorder.Child = appearanceStack;
+        formStack.Children.Add(appearanceBorder);
+
         // Test button & status text row
         var testGrid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
         testGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -537,6 +582,9 @@ public class SettingsDialog : Window
         _soundsEnabledBox.IsChecked = settings.SoundsEnabled;
         _soundVolumeSlider.Value = Math.Clamp(settings.SoundVolume, 0, 1);
         _soundVolumeLabel.Text = $"{Math.Round(_soundVolumeSlider.Value * 100)}%";
+        _accentColorsBox.IsChecked = settings.AccentColors;
+        _slideArtworkBox.IsChecked = settings.SlideArtwork;
+        _spinEnabledBox.IsChecked = settings.SpinEnabled;
     }
 
     private void SaveSettings()
@@ -553,6 +601,9 @@ public class SettingsDialog : Window
         settings.MediaProxyUrl = AppSettings.NormalizeProxyUrl(_proxyUrlBox.Text);
         settings.SoundsEnabled = _soundsEnabledBox.IsChecked == true;
         settings.SoundVolume = Math.Clamp(_soundVolumeSlider.Value, 0, 1);
+        settings.AccentColors = _accentColorsBox.IsChecked == true;
+        settings.SlideArtwork = _slideArtworkBox.IsChecked == true;
+        settings.SpinEnabled = _spinEnabledBox.IsChecked == true;
         MediaLookupDiagnostics.WriteLog("(settings)", "Sound",
             $"enabled={settings.SoundsEnabled}; volume={settings.SoundVolume:0.00}");
 

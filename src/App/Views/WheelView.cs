@@ -64,6 +64,10 @@ namespace RadialLauncher
 
         Color _accent = Color.FromRgb(0xFF, 0x7A, 0x2E);
         Color _accentBright;
+        Color _targetAccent = Color.FromRgb(0xA8, 0x55, 0xF7);
+        Color _currentAccent = Color.FromRgb(0xA8, 0x55, 0xF7);
+        Color _targetAccentBright = Color.FromRgb(0xC0, 0x84, 0xFC);
+        Color _currentAccentBright = Color.FromRgb(0xC0, 0x84, 0xFC);
         Typeface _typeFace;
         Typeface _typeFaceSmall;
         double _ppd = 1;
@@ -188,6 +192,31 @@ namespace RadialLauncher
         // ------------------------------------------------------------------
         // Gradient / color helpers
         // ------------------------------------------------------------------
+        public void SetGameAccent(string hex)
+        {
+            if (string.IsNullOrWhiteSpace(hex) || !AppSettings.Current.AccentColors)
+            {
+                _targetAccent = Color.FromRgb(0xA8, 0x55, 0xF7);
+                _targetAccentBright = Color.FromRgb(0xC0, 0x84, 0xFC);
+                return;
+            }
+
+            try
+            {
+                var c = (Color)ColorConverter.ConvertFromString(hex);
+                _targetAccent = c;
+                byte r = (byte)Math.Clamp(c.R + (255 - c.R) * 35 / 100, 0, 255);
+                byte g = (byte)Math.Clamp(c.G + (255 - c.G) * 35 / 100, 0, 255);
+                byte b = (byte)Math.Clamp(c.B + (255 - c.B) * 35 / 100, 0, 255);
+                _targetAccentBright = Color.FromRgb(r, g, b);
+            }
+            catch
+            {
+                _targetAccent = Color.FromRgb(0xA8, 0x55, 0xF7);
+                _targetAccentBright = Color.FromRgb(0xC0, 0x84, 0xFC);
+            }
+        }
+
         Brush WheelRadial(Color inner, Color outer)
         {
             RadialGradientBrush b = new RadialGradientBrush();
@@ -433,6 +462,31 @@ namespace RadialLauncher
             double centerTarget = _closing ? 0 : (CenterHover ? 1 : 0);
             _centerHover += (centerTarget - _centerHover) * k;
             bool centerMoving = Math.Abs(_centerHover - centerTarget) > 0.003;
+
+            // 250ms smooth transition for game accent color
+            bool animateAccent = SystemParameters.ClientAreaAnimation;
+            if (!animateAccent)
+            {
+                _currentAccent = _targetAccent;
+                _currentAccentBright = _targetAccentBright;
+            }
+            else if (_currentAccent != _targetAccent)
+            {
+                double ak = Math.Min(1.0, dt / 0.25);
+                _currentAccent = Lerp(_currentAccent, _targetAccent, ak);
+                _currentAccentBright = Lerp(_currentAccentBright, _targetAccentBright, ak);
+                if (Math.Abs(_currentAccent.R - _targetAccent.R) > 1 ||
+                    Math.Abs(_currentAccent.G - _targetAccent.G) > 1 ||
+                    Math.Abs(_currentAccent.B - _targetAccent.B) > 1)
+                {
+                    hoverMoving = true;
+                }
+                else
+                {
+                    _currentAccent = _targetAccent;
+                    _currentAccentBright = _targetAccentBright;
+                }
+            }
 
             // hovered game changed -> start artwork load, reset info card
             if (_targetHover != _lastHoverTarget)
@@ -876,14 +930,14 @@ namespace RadialLauncher
                     dc.Pop(); // clip
                 }
 
-                // intense neon purple glow border on the active/hovered slice
+                // intense neon glow border on the active/hovered slice
                 if (h > 0.02)
                 {
-                    Pen neonOuter = new Pen(Solid(Color.FromArgb((byte)(120 * h), 0xC0, 0x84, 0xFC)), 5.5 * h);
+                    Pen neonOuter = new Pen(Solid(Color.FromArgb((byte)(120 * h), _currentAccentBright.R, _currentAccentBright.G, _currentAccentBright.B)), 5.5 * h);
                     if (neonOuter.CanFreeze) neonOuter.Freeze();
                     dc.DrawGeometry(null, neonOuter, geo);
 
-                    Pen neonInner = new Pen(Solid(Color.FromArgb((byte)(240 * h), 0xA8, 0x55, 0xF7)), 2.8 + 1.2 * h);
+                    Pen neonInner = new Pen(Solid(Color.FromArgb((byte)(240 * h), _currentAccent.R, _currentAccent.G, _currentAccent.B)), 2.8 + 1.2 * h);
                     if (neonInner.CanFreeze) neonInner.Freeze();
                     dc.DrawGeometry(null, neonInner, geo);
                 }
@@ -1211,7 +1265,7 @@ namespace RadialLauncher
             cb.GradientStops.Add(new GradientStop(Color.FromArgb(245, 0x16, 0x0E, 0x24), 0));
             cb.GradientStops.Add(new GradientStop(Color.FromArgb(255, 0x08, 0x04, 0x12), 1.0));
             cb.Freeze();
-            Color centerStrokeCol = Lerp(Color.FromArgb(200, 0x7E, 0x22, 0xCE), Color.FromArgb(255, 0xC0, 0x84, 0xFC), _centerHover);
+            Color centerStrokeCol = Lerp(_currentAccent, _currentAccentBright, _centerHover);
             dc.DrawGeometry(cb, new Pen(Solid(centerStrokeCol), 2.2), circle);
 
             if (_group == null) return;
@@ -1247,7 +1301,7 @@ namespace RadialLauncher
             }
             else
             {
-                DrawCinematicStar(dc, Center, 26 + 3 * _centerHover, Color.FromRgb(0xC0, 0x84, 0xFC));
+                DrawCinematicStar(dc, Center, 26 + 3 * _centerHover, _currentAccentBright);
             }
         }
 
