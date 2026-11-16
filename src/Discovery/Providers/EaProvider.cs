@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using Microsoft.Win32;
-using RadialLauncher.Discovery.Util;
 
 namespace RadialLauncher.Discovery.Providers;
 

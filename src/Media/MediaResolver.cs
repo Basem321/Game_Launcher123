@@ -9,7 +9,6 @@ using RadialLauncher.Core.Abstractions;
 using RadialLauncher.Core.Models;
 using RadialLauncher.Core.Naming;
 using RadialLauncher.Discovery;
-using RadialLauncher.Discovery.Util;
 using RadialLauncher.Infrastructure.Graphics;
 using RadialLauncher.Media.Sources;
 

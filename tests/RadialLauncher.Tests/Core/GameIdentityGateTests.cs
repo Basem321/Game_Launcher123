@@ -1,5 +1,4 @@
 #nullable enable
-using RadialLauncher.Discovery.Util;
 using Xunit;
 
 namespace RadialLauncher.Tests;

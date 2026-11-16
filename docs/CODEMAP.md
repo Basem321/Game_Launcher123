@@ -1,20 +1,20 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-15 20:51:07
+Generated on: 2026-11-16 20:06:15
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
 | `src/App/CompositionRoot.cs` | 216 | CompositionRoot | `CompositionRoot` |
-| `src/App/Config.cs` | 132 | Config | `Config, UITheme` |
+| `src/App/Config.cs` | 959 | Config | `Config, UITheme` |
 | `src/App/Program.cs` | 15 | Application entry point delegating execution to CompositionRoot. | `Program` |
 | `src/App/Theming/ColorHelper.cs` | 78 | Calculates and adjusts accent colors, HSV lifts, and artwork average colors. | `ColorHelper` |
 | `src/App/Theming/UITheme.cs` | 83 | Theme settings defining wheel visual metrics, fonts, accents, and sound toggles. | `UITheme` |
 | `src/App/Views/BackgroundTransitionManager.cs` | 137 | BackgroundTransitionManager | `BackgroundTransitionManager` |
-| `src/App/Views/FixMatchDialog.cs` | 481 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
-| `src/App/Views/HeroCardView.cs` | 179 | HeroCardView | `HeroCardView` |
+| `src/App/Views/FixMatchDialog.cs` | 480 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
+| `src/App/Views/HeroCardView.cs` | 255 | HeroCardView | `HeroCardView` |
 | `src/App/Views/RadialKeyboardHandler.cs` | 135 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 1418 | RadialWindow | `RadialWindow` |
-| `src/App/Views/SettingsDialog.cs` | 604 | SettingsDialog | `SettingsDialog` |
+| `src/App/Views/RadialWindow.cs` | 1426 | RadialWindow | `RadialWindow` |
+| `src/App/Views/SettingsDialog.cs` | 625 | SettingsDialog | `SettingsDialog` |
 | `src/App/Views/WheelView.cs` | 1587 | WheelView | `WheelView` |
 | `src/Core/Abstractions/IAppPaths.cs` | 12 | Standard file and directory paths used by the application. | `IAppPaths` |
 | `src/Core/Abstractions/IClock.cs` | 10 | Abstracts system clock for deterministic testing of cache TTL and timings. | `IClock` |
@@ -27,7 +27,7 @@ Generated on: 2026-11-15 20:51:07
 | `src/Core/Abstractions/ISoundPlayer.cs` | 9 | Plays user feedback audio cues and UI sound effects. | `ISoundPlayer` |
 | `src/Core/Abstractions/ISteamIdResolver.cs` | 12 | Resolves a game title to a verified Steam AppID. | `ISteamIdResolver` |
 | `src/Core/Models/CachedResolution.cs` | 15 | Persisted entry in the Steam resolution cache. | `CachedResolution` |
-| `src/Core/Models/DetectedGame.cs` | 49 | DetectedGame | `DetectedGame` |
+| `src/Core/Models/DetectedGame.cs` | 48 | DetectedGame | `DetectedGame` |
 | `src/Core/Models/GroupConfig.cs` | 15 | GroupConfig | `GroupConfig` |
 | `src/Core/Models/ItemConfig.cs` | 22 | ItemConfig | `ItemConfig` |
 | `src/Core/Models/MediaFailureKind.cs` | 11 | Classifies media lookup failure kinds and their retention TTLs. | `MediaFailureKind` |
@@ -45,23 +45,22 @@ Generated on: 2026-11-15 20:51:07
 | `src/Core/Parsing/VdfParser.cs` | 164 | VdfParser | `VdfParser` |
 | `src/Core/Wheel/WheelGeometry.cs` | 86 | Pure mathematical functions for radial wheel layout, trigonometry, and hit-testing. | `WheelGeometry` |
 | `src/Core/Wheel/WheelPaginator.cs` | 30 | Calculates wheel page distribution and slice batching. | `WheelPaginator` |
-| `src/Discovery/GameDiscoveryService.cs` | 808 | GameDiscoveryService | `GameDiscoveryService` |
-| `src/Discovery/Providers/BattleNetProvider.cs` | 176 | BattleNetProvider | `BattleNetProvider` |
-| `src/Discovery/Providers/EaProvider.cs` | 167 | EaProvider | `EAProvider` |
+| `src/Discovery/GameDiscoveryService.cs` | 807 | GameDiscoveryService | `GameDiscoveryService` |
+| `src/Discovery/Providers/BattleNetProvider.cs` | 175 | BattleNetProvider | `BattleNetProvider` |
+| `src/Discovery/Providers/EaProvider.cs` | 166 | EaProvider | `EAProvider` |
 | `src/Discovery/Providers/EpicProvider.cs` | 46 | EpicProvider | `EpicProvider` |
-| `src/Discovery/Providers/FolderScanProvider.cs` | 477 | FolderScanProvider | `FolderScanProvider` |
+| `src/Discovery/Providers/FolderScanProvider.cs` | 476 | FolderScanProvider | `FolderScanProvider` |
 | `src/Discovery/Providers/GogProvider.cs` | 47 | GogProvider | `GogProvider` |
 | `src/Discovery/Providers/ManualProvider.cs` | 31 | ManualProvider | `ManualProvider` |
-| `src/Discovery/Providers/RegistryProvider.cs` | 182 | RegistryProvider | `RegistryProvider` |
-| `src/Discovery/Providers/SteamProvider.cs` | 142 | SteamProvider | `SteamProvider` |
-| `src/Discovery/Providers/UbisoftProvider.cs` | 44 | UbisoftProvider | `UbisoftProvider` |
-| `src/Discovery/Providers/XboxProvider.cs` | 143 | XboxProvider | `XboxProvider` |
+| `src/Discovery/Providers/RegistryProvider.cs` | 181 | RegistryProvider | `RegistryProvider` |
+| `src/Discovery/Providers/SteamProvider.cs` | 141 | SteamProvider | `SteamProvider` |
+| `src/Discovery/Providers/UbisoftProvider.cs` | 43 | UbisoftProvider | `UbisoftProvider` |
+| `src/Discovery/Providers/XboxProvider.cs` | 142 | XboxProvider | `XboxProvider` |
 | `src/Discovery/Support/DriveHelper.cs` | 64 | DriveHelper | `DriveHelper` |
-| `src/Discovery/UtilNamespace.cs` | 4 | UtilNamespace | `-` |
 | `src/GlobalUsings.cs` | 19 | GlobalUsings | `-` |
-| `src/Infrastructure/Audio/SoundService.cs` | 330 | SoundService | `SoundService` |
+| `src/Infrastructure/Audio/SoundService.cs` | 431 | SoundService | `SoundService` |
 | `src/Infrastructure/Audio/Voice.cs` | 98 | Voice | `Voice` |
-| `src/Infrastructure/Graphics/BackgroundArtworkService.cs` | 270 | BackgroundArtworkService | `ArtworkSelection, ArtworkCandidatesResult, BackgroundArtworkService` |
+| `src/Infrastructure/Graphics/BackgroundArtworkService.cs` | 269 | BackgroundArtworkService | `ArtworkSelection, ArtworkCandidatesResult, BackgroundArtworkService` |
 | `src/Infrastructure/Graphics/LocalFallbackSource.cs` | 37 | Generates 1920x1080 procedural gradient background artwork from the installed game icon and title. | `LocalFallbackSource` |
 | `src/Infrastructure/Settings/AppSettings.cs` | 385 | AppSettings | `AppSettings` |
 | `src/Infrastructure/Settings/Secrets.cs` | 8 | Secrets | `Secrets` |
@@ -78,19 +77,18 @@ Generated on: 2026-11-15 20:51:07
 | `src/Infrastructure/Windows/ShellIntegration.cs` | 89 | ShellIntegration | `-` |
 | `src/Infrastructure/Windows/ShortcutResolver.cs` | 30 | Resolves Windows shortcut (.lnk) files to their real target paths via Windows Script Host. | `ShortcutResolver` |
 | `src/Media/Caching/MediaFailureCache.cs` | 245 | MediaFailureCache | `MediaFailureCache` |
-| `src/Media/GameMediaResolver.cs` | 64 | Static facade delegating game media resolution to MediaResolver. | `GameMediaResolver` |
 | `src/Media/Identity/SteamIdResolutionService.cs` | 22 | Service resolving game identity to Steam AppIDs, implementing ISteamIdResolver. | `SteamIdResolutionService` |
-| `src/Media/Identity/SteamIdResolver.cs` | 521 | Steam's placeholder "Spacewar" AppID. It ships with the client as a sandbox entry, | `SteamIdResolver` |
-| `src/Media/MediaResolver.cs` | 444 | Coordinates game media resolution across ordered IMediaSource providers. | `MediaResolver` |
-| `src/Media/Reporting/MediaLookupDiagnostics.cs` | 67 | MediaLookupDiagnostics | `MediaLookupTrace, MediaLookupDiagnostics` |
-| `src/Media/Reporting/MediaReportService.cs` | 95 | MediaReportService | `MediaReportService` |
-| `src/Media/Sources/IgdbMediaService.cs` | 514 | IgdbMediaService | `IgdbMediaService` |
+| `src/Media/Identity/SteamIdResolver.cs` | 520 | Steam's placeholder "Spacewar" AppID. It ships with the client as a sandbox entry, | `SteamIdResolver` |
+| `src/Media/MediaResolver.cs` | 443 | Coordinates game media resolution across ordered IMediaSource providers. | `MediaResolver` |
+| `src/Media/Reporting/MediaLookupDiagnostics.cs` | 66 | MediaLookupDiagnostics | `MediaLookupTrace, MediaLookupDiagnostics` |
+| `src/Media/Reporting/MediaReportService.cs` | 94 | MediaReportService | `MediaReportService` |
+| `src/Media/Sources/IgdbMediaService.cs` | 513 | IgdbMediaService | `IgdbMediaService` |
 | `src/Media/Sources/IgdbMediaSource.cs` | 24 | Media source resolving cover, metadata, and trailers from IGDB. | `IgdbMediaSource` |
-| `src/Media/Sources/ProxyMediaService.cs` | 175 | ProxyMediaService | `ProxyMediaService` |
+| `src/Media/Sources/ProxyMediaService.cs` | 174 | ProxyMediaService | `ProxyMediaService` |
 | `src/Media/Sources/ProxyMediaSource.cs` | 19 | Media source delegating to hosted proxy endpoint. | `ProxyMediaSource` |
-| `src/Media/Sources/SteamGridDbService.cs` | 342 | SteamGridDbService | `SteamGridDbService, SteamGridAsset` |
+| `src/Media/Sources/SteamGridDbService.cs` | 341 | SteamGridDbService | `SteamGridDbService, SteamGridAsset` |
 | `src/Media/Sources/SteamGridDbSource.cs` | 24 | Media source resolving artwork, banners, and transparent logos from SteamGridDB. | `SteamGridDbSource` |
-| `src/Media/Sources/SteamMediaService.cs` | 264 | SteamMediaService | `SteamMediaService` |
+| `src/Media/Sources/SteamMediaService.cs` | 273 | SteamMediaService | `SteamMediaService` |
 | `src/Media/Sources/SteamMediaSource.cs` | 252 | Media source resolving official store data, artwork, and trailers from Steam Store API. | `SteamMediaSource` |
-| `src/Media/Sources/WikipediaMediaService.cs` | 145 | WikipediaMediaService | `WikipediaMediaService` |
+| `src/Media/Sources/WikipediaMediaService.cs` | 144 | WikipediaMediaService | `WikipediaMediaService` |
 | `src/Media/Sources/WikipediaMediaSource.cs` | 19 | Media source resolving game synopsis and box cover from Wikipedia. | `WikipediaMediaSource` |

@@ -40,7 +40,7 @@ public class AppSettings
     public bool SoundsEnabled { get; set; } = true;
 
     [JsonPropertyName("SoundVolume")]
-    public double SoundVolume { get; set; } = 0.4;
+    public double SoundVolume { get; set; } = 0.7;
 
     public bool HasMediaProxy => Uri.TryCreate(NormalizeProxyUrl(MediaProxyUrl), UriKind.Absolute, out Uri? _);
 

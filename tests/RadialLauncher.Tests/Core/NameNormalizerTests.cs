@@ -1,4 +1,3 @@
-using RadialLauncher.Discovery.Util;
 
 namespace RadialLauncher.Tests;
 

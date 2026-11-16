@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using RadialLauncher.Media;
 
 namespace RadialLauncher
 {
@@ -245,11 +246,19 @@ namespace RadialLauncher
             }
         }
 
-        public static Task<GameMediaInfo> GetGameMediaAsync(
+        public static async Task<GameMediaInfo> GetGameMediaAsync(
             string gameTitle, CancellationToken ct, string steamAppId = null, string localIconPath = null,
             string uniqueId = null)
         {
-            return GameMediaResolver.ResolveAsync(gameTitle, ct, steamAppId, localIconPath, uniqueId);
+            var query = new MediaQuery
+            {
+                Title = gameTitle,
+                SteamAppId = steamAppId,
+                LocalIconPath = localIconPath,
+                UniqueId = uniqueId
+            };
+            var res = await MediaResolver.Default.ResolveAsync(query, ct);
+            return res as GameMediaInfo;
         }
         public static string CleanGameTitle(string s)
         {

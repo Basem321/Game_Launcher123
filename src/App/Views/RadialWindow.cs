@@ -11,6 +11,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using RadialLauncher.Media;
 
 namespace RadialLauncher
 {
@@ -192,7 +193,7 @@ namespace RadialLauncher
             PreviewKeyDown += OnKeyDown;
             InitVoice();
             Discovery.GameDiscoveryService.LibraryChanged += OnLibraryChanged;
-            GameMediaResolver.NotAGameVerdictRecorded += OnNotAGameVerdict;
+            MediaResolver.NotAGameVerdictRecorded += OnNotAGameVerdict;
         }
 
         void OnLibraryChanged()
@@ -514,7 +515,7 @@ namespace RadialLauncher
         {
             Discovery.GameDiscoveryService.ScanProgress -= OnScanProgress;
             Discovery.GameDiscoveryService.LibraryChanged -= OnLibraryChanged;
-            GameMediaResolver.NotAGameVerdictRecorded -= OnNotAGameVerdict;
+            MediaResolver.NotAGameVerdictRecorded -= OnNotAGameVerdict;
             CompositionTarget.Rendering -= OnFrame;
             _heroCard?.StopVideo();
             _hoverCts?.Cancel();
@@ -569,15 +570,22 @@ namespace RadialLauncher
             // Sound only when the selected slice actually changes — not on every mouse move.
             bool subSoundChanged = frChild != _lastSubSound;
             _lastSubSound = frChild;
-            if (_hover >= 0 && _hover != _lastHoverGameIndex)
+            if (_hover >= 0)
             {
-                SelectGame(_hover);
-                SoundService.Hover();
+                if (_hover != _lastHoverGameIndex)
+                {
+                    SoundService.Hover();
+                    SelectGame(_hover);
+                }
             }
-            else if (frChild >= 0 && subSoundChanged)
+            else
             {
-                // hovering a franchise pop-out child slice
-                SoundService.Hover();
+                _lastHoverGameIndex = -1;
+                if (frChild >= 0 && subSoundChanged)
+                {
+                    // hovering a franchise pop-out child slice
+                    SoundService.Hover();
+                }
             }
         }
 

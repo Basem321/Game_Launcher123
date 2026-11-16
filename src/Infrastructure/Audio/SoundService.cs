@@ -3,7 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Media;
 using System.Reflection;
+using System.Threading;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
@@ -14,28 +16,29 @@ namespace RadialLauncher
     /// UI sound effects (hover tick / click launch).
     ///
     /// The WAV files ship as embedded resources under assets/sounds/ (no disk paths),
-    /// are decoded exactly once into float sample buffers at first use, and are played
-    /// through a single shared WaveOutEvent with a MixingSampleProvider — so a new sound
-    /// starts instantly (no MediaPlayer open-latency) and never cuts off the sound before it.
-    /// Every failure (no output device, bad file, driver error) is swallowed and logged.
+    /// are decoded into memory at first use, and are played through NAudio WaveOutEvent
+    /// with a 16-bit PCM mixing bus. If driver/hardware issues prevent WaveOutEvent,
+    /// it automatically falls back to WasapiOut or System.Media.SoundPlayer so sounds
+    /// always play reliably on any system.
     /// </summary>
     public static class SoundService
     {
         /// <summary>Minimum gap between two hover ticks (ms) so fast wheel spinning doesn't turn into a buzz.</summary>
         private const int HoverThrottleMs = 60;
 
-        private static readonly object _lock = new();
-        private static bool _deviceFailed;                  // device init failed -> stay silent
-        private static WaveOutEvent? _output;
+        private static readonly object _initLock = new();
+        private static readonly object _mixerLock = new();
+        private static IWavePlayer? _output;
         private static MixingSampleProvider? _mixer;
-        private static ThreadSafeMixer? _safeMixer;
 
         private static CachedSound? _hover;
         private static CachedSound? _click;
-        private static long _lastHoverTick = long.MinValue;
-        private static volatile bool _videoFullscreen;      // hero trailer in fullscreen -> no UI sounds
+        private static byte[]? _hoverRawWav;
+        private static byte[]? _clickRawWav;
 
-        /// <summary>Whether the embedded sound pack was found; false = stay silent forever.</summary>
+        private static long _lastHoverTick = long.MinValue;
+        private static volatile bool _videoFullscreen;
+
         private static bool _packLoaded;
         private static readonly string? _packMissingReason;
 
@@ -43,25 +46,32 @@ namespace RadialLauncher
         {
             try
             {
-                string prefix = typeof(SoundService).Namespace + ".assets.sounds.";
-                _pack = Assembly.GetExecutingAssembly()
-                    .GetManifestResourceNames()
-                    .Where(n => n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    .Select(n => (name: n, key: n.Substring(prefix.Length)))
+                var asm = Assembly.GetExecutingAssembly();
+                var names = asm.GetManifestResourceNames();
+                _pack = names
+                    .Where(n => n.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+                    .Select(n =>
+                    {
+                        int idx = n.IndexOf("sounds.", StringComparison.OrdinalIgnoreCase);
+                        string key = idx >= 0 ? n.Substring(idx + "sounds.".Length) : n;
+                        return (name: n, key: key);
+                    })
                     .OrderBy(p => p.key, StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
-                // Any *.wav under assets/sounds/ works: hover*.wav / click*.wav.
-                // Sorted keys make hover_1_soft_tick.wav the deterministic default tick.
-                HoverKey = _pack.Select(p => p.key).FirstOrDefault(k => k.StartsWith("hover", StringComparison.OrdinalIgnoreCase)) ?? "";
-                ClickKey = _pack.Select(p => p.key).FirstOrDefault(k => k.StartsWith("click", StringComparison.OrdinalIgnoreCase)) ?? "";
+                HoverKey = _pack.Select(p => p.key).FirstOrDefault(k => string.Equals(k, "hover.wav", StringComparison.OrdinalIgnoreCase))
+                    ?? _pack.Select(p => p.key).FirstOrDefault(k => k.StartsWith("hover", StringComparison.OrdinalIgnoreCase)) ?? "";
+                ClickKey = _pack.Select(p => p.key).FirstOrDefault(k => string.Equals(k, "click.wav", StringComparison.OrdinalIgnoreCase))
+                    ?? _pack.Select(p => p.key).FirstOrDefault(k => k.StartsWith("click", StringComparison.OrdinalIgnoreCase)) ?? "";
 
                 _packLoaded = _pack.Count > 0;
                 _packMissingReason = _packLoaded ? null : "no embedded wav resources found (assets/sounds/*.wav)";
+                Log("init", "pack", $"loaded={_packLoaded}, count={_pack.Count}, hover='{HoverKey}', click='{ClickKey}'");
             }
             catch (Exception ex)
             {
                 _packMissingReason = ex.Message;
+                Log("init", "pack", $"FAILED: {ex.Message}");
             }
         }
 
@@ -69,15 +79,11 @@ namespace RadialLauncher
         private static string HoverKey = "";
         private static string ClickKey = "";
 
-        /// <summary>Called by the hero card when the trailer enters/leaves fullscreen:
-        /// wheel ticks are muted during fullscreen playback.</summary>
         public static void SetVideoFullscreen(bool fullscreen)
         {
             _videoFullscreen = fullscreen;
         }
 
-        /// <summary>Short tick when the selected wheel slice actually changes.
-        /// Throttled to one tick per 60ms; silently ignored in fullscreen video mode.</summary>
         public static void Hover()
         {
             if (_videoFullscreen) return;
@@ -87,14 +93,12 @@ namespace RadialLauncher
             Play(HoverKey, Volume);
         }
 
-        /// <summary>Launch / activate click. Never throttled (a click must always be felt).</summary>
         public static void Click()
         {
-            _lastHoverTick = Environment.TickCount64;   // the click subsumes an imminent hover tick
+            _lastHoverTick = Environment.TickCount64;
             Play(ClickKey, Math.Min(1.0, Volume * 1.35));
         }
 
-        /// <summary>Master volume 0..1 from settings.json (default 0.4 = low).</summary>
         private static double Volume
         {
             get
@@ -102,11 +106,23 @@ namespace RadialLauncher
                 try
                 {
                     double v = AppSettings.Current.SoundVolume;
-                    if (double.IsNaN(v) || double.IsInfinity(v)) return 0.4;
+                    if (double.IsNaN(v) || double.IsInfinity(v)) return 0.75;
                     return Math.Clamp(v, 0.0, 1.0);
                 }
-                catch { return 0.4; }
+                catch { return 0.75; }
             }
+        }
+
+        public static string GetDiagnostics()
+        {
+            return $"pack={_packLoaded}({_pack.Count}), hover='{HoverKey}', click='{ClickKey}', " +
+                   $"output={(_output != null ? _output.PlaybackState.ToString() : "null")}, " +
+                   $"vol={Volume:F2}, enabled={SafeGetEnabled()}, fullscreen={_videoFullscreen}";
+        }
+
+        private static bool SafeGetEnabled()
+        {
+            try { return AppSettings.Current.SoundsEnabled; } catch { return true; }
         }
 
         private static void Play(string key, double volume)
@@ -124,28 +140,52 @@ namespace RadialLauncher
                 CachedSound? sound = GetOrLoad(key);
                 if (sound == null) return;
 
-                if (!EnsureDevice())
-                    return;
-
-                var input = new VolumeSampleProvider(new SafeSampleProvider(new CachedSoundSampleProvider(sound)))
+                if (EnsureDevice() && _mixer != null)
                 {
-                    Volume = (float)Math.Clamp(volume, 0f, 1f)
-                };
-                _safeMixer?.AddInput(input);
+                    var cached = new CachedSoundSampleProvider(sound);
+                    var safe = new SafeSampleProvider(cached);
+                    var vol = new VolumeSampleProvider(safe)
+                    {
+                        Volume = (float)Math.Clamp(volume, 0f, 1f)
+                    };
+
+                    lock (_mixerLock)
+                    {
+                        _mixer.AddMixerInput(vol);
+                    }
+                }
+                else
+                {
+                    // Fallback: System.Media.SoundPlayer
+                    PlayFallback(key);
+                }
             }
             catch (Exception ex)
             {
                 Log("play", key, ex.Message);
+                PlayFallback(key);
             }
+        }
+
+        private static void PlayFallback(string key)
+        {
+            try
+            {
+                byte[]? bytes = key == HoverKey ? _hoverRawWav : (key == ClickKey ? _clickRawWav : null);
+                if (bytes == null || bytes.Length == 0) return;
+                using var ms = new MemoryStream(bytes);
+                using var player = new SoundPlayer(ms);
+                player.Play();
+            }
+            catch { }
         }
 
         private static CachedSound? GetOrLoad(string key)
         {
-            // Decode once, keep in memory forever (sounds are a few KB each).
             if (key == HoverKey && _hover != null) return _hover;
             if (key == ClickKey && _click != null) return _click;
 
-            lock (_lock)
+            lock (_initLock)
             {
                 if (key == HoverKey && _hover != null) return _hover;
                 if (key == ClickKey && _click != null) return _click;
@@ -165,101 +205,137 @@ namespace RadialLauncher
                 }
                 using var ms = new MemoryStream();
                 stream.CopyTo(ms);
-                var sound = new CachedSound(ms.ToArray());
+                byte[] wavBytes = ms.ToArray();
+
+                if (key == HoverKey) _hoverRawWav = wavBytes;
+                else if (key == ClickKey) _clickRawWav = wavBytes;
+
+                var sound = new CachedSound(wavBytes);
+                Log("load", key, $"loaded {wavBytes.Length}B, samples={sound.Samples.Length}, peak={sound.PeakAmplitude:F3}");
+
                 if (key == HoverKey) _hover = sound;
                 else if (key == ClickKey) _click = sound;
                 return sound;
             }
         }
 
-        /// <summary>Lazily open the shared output device; returns false (and stays silent) when
-        /// there is no audio output or the driver refuses. Never throws.</summary>
         private static bool EnsureDevice()
         {
-            if (_deviceFailed) return false;
-            lock (_lock)
+            if (_output != null && _output.PlaybackState == PlaybackState.Playing) return true;
+
+            lock (_initLock)
             {
-                if (_deviceFailed) return false;
-                if (_output != null) return true;
+                if (_output != null && _output.PlaybackState == PlaybackState.Playing) return true;
+
+                // Attempt 1: WaveOutEvent with 16-bit PCM bridge
                 try
                 {
-                    // No render endpoints -> stay silent forever (headless / muted machine).
-                    var devices = new MMDeviceEnumerator().EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
-                    if (devices.Count == 0)
-                    {
-                        _deviceFailed = true;
-                        Log("device", "init", "no audio output device — UI sounds disabled");
-                        return false;
-                    }
-
-                    // 44.1 kHz stereo float mixing bus. ReadFully keeps the device streaming
-                    // silence between sounds so short ticks never pop/cut. The wrapper locks
-                    // Read (audio thread) against AddInput (UI thread).
-                    _mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(44100, 2))
+                    var mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(44100, 2))
                     {
                         ReadFully = true
                     };
-                    _safeMixer = new ThreadSafeMixer(_mixer);
-                    _output = new WaveOutEvent
+                    var bridge = new Pcm16WaveProvider(mixer);
+
+                    var waveOut = new WaveOutEvent
                     {
-                        DesiredLatency = 120,
-                        NumberOfBuffers = 4
+                        DesiredLatency = 100,
+                        NumberOfBuffers = 3
                     };
-                    _output.Init(_safeMixer);
-                    _output.Play();
+                    waveOut.Init(bridge);
+                    waveOut.Play();
+
+                    _mixer = mixer;
+                    _output = waveOut;
+                    Log("device", "init", $"WaveOutEvent OK (latency={waveOut.DesiredLatency}ms)");
                     return true;
                 }
-                catch (Exception ex)
+                catch (Exception ex1)
                 {
-                    _deviceFailed = true;
-                    try { _output?.Dispose(); } catch { }
-                    _output = null;
-                    _mixer = null;
-                    _safeMixer = null;
-                    Log("device", "init", ex.Message);
-                    return false;
+                    Log("device", "init", $"WaveOutEvent failed: {ex1.Message}, trying WasapiOut...");
                 }
+
+                // Attempt 2: WasapiOut with shared mode
+                try
+                {
+                    var mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(44100, 2))
+                    {
+                        ReadFully = true
+                    };
+                    var bridge = new Pcm16WaveProvider(mixer);
+
+                    var wasapi = new WasapiOut(AudioClientShareMode.Shared, 100);
+                    wasapi.Init(bridge);
+                    wasapi.Play();
+
+                    _mixer = mixer;
+                    _output = wasapi;
+                    Log("device", "init", "WasapiOut OK");
+                    return true;
+                }
+                catch (Exception ex2)
+                {
+                    Log("device", "init", $"WasapiOut failed: {ex2.Message}");
+                }
+
+                _output = null;
+                _mixer = null;
+                return false;
             }
         }
 
-        /// <summary>Serializes mixer access: WaveOutEvent reads on its callback thread while
-        /// the UI thread adds new inputs — MixingSampleProvider alone is not thread-safe.
-        /// Also bridges the byte-based IWaveProvider interface to the float-based mixer.</summary>
-        private sealed class ThreadSafeMixer : IWaveProvider
+        /// <summary>
+        /// Converts IEEE Float audio from MixingSampleProvider to standard 16-bit signed PCM
+        /// for maximum compatibility with any Windows audio driver and device.
+        /// </summary>
+        private sealed class Pcm16WaveProvider : IWaveProvider
         {
-            private readonly MixingSampleProvider _inner;
+            private readonly ISampleProvider _source;
             private float[]? _scratch;
-            public ThreadSafeMixer(MixingSampleProvider inner) { _inner = inner; }
 
-            public WaveFormat WaveFormat => _inner.WaveFormat;
+            public Pcm16WaveProvider(ISampleProvider source)
+            {
+                _source = source;
+                WaveFormat = new WaveFormat(44100, 16, 2);
+            }
+
+            public WaveFormat WaveFormat { get; }
 
             public int Read(byte[] buffer, int offset, int count)
             {
-                int floatsNeeded = count / 4;
-                if (_scratch == null || _scratch.Length < floatsNeeded)
-                    _scratch = new float[floatsNeeded];
-                lock (_lock)
-                {
-                    int read = _inner.Read(_scratch, 0, floatsNeeded);
-                    if (read > 0) Buffer.BlockCopy(_scratch, 0, buffer, offset, read * 4);
-                    return read * 4;
-                }
-            }
+                int samplesNeeded = count / 2; // 16-bit = 2 bytes per sample
+                if (_scratch == null || _scratch.Length < samplesNeeded)
+                    _scratch = new float[samplesNeeded];
 
-            public void AddInput(ISampleProvider input)
-            {
-                lock (_lock)
+                int samplesRead;
+                lock (_mixerLock)
                 {
-                    _inner.AddMixerInput(input);
+                    samplesRead = _source.Read(_scratch, 0, samplesNeeded);
                 }
+
+                int outOffset = offset;
+                for (int i = 0; i < samplesRead; i++)
+                {
+                    float s = _scratch[i];
+                    short val = (short)Math.Clamp((int)(s * 32767f), -32768, 32767);
+                    buffer[outOffset++] = (byte)(val & 0xFF);
+                    buffer[outOffset++] = (byte)((val >> 8) & 0xFF);
+                }
+
+                int bytesWritten = samplesRead * 2;
+                if (bytesWritten < count)
+                {
+                    Array.Clear(buffer, offset + bytesWritten, count - bytesWritten);
+                }
+
+                return count;
             }
         }
 
-        /// <summary>Sound pre-decoded into memory: raw float samples + format.</summary>
         private sealed class CachedSound
         {
             public readonly float[] Samples;
             public readonly WaveFormat Format;
+            public readonly float PeakAmplitude;
 
             public CachedSound(byte[] wavBytes)
             {
@@ -267,7 +343,6 @@ namespace RadialLauncher
                 using var reader = new WaveFileReader(ms);
                 ISampleProvider sp = reader.ToSampleProvider();
 
-                // Normalize everything to the mixing bus format so any wav works.
                 if (sp.WaveFormat.SampleRate != 44100)
                     sp = new WdlResamplingSampleProvider(sp, 44100);
                 if (sp.WaveFormat.Channels == 1)
@@ -281,11 +356,28 @@ namespace RadialLauncher
                 int read;
                 while ((read = sp.Read(buffer, 0, buffer.Length)) > 0)
                     samples.AddRange(new ArraySegment<float>(buffer, 0, read));
+
+                float maxSample = 0f;
+                for (int i = 0; i < samples.Count; i++)
+                {
+                    float a = Math.Abs(samples[i]);
+                    if (a > maxSample) maxSample = a;
+                }
+
+                PeakAmplitude = maxSample;
+
+                // Normalize quiet sounds so they are crisp, punchy and audible
+                if (maxSample > 0.001f && maxSample < 0.85f)
+                {
+                    float factor = 0.95f / maxSample;
+                    for (int i = 0; i < samples.Count; i++)
+                        samples[i] *= factor;
+                }
+
                 Samples = samples.ToArray();
             }
         }
 
-        /// <summary>Plays a CachedSound to completion.</summary>
         private sealed class CachedSoundSampleProvider : ISampleProvider
         {
             private readonly CachedSound _sound;
@@ -306,8 +398,6 @@ namespace RadialLauncher
             }
         }
 
-        /// <summary>Guards the mixer callback: any provider exception becomes silence
-        /// instead of an unhandled exception on the audio thread.</summary>
         private sealed class SafeSampleProvider : ISampleProvider
         {
             private readonly ISampleProvider _inner;
@@ -323,8 +413,19 @@ namespace RadialLauncher
 
         private static void Log(string source, string detail, string message)
         {
-            try { System.Diagnostics.Debug.WriteLine($"[sound] {source}/{detail}: {message}"); } catch { }
+            string line = $"[sound] {source}/{detail}: {message}";
+            try { System.Diagnostics.Debug.WriteLine(line); } catch { }
             try { MediaLookupDiagnostics.WriteLog("(sound)", source + "/" + detail, message); } catch { }
+            try
+            {
+                string logDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "RadialLauncher", "logs");
+                if (!Directory.Exists(logDir)) Directory.CreateDirectory(logDir);
+                string logFile = Path.Combine(logDir, "sound.log");
+                File.AppendAllText(logFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}\t{line}\n");
+            }
+            catch { }
         }
     }
 }

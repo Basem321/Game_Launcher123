@@ -1,5 +1,4 @@
 using Microsoft.Win32;
-using RadialLauncher.Discovery.Util;
 
 namespace RadialLauncher.Discovery.Providers;
 

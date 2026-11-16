@@ -18,8 +18,8 @@ namespace RadialLauncher
         public HeroCardView()
         {
             Background = System.Windows.Media.Brushes.Transparent;
-            Width = 540;
-            Height = 520;
+            Width = 560;
+            Height = 640;
             HorizontalAlignment = HorizontalAlignment.Center;
             VerticalAlignment = VerticalAlignment.Center;
 
@@ -76,6 +76,12 @@ namespace RadialLauncher
                     webFolder,
                     CoreWebView2HostResourceAccessKind.Allow);
 
+                _webView.CoreWebView2.AddWebResourceRequestedFilter(
+                    "https://localfile.local/*",
+                    CoreWebView2WebResourceContext.All);
+
+                _webView.CoreWebView2.WebResourceRequested += OnWebResourceRequested;
+
                 _webView.CoreWebView2.Navigate("https://hero.local/hero.html");
 
                 _webView.NavigationCompleted += (s, args) =>
@@ -106,13 +112,15 @@ namespace RadialLauncher
 
             try
             {
-                string posterUrl = media.PosterUrl ?? media.HeroUrl ?? "";
-                if (!string.IsNullOrWhiteSpace(media.LocalHeroPath) && File.Exists(media.LocalHeroPath))
-                    posterUrl = new Uri(Path.GetFullPath(media.LocalHeroPath)).AbsoluteUri;
+                string rawPoster = !string.IsNullOrWhiteSpace(media.LocalHeroPath) && File.Exists(media.LocalHeroPath)
+                    ? media.LocalHeroPath
+                    : (media.PosterUrl ?? media.HeroUrl ?? "");
+                string posterUrl = ToWebUrl(rawPoster);
 
-                string logoUrl = media.LogoUrl ?? "";
-                if (!string.IsNullOrWhiteSpace(media.LocalLogoPath) && File.Exists(media.LocalLogoPath))
-                    logoUrl = new Uri(Path.GetFullPath(media.LocalLogoPath)).AbsoluteUri;
+                string rawLogo = !string.IsNullOrWhiteSpace(media.LocalLogoPath) && File.Exists(media.LocalLogoPath)
+                    ? media.LocalLogoPath
+                    : (media.LogoUrl ?? "");
+                string logoUrl = ToWebUrl(rawLogo);
 
                 var videoIds = media.VideoIds ?? new System.Collections.Generic.List<string>();
                 if (videoIds.Count == 0 && !string.IsNullOrWhiteSpace(media.VideoUrl) &&
@@ -150,6 +158,74 @@ namespace RadialLauncher
                 }
             }
             catch { }
+        }
+
+        private void OnWebResourceRequested(object sender, CoreWebView2WebResourceRequestedEventArgs e)
+        {
+            try
+            {
+                var uri = new Uri(e.Request.Uri);
+                if (string.Equals(uri.Host, "localfile.local", StringComparison.OrdinalIgnoreCase))
+                {
+                    string query = uri.Query;
+                    string filePath = "";
+                    if (query.StartsWith("?path=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        filePath = Uri.UnescapeDataString(query.Substring(6));
+                    }
+                    if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+                    {
+                        var stream = File.OpenRead(filePath);
+                        string ext = Path.GetExtension(filePath).ToLowerInvariant();
+                        string mime = ext switch
+                        {
+                            ".png" => "image/png",
+                            ".jpg" or ".jpeg" => "image/jpeg",
+                            ".webp" => "image/webp",
+                            ".gif" => "image/gif",
+                            ".svg" => "image/svg+xml",
+                            _ => "application/octet-stream"
+                        };
+                        e.Response = _webView.CoreWebView2.Environment.CreateWebResourceResponse(
+                            stream, 200, "OK", $"Content-Type: {mime}\r\nAccess-Control-Allow-Origin: *");
+                        return;
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                e.Response = _webView.CoreWebView2.Environment.CreateWebResourceResponse(
+                    null, 404, "Not Found", "Access-Control-Allow-Origin: *");
+            }
+            catch { }
+        }
+
+        private static string ToWebUrl(string pathOrUrl)
+        {
+            if (string.IsNullOrWhiteSpace(pathOrUrl)) return "";
+            if (pathOrUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                pathOrUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return pathOrUrl;
+            }
+            if (pathOrUrl.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var uri = new Uri(pathOrUrl);
+                    string local = uri.LocalPath;
+                    if (File.Exists(local))
+                        return $"https://localfile.local/?path={Uri.EscapeDataString(local)}";
+                }
+                catch { }
+            }
+            if (File.Exists(pathOrUrl))
+            {
+                return $"https://localfile.local/?path={Uri.EscapeDataString(Path.GetFullPath(pathOrUrl))}";
+            }
+            return pathOrUrl;
         }
 
         /// <summary>hero.html posts {type:"fullscreen", value:true/false} whenever the

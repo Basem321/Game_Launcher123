@@ -1,5 +1,4 @@
 using System.IO;
-using RadialLauncher.Discovery.Util;
 
 namespace RadialLauncher.Core.Models;
 

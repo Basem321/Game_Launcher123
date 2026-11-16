@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using RadialLauncher.Discovery;
-using RadialLauncher.Discovery.Util;
 using Xunit;
 
 namespace RadialLauncher.Tests;

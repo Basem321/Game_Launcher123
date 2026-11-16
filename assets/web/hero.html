@@ -26,12 +26,12 @@
 
     .hero-card {
       width: 100%;
-      max-width: 540px;
-      background: rgba(14, 11, 20, 0.82);
-      border: 1.5px solid rgba(147, 51, 234, 0.55);
-      border-radius: 18px;
-      padding: 24px;
-      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.7), 0 0 30px rgba(147, 51, 234, 0.22);
+      max-width: 500px;
+      background: rgba(14, 11, 20, 0.86);
+      border: 1.5px solid rgba(147, 51, 234, 0.6);
+      border-radius: 20px;
+      padding: 20px 22px;
+      box-shadow: 0 16px 45px rgba(0, 0, 0, 0.75), 0 0 35px rgba(147, 51, 234, 0.25);
       opacity: 0;
       transform: translateX(25px);
       transition: opacity 0.32s cubic-bezier(0.16, 1, 0.3, 1), transform 0.32s cubic-bezier(0.16, 1, 0.3, 1);
@@ -84,13 +84,13 @@
     .player-container {
       position: relative;
       width: 100%;
-      height: 290px;
-      margin: 14px 0 16px 0;
-      border-radius: 12px;
+      height: 270px;
+      margin: 12px 0 14px 0;
+      border-radius: 14px;
       overflow: hidden;
       background: radial-gradient(circle at center, #1b132c 0%, #0c0816 100%);
-      border: 1px solid rgba(147, 51, 234, 0.35);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+      border: 1.5px solid rgba(147, 51, 234, 0.45);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5), 0 0 15px rgba(147, 51, 234, 0.15);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -103,7 +103,8 @@
       left: 0;
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: cover;
+      border-radius: 14px;
       transition: opacity 0.3s ease;
       z-index: 2;
       display: none;
@@ -120,7 +121,7 @@
       left: 0;
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: cover;
       z-index: 1;
     }
 
@@ -357,12 +358,11 @@
   <div class="hero-card" id="heroCard">
     <div class="hero-header">
       <div class="hero-title" id="heroTitle">GAME TITLE</div>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
+      <div style="display:flex;align-items:center;margin-top:6px;">
         <div class="hero-badge" id="heroBadge">
           <svg viewBox="0 0 24 24"><path d="M14.5 2.5L12 5l2.5 2.5L16 6l4 4-1.5 1.5L20 13l-4-4-1.5 1.5 2.5 2.5-2.5 2.5-3.5-3.5L9 14l-4.5 4.5L3 17l4.5-4.5L9 11l-2-2-3.5 3.5-1.5-1.5L4 9l-1.5-1.5L4 6l4 4 1.5-1.5L7 6l2.5-2.5 2.5 2.5 2.5-3.5z"/></svg>
           <span id="genreText">Action RPG</span>
         </div>
-        <span id="sourceTag" style="display:none;font-size:10.5px;color:#c084fc;padding:2px 7px;background:rgba(124,58,237,0.18);border-radius:5px;border:1px solid rgba(168,85,247,0.35);letter-spacing:0.3px;">Data from IGDB</span>
       </div>
     </div>
 
@@ -436,7 +436,6 @@
     const fullscreenBtn = document.getElementById('fullscreenBtn');
     const playerContainer = document.getElementById('playerContainer');
     const controlsBar = document.getElementById('controlsBar');
-    const sourceTag = document.getElementById('sourceTag');
 
     let hls = null;
     let ytIframe = null;
@@ -927,7 +926,7 @@
       ytIframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
       ytIframe.allow = 'autoplay; encrypted-media; fullscreen';
       ytIframe.setAttribute('allowfullscreen', 'true');
-      ytIframe.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;border:0;border-radius:12px;z-index:4;';
+      ytIframe.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;border:0;border-radius:16px;z-index:4;';
       ytIframe.addEventListener('error', () => tryNextYouTubeVideo());
       playerContainer.appendChild(ytIframe);
 
@@ -969,7 +968,7 @@
           const img = document.createElement('img');
           img.id = 'heroLogo';
           img.src = data.logoUrl;
-          img.style.cssText = 'display:block;max-width:100%;max-height:64px;margin:0 auto 8px auto;object-fit:contain;';
+          img.style.cssText = 'display:block;max-width:100%;max-height:48px;margin:0 auto 6px auto;object-fit:contain;';
           img.onerror = () => img.remove();
           heroTitle.parentElement.insertBefore(img, heroTitle);
         }
@@ -979,14 +978,6 @@
           heroBadge.style.display = 'inline-flex';
         } else {
           heroBadge.style.display = 'none';
-        }
-
-        if (sourceTag) {
-          if (data.source === 'IGDB') {
-            sourceTag.style.display = 'inline-block';
-          } else {
-            sourceTag.style.display = 'none';
-          }
         }
 
         const description = (data.desc || '').trim();
@@ -1001,11 +992,22 @@
         currentVideoUrl = data.videoUrl || '';
         currentVideoType = data.videoType || '';
 
+        function extractYtId(idOrUrl) {
+          if (!idOrUrl) return '';
+          const s = String(idOrUrl).trim();
+          if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+          const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/);
+          return m ? m[1] : s;
+        }
+
         const isYouTube = currentVideoIds.length > 0 && String(currentVideoType).trim() === 'youtube';
+        const ytId = isYouTube ? extractYtId(currentVideoIds[0] || currentVideoUrl) : '';
+        const ytThumbHq = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : '';
+        const ytThumbMax = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : '';
         const hasVideo = isYouTube || !!(data.videoUrl && data.videoUrl.trim().length > 0);
         const hasPoster = !!(data.posterUrl && data.posterUrl.trim().length > 0);
 
-        if (!hasVideo && !hasPoster) {
+        if (!hasVideo && !hasPoster && !ytThumbHq) {
           // If the game has NO video and NO poster art, hide the container completely!
           playerContainer.style.display = 'none';
           heroCard.classList.add('no-media');
@@ -1014,15 +1016,53 @@
           heroCard.classList.remove('no-media');
         }
 
+        let triedMax = false;
+        let triedHq = false;
+
+        function ytPosterError() {
+          // Cascade: maxresdefault -> hqdefault -> give up
+          if (isYouTube && ytThumbMax && !triedMax) {
+            triedMax = true;
+            posterImg.src = ytThumbMax;
+            return;
+          }
+          if (isYouTube && ytThumbHq && !triedHq) {
+            triedHq = true;
+            posterImg.src = ytThumbHq;
+            return;
+          }
+          posterImg.style.display = 'none';
+          if (!hasVideo) { playerContainer.style.display = 'none'; }
+        }
+
         if (hasPoster) {
           posterImg.src = data.posterUrl;
           posterImg.style.display = 'block';
           posterImg.classList.remove('hidden');
-          posterImg.onerror = () => {
-            posterImg.style.display = 'none';
-            if (!hasVideo) { playerContainer.style.display = 'none'; }
-          };
+          posterImg.onerror = ytPosterError;
           posterImg.onload = () => {
+            // maxresdefault.jpg returns a tiny 120x90 placeholder when unavailable
+            if (posterImg.naturalWidth <= 121 && triedMax && !triedHq && ytThumbHq) {
+              triedHq = true;
+              posterImg.src = ytThumbHq;
+              return;
+            }
+            posterImg.style.display = 'block';
+          };
+        } else if (isYouTube && (ytThumbMax || ytThumbHq)) {
+          // No poster from the media resolver — use YouTube thumbnail
+          posterImg.src = ytThumbMax || ytThumbHq;
+          if (ytThumbMax) triedMax = true;
+          posterImg.style.display = 'block';
+          posterImg.classList.remove('hidden');
+          posterImg.onerror = ytPosterError;
+          posterImg.onload = () => {
+            // maxresdefault.jpg returns a tiny 120x90 placeholder when unavailable
+            if (posterImg.naturalWidth <= 121 && triedMax && !triedHq && ytThumbHq) {
+              triedHq = true;
+              posterImg.src = ytThumbHq;
+              return;
+            }
             posterImg.style.display = 'block';
           };
         } else {
@@ -1073,6 +1113,10 @@
     };
 
     window.stopVideo = function() {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => { });
+      }
+      postToHost({ type: 'fullscreen', value: false });
       clearYouTubePlayer();
       if (hls) {
         hls.destroy();

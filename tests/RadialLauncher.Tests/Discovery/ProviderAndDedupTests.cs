@@ -1,6 +1,5 @@
 using RadialLauncher;
 using RadialLauncher.Discovery;
-using RadialLauncher.Discovery.Util;
 using Xunit;
 
 namespace RadialLauncher.Tests;

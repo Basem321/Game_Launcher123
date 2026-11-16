@@ -9,7 +9,6 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using RadialLauncher.Discovery;
-using RadialLauncher.Discovery.Util;
 
 namespace RadialLauncher;
 

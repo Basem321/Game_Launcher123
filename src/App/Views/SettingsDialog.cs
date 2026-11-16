@@ -351,6 +351,7 @@ public class SettingsDialog : Window
         volumeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         volumeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         volumeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        volumeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         volumeRow.Children.Add(new TextBlock
         {
             Text = "Volume",
@@ -386,8 +387,28 @@ public class SettingsDialog : Window
         {
             _soundVolumeLabel.Text = $"{Math.Round(_soundVolumeSlider.Value * 100)}%";
         };
+        var testSoundBtn = new Button
+        {
+            Content = "Test",
+            FontSize = 11,
+            Padding = new Thickness(8, 2, 8, 2),
+            Margin = new Thickness(8, 0, 0, 0),
+            Background = new SolidColorBrush(Color.FromArgb(50, 147, 51, 234)),
+            Foreground = new SolidColorBrush(Color.FromRgb(216, 180, 254)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(120, 147, 51, 234)),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand
+        };
+        Grid.SetColumn(testSoundBtn, 3);
+        testSoundBtn.Click += (s, e) =>
+        {
+            AppSettings.Current.SoundVolume = _soundVolumeSlider.Value;
+            AppSettings.Current.SoundsEnabled = _soundsEnabledBox.IsChecked == true;
+            SoundService.Hover();
+        };
         volumeRow.Children.Add(_soundVolumeSlider);
         volumeRow.Children.Add(_soundVolumeLabel);
+        volumeRow.Children.Add(testSoundBtn);
         soundsStack.Children.Add(volumeRow);
 
         soundsStack.Children.Add(new TextBlock
