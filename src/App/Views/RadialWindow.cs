@@ -13,6 +13,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using RadialLauncher.App.Theming;
 using RadialLauncher.Core.Theming;
+using RadialLauncher.Core.Wheel;
 using RadialLauncher.Infrastructure.Storage;
 using RadialLauncher.Infrastructure.Windows;
 using RadialLauncher.Media;
@@ -42,6 +43,9 @@ namespace RadialLauncher
 
         List<List<ItemConfig>> _pages;
         int _page;
+        List<GameCollection> _collections = new List<GameCollection>();
+        int _collectionIndex;
+        List<ItemConfig> _masterItems = new List<ItemConfig>();
         List<GroupConfig> _history = new List<GroupConfig>();
         readonly Random _rnd = new Random();
 
@@ -138,8 +142,14 @@ namespace RadialLauncher
                 () => _pages.Count,
                 () => _page,
                 SetPage,
-                () => _pages != null && _page < _pages.Count ? _pages[_page].Count : 0
+                () => _pages != null && _page < _pages.Count ? _pages[_page].Count : 0,
+                CycleCollection
             );
+
+            if (_group != null && _group.Items != null && _group.Items.Count > 0)
+            {
+                RebuildCollections();
+            }
 
             // Layer 1: Hero Card View positioned at the right
             _heroCard = new HeroCardView();
@@ -648,9 +658,28 @@ namespace RadialLauncher
 
         void OnMouseWheel(object sender, MouseWheelEventArgs e)
         {
-            if (_closing || _pages.Count <= 1) return;
-            int dir = e.Delta > 0 ? -1 : 1;
-            SetPage(_page + dir);
+            if (_closing) return;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && _collections.Count > 1)
+            {
+                int dir = e.Delta > 0 ? -1 : 1;
+                CycleCollection(dir);
+                e.Handled = true;
+                return;
+            }
+
+            if (_pages.Count <= 1)
+            {
+                if (_collections.Count > 1)
+                {
+                    int dir = e.Delta > 0 ? -1 : 1;
+                    CycleCollection(dir);
+                    e.Handled = true;
+                }
+                return;
+            }
+
+            int dirP = e.Delta > 0 ? -1 : 1;
+            SetPage(_page + dirP);
             e.Handled = true;
         }
 
@@ -666,6 +695,17 @@ namespace RadialLauncher
                 FontSize = 13,
                 Padding = new Thickness(4)
             };
+
+            string uniqueId = item.UniqueId ?? item.Label ?? "";
+            bool isPinned = PinnedStore.Instance.IsPinned(uniqueId);
+            var miPin = new MenuItem
+            {
+                Header = isPinned ? "Unpin from Top" : "Pin to Top",
+                Foreground = isPinned ? new SolidColorBrush(Color.FromArgb(255, 250, 204, 21)) : Brushes.White,
+                Margin = new Thickness(2)
+            };
+            miPin.Click += (s, e) => TogglePin(item);
+            menu.Items.Add(miPin);
 
             var miRescan = new MenuItem
             {
@@ -923,6 +963,9 @@ namespace RadialLauncher
                         mediaLookupName, token, item.SteamAppId, item.IconPath, item.UniqueId);
                     if (token.IsCancellationRequested || media == null) return;
 
+                    if (string.IsNullOrEmpty(item.Genre) && !string.IsNullOrEmpty(media.Genre))
+                        item.Genre = media.Genre;
+
                     // Try cached accent first (quick, no image decode needed)
                     string uniqueId = item.UniqueId ?? item.Label;
                     string accent = AccentColorStore.Instance.TryGet(uniqueId);
@@ -1073,6 +1116,56 @@ namespace RadialLauncher
             double minutes = LaunchHistoryStore.Instance.GetTotalMinutes(uniqueId, item.Label, Config.GroupsRoot);
             DateTime? lastPlayed = LaunchHistoryStore.Instance.Get(uniqueId)?.LastLaunchedUtc;
             return PlaytimeFormatter.Format(minutes, lastPlayed);
+        }
+
+        void RebuildCollections()
+        {
+            if (_group == null || _group.Items == null || _group.Items.Count == 0) return;
+            if (_masterItems.Count == 0) _masterItems = new List<ItemConfig>(_group.Items);
+
+            _collections = AutoCollectionBuilder.BuildCollections(
+                _masterItems,
+                id => PinnedStore.Instance.IsPinned(id),
+                id => LaunchHistoryStore.Instance.Get(id)?.LastLaunchedUtc);
+
+            if (_collectionIndex >= _collections.Count) _collectionIndex = 0;
+            ApplyCurrentCollection();
+        }
+
+        void ApplyCurrentCollection()
+        {
+            if (_collections.Count == 0) return;
+            var col = _collections[_collectionIndex];
+            _group.Name = col.Name;
+            int perPage;
+            _pages = WheelPaginator.SplitPages(col.Items, out perPage);
+            _originalPages = _pages;
+            _page = 0;
+            _hover = -1;
+            _view.Setup(_group, _pages.Count);
+            _view.SetPage(_pages[0], 0);
+            _viewNeedsRedraw = true;
+            PrefetchAllSliceLogos();
+            SelectGame(0);
+        }
+
+        void CycleCollection(int delta)
+        {
+            if (_collections.Count <= 1) return;
+            SoundService.Hover();
+            _collectionIndex += delta;
+            if (_collectionIndex < 0) _collectionIndex = _collections.Count - 1;
+            if (_collectionIndex >= _collections.Count) _collectionIndex = 0;
+            ApplyCurrentCollection();
+        }
+
+        void TogglePin(ItemConfig item)
+        {
+            if (item == null) return;
+            string uniqueId = item.UniqueId ?? item.Label ?? "";
+            PinnedStore.Instance.TogglePin(uniqueId);
+            SoundService.Click();
+            RebuildCollections();
         }
 
         // ------------------------------------------------------------------

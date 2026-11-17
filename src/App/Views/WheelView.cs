@@ -1324,8 +1324,8 @@ namespace RadialLauncher
             }
 
             string hint = _pageCount > 1
-                ? "Scroll = pages \u00B7 Click to launch \u00B7 Hover to inspect \u00B7 Esc"
-                : "Click to launch \u00B7 Hover to inspect \u00B7 Esc to exit";
+                ? "Tab = collections \u00B7 Scroll = pages \u00B7 Right-click = pin \u00B7 Esc"
+                : "Tab = collections \u00B7 Right-click = pin \u00B7 Esc to exit";
             if (_centerMode == "back") hint = hint.Replace("Esc to exit", "Center = back \u00B7 Esc");
             var ft = new FormattedText(hint, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                 _typeFaceSmall, 10.5 * FontScale, Solid(Color.FromArgb(0x7A, 0xFF, 0xFF, 0xFF)), _ppd);
