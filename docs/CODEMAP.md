@@ -1,6 +1,6 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-18 16:33:22
+Generated on: 2026-11-18 17:01:32
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
@@ -12,10 +12,10 @@ Generated on: 2026-11-18 16:33:22
 | `src/App/Views/BackgroundTransitionManager.cs` | 137 | BackgroundTransitionManager | `BackgroundTransitionManager` |
 | `src/App/Views/FixMatchDialog.cs` | 480 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
 | `src/App/Views/HeroCardView.cs` | 257 | HeroCardView | `HeroCardView` |
-| `src/App/Views/RadialKeyboardHandler.cs` | 155 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 1592 | RadialWindow | `RadialWindow` |
+| `src/App/Views/RadialKeyboardHandler.cs` | 162 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
+| `src/App/Views/RadialWindow.cs` | 1727 | RadialWindow | `RadialWindow` |
 | `src/App/Views/SettingsDialog.cs` | 676 | SettingsDialog | `SettingsDialog` |
-| `src/App/Views/WheelView.cs` | 1692 | WheelView | `WheelView` |
+| `src/App/Views/WheelView.cs` | 1705 | WheelView | `WheelView` |
 | `src/Core/Abstractions/IAppPaths.cs` | 12 | Standard file and directory paths used by the application. | `IAppPaths` |
 | `src/Core/Abstractions/IClock.cs` | 10 | Abstracts system clock for deterministic testing of cache TTL and timings. | `IClock` |
 | `src/Core/Abstractions/IFailureCache.cs` | 11 | Tracks provider failure history to avoid hammering unreachable or unhelpful endpoints. | `IFailureCache` |
@@ -47,6 +47,7 @@ Generated on: 2026-11-18 16:33:22
 | `src/Core/Theming/PlaytimeFormatter.cs` | 59 | PlaytimeFormatter | `PlaytimeFormatter` |
 | `src/Core/Wheel/AutoCollectionBuilder.cs` | 148 | AutoCollectionBuilder | `GameCollection, AutoCollectionBuilder` |
 | `src/Core/Wheel/GameSorter.cs` | 27 | GameSorter | `GameSorter` |
+| `src/Core/Wheel/SpinPlanner.cs` | 82 | SpinPlanner | `SpinStep, SpinPlan, SpinPlanner` |
 | `src/Core/Wheel/WheelGeometry.cs` | 86 | Pure mathematical functions for radial wheel layout, trigonometry, and hit-testing. | `WheelGeometry` |
 | `src/Core/Wheel/WheelPaginator.cs` | 30 | Calculates wheel page distribution and slice batching. | `WheelPaginator` |
 | `src/Discovery/GameDiscoveryService.cs` | 807 | GameDiscoveryService | `GameDiscoveryService` |
@@ -62,7 +63,7 @@ Generated on: 2026-11-18 16:33:22
 | `src/Discovery/Providers/XboxProvider.cs` | 142 | XboxProvider | `XboxProvider` |
 | `src/Discovery/Support/DriveHelper.cs` | 64 | DriveHelper | `DriveHelper` |
 | `src/GlobalUsings.cs` | 19 | GlobalUsings | `-` |
-| `src/Infrastructure/Audio/SoundService.cs` | 431 | SoundService | `SoundService` |
+| `src/Infrastructure/Audio/SoundService.cs` | 437 | SoundService | `SoundService` |
 | `src/Infrastructure/Audio/Voice.cs` | 98 | Voice | `Voice` |
 | `src/Infrastructure/Graphics/BackgroundArtworkService.cs` | 269 | BackgroundArtworkService | `ArtworkSelection, ArtworkCandidatesResult, BackgroundArtworkService` |
 | `src/Infrastructure/Graphics/LocalFallbackSource.cs` | 37 | Generates 1920x1080 procedural gradient background artwork from the installed game icon and title. | `LocalFallbackSource` |

@@ -25,6 +25,7 @@ public class RadialKeyboardHandler
     private readonly Action<int> _setPage;
     private readonly Func<int> _getCurrentPageSliceCount;
     private readonly Action<int>? _cycleCollection;
+    private readonly Action? _spinWheel;
 
     public RadialKeyboardHandler(
         Func<bool> isClosing,
@@ -44,7 +45,8 @@ public class RadialKeyboardHandler
         Func<int> getCurrentPage,
         Action<int> setPage,
         Func<int> getCurrentPageSliceCount,
-        Action<int>? cycleCollection = null)
+        Action<int>? cycleCollection = null,
+        Action? spinWheel = null)
     {
         _isClosing = isClosing;
         _hasHistory = hasHistory;
@@ -64,6 +66,7 @@ public class RadialKeyboardHandler
         _setPage = setPage;
         _getCurrentPageSliceCount = getCurrentPageSliceCount;
         _cycleCollection = cycleCollection;
+        _spinWheel = spinWheel;
     }
 
     public void HandleKeyDown(KeyEventArgs e)
@@ -137,6 +140,10 @@ public class RadialKeyboardHandler
 
             case Key.E:
                 if (_cycleCollection != null) { _cycleCollection(1); e.Handled = true; }
+                break;
+
+            case Key.S:
+                if (_spinWheel != null) { _spinWheel(); e.Handled = true; }
                 break;
         }
 

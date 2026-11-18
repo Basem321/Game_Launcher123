@@ -53,6 +53,9 @@ namespace RadialLauncher
         int _lastHoverGameIndex = -1;
         CancellationTokenSource _hoverCts;
         CancellationTokenSource _prefetchCts;
+        CancellationTokenSource _spinCts;
+        bool _spinning;
+        Point _spinStartMousePos;
         int _subParent = -1, _subIdx = -1;
         int _lastSubSound = -1;                       // last franchise child that played a hover tick
         bool _closing;
@@ -143,7 +146,8 @@ namespace RadialLauncher
                 () => _page,
                 SetPage,
                 () => _pages != null && _page < _pages.Count ? _pages[_page].Count : 0,
-                CycleCollection
+                CycleCollection,
+                StartSpin
             );
 
             if (_group != null && _group.Items != null && _group.Items.Count > 0)
@@ -185,6 +189,35 @@ namespace RadialLauncher
             closeBox.MouseLeave += (snd, ea) => closeBox.Background = new SolidColorBrush(Color.FromArgb(160, 20, 15, 30));
             closeBox.MouseLeftButtonUp += (snd, ea) => CloseWheel();
 
+            // Surprise Me button (top right, left of close button)
+            Border spinBox = new Border
+            {
+                Height = 36,
+                CornerRadius = new CornerRadius(18),
+                Background = new SolidColorBrush(Color.FromArgb(160, 20, 15, 30)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(120, 168, 85, 247)),
+                BorderThickness = new Thickness(1.2),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 24, 76, 0),
+                Padding = new Thickness(12, 0, 12, 0),
+                Cursor = Cursors.Hand,
+                ToolTip = "Surprise Me (S): Spin wheel to pick a random game"
+            };
+            TextBlock spinTxt = new TextBlock
+            {
+                Text = "🎲 Surprise Me",
+                Foreground = Brushes.White,
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            spinBox.Child = spinTxt;
+            spinBox.MouseEnter += (snd, ea) => spinBox.Background = new SolidColorBrush(Color.FromArgb(220, 147, 51, 234));
+            spinBox.MouseLeave += (snd, ea) => spinBox.Background = new SolidColorBrush(Color.FromArgb(160, 20, 15, 30));
+            spinBox.MouseLeftButtonUp += (snd, ea) => StartSpin();
+
             _root = new Grid();
             _root.Background = BackgroundTransitionManager.BuildBackgroundGradient(Color.FromRgb(25, 22, 36));
             _root.Children.Add(_bgManager.PrimaryImage);
@@ -192,6 +225,7 @@ namespace RadialLauncher
             _root.Children.Add(_bgManager.Overlay);
             _root.Children.Add(_view);
             _root.Children.Add(_heroCard);
+            _root.Children.Add(spinBox);
             _root.Children.Add(closeBox);
             Content = _root;
 
@@ -560,6 +594,15 @@ namespace RadialLauncher
         void OnMouseMove(object sender, MouseEventArgs e)
         {
             if (_closing) return;
+            if (_spinning)
+            {
+                Point pos = e.GetPosition(_root);
+                if ((pos - _spinStartMousePos).Length > 35)
+                {
+                    CancelSpin();
+                }
+                return;
+            }
             _viewNeedsRedraw = true;
             Point p = e.GetPosition(_view);
             int newHover = _view.HitTest(p);
@@ -852,7 +895,98 @@ namespace RadialLauncher
 
         void OnKeyDown(object sender, KeyEventArgs e)
         {
+            if (_spinning && e.Key == Key.Escape)
+            {
+                CancelSpin();
+                e.Handled = true;
+                return;
+            }
             _keyboardHandler.HandleKeyDown(e);
+        }
+
+        void StartSpin()
+        {
+            if (!AppSettings.Current.SpinEnabled) return;
+            if (_closing || _pages == null || _page >= _pages.Count) return;
+            var currentItems = _pages[_page];
+            int count = currentItems != null ? currentItems.Count : 0;
+            if (count <= 1) return;
+
+            CancelSpin();
+
+            // Respect reduced motion setting: pick directly without spinning animation
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                var instantPlan = SpinPlanner.PlanSpin(count);
+                _hover = instantPlan.TargetSlice;
+                _view.SetTransientHighlight(instantPlan.TargetSlice);
+                SelectGame(instantPlan.TargetSlice);
+                return;
+            }
+
+            _spinning = true;
+            _spinStartMousePos = Mouse.GetPosition(_root);
+            _spinCts = new CancellationTokenSource();
+            CancellationToken token = _spinCts.Token;
+
+            var plan = SpinPlanner.PlanSpin(count);
+
+            Task.Run(async () =>
+            {
+                try
+                {
+                    int lastSlice = -1;
+                    for (int i = 0; i < plan.Steps.Count; i++)
+                    {
+                        if (token.IsCancellationRequested) return;
+                        var step = plan.Steps[i];
+
+                        Dispatcher.Invoke(() =>
+                        {
+                            if (token.IsCancellationRequested) return;
+                            _hover = step.SliceIndex;
+                            _view.SetTransientHighlight(step.SliceIndex);
+                        });
+
+                        if (step.SliceIndex != lastSlice)
+                        {
+                            SoundService.SpinTick();
+                            lastSlice = step.SliceIndex;
+                        }
+
+                        int delayMs = (int)Math.Max(1, Math.Round(step.DelaySeconds * 1000));
+                        await Task.Delay(delayMs, token);
+                    }
+
+                    if (token.IsCancellationRequested) return;
+
+                    Dispatcher.Invoke(() =>
+                    {
+                        _spinning = false;
+                        _hover = plan.TargetSlice;
+                        _view.SetTransientHighlight(plan.TargetSlice);
+                        SelectGame(plan.TargetSlice);
+                    });
+                }
+                catch (OperationCanceledException) { }
+                catch { }
+                finally
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        _spinning = false;
+                    });
+                }
+            }, token);
+        }
+
+        void CancelSpin()
+        {
+            if (_spinning)
+            {
+                _spinCts?.Cancel();
+                _spinning = false;
+            }
         }
 
         void keyboardCycling(int dir)
@@ -1571,6 +1705,7 @@ namespace RadialLauncher
         {
             if (_closing) return;
             _closing = true;
+            CancelSpin();
             _hoverCts?.Cancel();
             _heroCard?.StopVideo();
             _view.BeginClose();

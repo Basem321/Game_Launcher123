@@ -93,6 +93,12 @@ namespace RadialLauncher
             Play(HoverKey, Volume);
         }
 
+        public static void SpinTick()
+        {
+            if (_videoFullscreen) return;
+            Play(HoverKey, Math.Clamp(Volume * 0.40, 0.04, 0.45));
+        }
+
         public static void Click()
         {
             _lastHoverTick = Environment.TickCount64;
