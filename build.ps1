@@ -25,6 +25,9 @@ if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
 # removing files that are also project source assets.
 Copy-Item -Path (Join-Path $publishDir '*') -Destination $root -Recurse -Force
 
+# Clean up temporary publish staging directory to keep disk space lean
+Remove-Item -Recurse -Force (Join-Path $root 'bin') -ErrorAction SilentlyContinue
+
 # Clean up any stray XML docs or PDBs if generated
 Get-ChildItem $root -Filter '*.xml' -File | Where-Object { $_.Name -like 'Microsoft.Web.WebView2*' } | Remove-Item -Force -ErrorAction SilentlyContinue
 Get-ChildItem $root -Filter 'RadialLauncher.pdb' -File | Remove-Item -Force -ErrorAction SilentlyContinue
