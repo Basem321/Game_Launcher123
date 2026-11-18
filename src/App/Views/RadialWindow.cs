@@ -901,7 +901,56 @@ namespace RadialLauncher
                             logoPath = await SteamMediaService.DownloadAndCacheImageAsync(media.LogoUrl, logoFile);
                         }
 
+                        BitmapImage logoBmp = null;
                         if (!string.IsNullOrEmpty(logoPath) && File.Exists(logoPath))
+                        {
+                            try
+                            {
+                                logoBmp = new BitmapImage();
+                                logoBmp.BeginInit();
+                                logoBmp.DecodePixelWidth = 160;
+                                logoBmp.CacheOption = BitmapCacheOption.OnLoad;
+                                logoBmp.UriSource = new Uri(logoPath);
+                                logoBmp.EndInit();
+                                logoBmp.Freeze();
+                            }
+                            catch { logoBmp = null; }
+                        }
+
+                        // Also prefetch slice artwork thumbnail
+                        string heroPath = media.LocalHeroPath;
+                        if (string.IsNullOrEmpty(heroPath) || !File.Exists(heroPath))
+                        {
+                            if (!string.IsNullOrEmpty(media.HeroUrl))
+                            {
+                                string heroFile = $"hero_{media.AppId ?? SteamMediaService.CleanGameTitle(mediaLookupName)}.jpg";
+                                heroPath = await SteamMediaService.DownloadAndCacheImageAsync(media.HeroUrl, heroFile);
+                            }
+                        }
+
+                        if (string.IsNullOrEmpty(heroPath) || !File.Exists(heroPath))
+                        {
+                            heroPath = BackgroundArtworkService.CreateLocalFallback(
+                                mediaLookupName, item.IconPath, item.UniqueId ?? item.Label, out _);
+                        }
+
+                        BitmapImage heroBmp = null;
+                        if (!string.IsNullOrEmpty(heroPath) && File.Exists(heroPath))
+                        {
+                            try
+                            {
+                                heroBmp = new BitmapImage();
+                                heroBmp.BeginInit();
+                                heroBmp.DecodePixelWidth = 320;
+                                heroBmp.CacheOption = BitmapCacheOption.OnLoad;
+                                heroBmp.UriSource = new Uri(heroPath);
+                                heroBmp.EndInit();
+                                heroBmp.Freeze();
+                            }
+                            catch { heroBmp = null; }
+                        }
+
+                        if (logoBmp != null || heroBmp != null)
                         {
                             Dispatcher.Invoke(() =>
                             {
@@ -914,19 +963,9 @@ namespace RadialLauncher
                                     var currentItem = _pages[_page][sliceIndex];
                                     if (currentItem == item || (currentItem != null && currentItem.Label == item.Label))
                                     {
-                                        try
-                                        {
-                                            BitmapImage bmp = new BitmapImage();
-                                            bmp.BeginInit();
-                                            bmp.DecodePixelWidth = 160;
-                                            bmp.CacheOption = BitmapCacheOption.OnLoad;
-                                            bmp.UriSource = new Uri(logoPath);
-                                            bmp.EndInit();
-                                            bmp.Freeze();
-                                            _view.SetSliceIcon(sliceIndex, bmp);
-                                            _viewNeedsRedraw = true;
-                                        }
-                                        catch { }
+                                        if (logoBmp != null) _view.SetSliceIcon(sliceIndex, logoBmp);
+                                        if (heroBmp != null) _view.SetSliceArt(sliceIndex, heroBmp);
+                                        _viewNeedsRedraw = true;
                                     }
                                 }
                             });
@@ -1022,6 +1061,7 @@ namespace RadialLauncher
                                 bmp.EndInit();
                                 bmp.Freeze();
                                 _view.SetHoverArt(index, bmp);
+                                _view.SetSliceArt(index, bmp);
                                 _viewNeedsRedraw = true;
                             }
                             catch { }
