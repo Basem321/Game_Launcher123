@@ -1,6 +1,6 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-17 09:48:28
+Generated on: 2026-11-18 16:33:22
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
@@ -13,9 +13,9 @@ Generated on: 2026-11-17 09:48:28
 | `src/App/Views/FixMatchDialog.cs` | 480 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
 | `src/App/Views/HeroCardView.cs` | 257 | HeroCardView | `HeroCardView` |
 | `src/App/Views/RadialKeyboardHandler.cs` | 155 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 1552 | RadialWindow | `RadialWindow` |
+| `src/App/Views/RadialWindow.cs` | 1592 | RadialWindow | `RadialWindow` |
 | `src/App/Views/SettingsDialog.cs` | 676 | SettingsDialog | `SettingsDialog` |
-| `src/App/Views/WheelView.cs` | 1641 | WheelView | `WheelView` |
+| `src/App/Views/WheelView.cs` | 1692 | WheelView | `WheelView` |
 | `src/Core/Abstractions/IAppPaths.cs` | 12 | Standard file and directory paths used by the application. | `IAppPaths` |
 | `src/Core/Abstractions/IClock.cs` | 10 | Abstracts system clock for deterministic testing of cache TTL and timings. | `IClock` |
 | `src/Core/Abstractions/IFailureCache.cs` | 11 | Tracks provider failure history to avoid hammering unreachable or unhelpful endpoints. | `IFailureCache` |

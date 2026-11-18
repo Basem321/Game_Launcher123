@@ -40,6 +40,18 @@ namespace RadialLauncher
 
         // Living covers: hovered game artwork in the centre + adaptive accent
         BitmapSource _art;
+        BitmapSource[] _sliceArt;
+        double[] _sliceArtFade;
+        static readonly Brush _sliceBaseScrim = CreateFrozenScrim(125);
+        static readonly Brush _sliceHoverScrim = CreateFrozenScrim(65);
+
+        private static Brush CreateFrozenScrim(byte alpha)
+        {
+            var b = new SolidColorBrush(Color.FromArgb(alpha, 8, 4, 15));
+            b.Freeze();
+            return b;
+        }
+
         int _artFor = -1;
         int _artSubFor = -1;
         Color _artAccent = Colors.Transparent;
@@ -141,6 +153,8 @@ namespace RadialLauncher
             int n = _items.Count;
             _hoverA = new double[n];
             _icons = new ImageSource[n];
+            _sliceArt = new BitmapSource[n];
+            _sliceArtFade = new double[n];
             _frCount = new int[n];
             _frIcons = new ImageSource[n][];
             _art = null; _artFor = -1; _artSubFor = -1; _lastHoverTarget = -1; _lastSubHover = -1; _infoT = 0;
@@ -177,6 +191,16 @@ namespace RadialLauncher
             if (_icons != null && index >= 0 && index < _icons.Length)
             {
                 _icons[index] = icon;
+                InvalidateVisual();
+            }
+        }
+
+        public void SetSliceArt(int index, BitmapSource art)
+        {
+            if (_sliceArt != null && index >= 0 && index < _sliceArt.Length)
+            {
+                _sliceArt[index] = art;
+                _sliceArtFade[index] = SystemParameters.ClientAreaAnimation ? 0.0 : 1.0;
                 InvalidateVisual();
             }
         }
@@ -520,12 +544,33 @@ namespace RadialLauncher
             double subTarget = _subIC >= 0 ? 1 : 0;
             _subA += (subTarget - _subA) * Math.Min(1, dt * 26);
 
+            bool fadeMoving = false;
+            if (_sliceArtFade != null)
+            {
+                bool anim = SystemParameters.ClientAreaAnimation;
+                for (int i = 0; i < _sliceArtFade.Length; i++)
+                {
+                    if (_sliceArtFade[i] < 1.0)
+                    {
+                        if (!anim)
+                        {
+                            _sliceArtFade[i] = 1.0;
+                        }
+                        else
+                        {
+                            _sliceArtFade[i] = Math.Min(1.0, _sliceArtFade[i] + dt / 0.25);
+                            if (_sliceArtFade[i] < 1.0) fadeMoving = true;
+                        }
+                    }
+                }
+            }
+
             bool isOpening = !_closing && _openT < 1.0;
             bool isClosing = _closing && !CloseDone;
             bool isBursting = _burstT > 0.001;
             bool subMoving = Math.Abs(_subA - subTarget) > 0.01;
 
-            return isOpening || isClosing || isBursting || hoverMoving || centerMoving || subMoving;
+            return isOpening || isClosing || isBursting || hoverMoving || centerMoving || subMoving || fadeMoving;
         }
 
         // ------------------------------------------------------------------
@@ -904,30 +949,36 @@ namespace RadialLauncher
                 if (pen.CanFreeze) pen.Freeze();
                 dc.DrawGeometry(fill, pen, geo);
 
-                // Draw screenshot / artwork inside hovered slice
-                if (h > 0.05 && _art != null && i == _targetHover)
+                // Draw slice artwork thumbnail (55% opacity unhovered, 1.0 brightness + 1.04 scale when hovered)
+                BitmapSource art = (_sliceArt != null && i < _sliceArt.Length) ? _sliceArt[i] : null;
+                if (art == null && h > 0.05 && _art != null && i == _targetHover) art = _art;
+
+                if (art != null && AppSettings.Current.SlideArtwork)
                 {
-                    dc.PushClip(geo);
-                    dc.PushOpacity(h * 0.95);
-                    double iw = _art.PixelWidth <= 0 ? 1920 : _art.PixelWidth;
-                    double ih = _art.PixelHeight <= 0 ? 1080 : _art.PixelHeight;
-                    double fit = Math.Max((r1 * 2) / iw, (r1 * 2) / ih);
-                    dc.DrawImage(_art, new Rect(Center.X - iw * fit * 0.5, Center.Y - ih * fit * 0.5, iw * fit, ih * fit));
+                    double fade = (_sliceArtFade != null && i < _sliceArtFade.Length) ? _sliceArtFade[i] : 1.0;
+                    double artOpacity = (0.55 + 0.45 * h) * fade;
+                    if (artOpacity > 0.01)
+                    {
+                        dc.PushClip(geo);
+                        dc.PushOpacity(artOpacity);
 
-                    // Dark gradient scrim over the art so logo and text are crystal clear
-                    RadialGradientBrush scrim = new RadialGradientBrush();
-                    scrim.MappingMode = BrushMappingMode.Absolute;
-                    scrim.Center = Center;
-                    scrim.GradientOrigin = Center;
-                    scrim.RadiusX = r1;
-                    scrim.RadiusY = r1;
-                    scrim.GradientStops.Add(new GradientStop(Color.FromArgb(130, 8, 4, 15), 0.3));
-                    scrim.GradientStops.Add(new GradientStop(Color.FromArgb(195, 4, 2, 8), 1.0));
-                    scrim.Freeze();
-                    dc.DrawGeometry(scrim, null, geo);
+                        Rect bounds = geo.Bounds;
+                        double iw = art.PixelWidth <= 0 ? 480 : art.PixelWidth;
+                        double ih = art.PixelHeight <= 0 ? 270 : art.PixelHeight;
+                        double scale = 1.0 + 0.04 * h;
+                        double fit = Math.Max(bounds.Width / iw, bounds.Height / ih) * scale;
+                        double dw = iw * fit;
+                        double dh = ih * fit;
+                        Point midPoint = new Point(bounds.X + bounds.Width * 0.5, bounds.Y + bounds.Height * 0.5);
+                        dc.DrawImage(art, new Rect(midPoint.X - dw * 0.5, midPoint.Y - dh * 0.5, dw, dh));
 
-                    dc.Pop(); // opacity
-                    dc.Pop(); // clip
+                        // Scrim overlay so logo and text are crystal clear
+                        Brush scrim = h > 0.5 ? _sliceHoverScrim : _sliceBaseScrim;
+                        dc.DrawGeometry(scrim, null, geo);
+
+                        dc.Pop(); // opacity
+                        dc.Pop(); // clip
+                    }
                 }
 
                 // intense neon glow border on the active/hovered slice
