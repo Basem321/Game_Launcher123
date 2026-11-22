@@ -78,7 +78,8 @@ public sealed class CompositionRoot : IDisposable
     {
         try
         {
-            ParseArgs(args, out string? target, out bool demo, out bool install, out bool uninstall, out bool rescan, out bool generate);
+            ParseArgs(args, out string? target, out bool demo, out bool install, out bool uninstall, out bool rescan, out bool generate, out bool mascotSpike, out bool mascotSpikeDisableWebGL);
+            WebViewEnvironmentProvider.ConfigureSpike(mascotSpike && mascotSpikeDisableWebGL);
 
             if (install)
             {
@@ -137,7 +138,7 @@ public sealed class CompositionRoot : IDisposable
 
             var app = new Application();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            var window = new RadialWindow(group);
+            var window = new RadialWindow(group, mascotSpike);
             window.Closed += (s, e) =>
             {
                 if (!GameProcessMonitor.IsMonitoring)
@@ -165,7 +166,8 @@ public sealed class CompositionRoot : IDisposable
     }
 
     private static void ParseArgs(string[] args, out string? target, out bool demo,
-        out bool install, out bool uninstall, out bool rescan, out bool generate)
+        out bool install, out bool uninstall, out bool rescan, out bool generate,
+        out bool mascotSpike, out bool mascotSpikeDisableWebGL)
     {
         target = null;
         demo = false;
@@ -173,6 +175,8 @@ public sealed class CompositionRoot : IDisposable
         uninstall = false;
         rescan = false;
         generate = false;
+        mascotSpike = false;
+        mascotSpikeDisableWebGL = false;
         for (int i = 0; i < args.Length; i++)
         {
             string a = args[i];
@@ -183,6 +187,8 @@ public sealed class CompositionRoot : IDisposable
             else if (a.Equals("--demo", StringComparison.OrdinalIgnoreCase)) demo = true;
             else if (a.Equals("--rescan", StringComparison.OrdinalIgnoreCase)) rescan = true;
             else if (a.Equals("--generate", StringComparison.OrdinalIgnoreCase)) generate = true;
+            else if (a.Equals("--mascot-spike", StringComparison.OrdinalIgnoreCase)) mascotSpike = true;
+            else if (a.Equals("--mascot-spike-disable-webgl", StringComparison.OrdinalIgnoreCase)) mascotSpikeDisableWebGL = true;
             else if (a.Equals("--install", StringComparison.OrdinalIgnoreCase)) install = true;
             else if (a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase)) uninstall = true;
             else if (a.StartsWith("--", StringComparison.Ordinal) || a.StartsWith("/", StringComparison.Ordinal))
@@ -209,6 +215,8 @@ public sealed class CompositionRoot : IDisposable
             "  RadialLauncher.exe <group.json>     wheel from a config file\n" +
             "  RadialLauncher.exe --rescan         rescan all 10 game providers\n" +
             "  RadialLauncher.exe --generate       run full game discovery scan and exit\n" +
+            "  RadialLauncher.exe --mascot-spike    show the local 3D overlay proof of concept\n" +
+            "  RadialLauncher.exe --mascot-spike-disable-webgl test the overlay fallback without WebGL\n" +
             "  RadialLauncher.exe --media-report  resolve artwork and report non-Steam library titles\n" +
             "  RadialLauncher.exe --install        add \"Open Radial Menu\" to folder right-click\n" +
             "  RadialLauncher.exe --uninstall      remove the right-click entry\n\n" +

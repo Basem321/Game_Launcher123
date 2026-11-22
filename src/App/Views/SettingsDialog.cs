@@ -519,6 +519,12 @@ public class SettingsDialog : Window
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.FromArgb(140, 160, 160, 190))
         });
+        attrStack.Children.Add(new TextBlock
+        {
+            Text = "About: RobotExpressive model by Quaternius (CC0)",
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.FromArgb(140, 160, 160, 190))
+        });
         Grid.SetColumn(attrStack, 0);
 
         var btnStack = new StackPanel { Orientation = Orientation.Horizontal };

@@ -42,17 +42,7 @@ namespace RadialLauncher
         {
             try
             {
-                string userDataDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "RadialLauncher", "WebView2");
-
-                if (!Directory.Exists(userDataDir))
-                    Directory.CreateDirectory(userDataDir);
-
-                var options = new CoreWebView2EnvironmentOptions(
-                    "--disable-features=TranslateUI,OptimizationHints --disable-background-timer-throttling " +
-                    "--autoplay-policy=no-user-gesture-required");
-                var env = await CoreWebView2Environment.CreateAsync(null, userDataDir, options);
+                var env = await WebViewEnvironmentProvider.GetAsync();
                 await _webView.EnsureCoreWebView2Async(env);
 
                 _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;

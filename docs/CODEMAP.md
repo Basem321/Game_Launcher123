@@ -1,21 +1,23 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-18 17:01:32
+Generated on: 2026-11-22 09:51:05
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
-| `src/App/CompositionRoot.cs` | 223 | CompositionRoot | `CompositionRoot` |
+| `src/App/CompositionRoot.cs` | 231 | CompositionRoot | `CompositionRoot` |
 | `src/App/Config.cs` | 961 | Config | `Config, UITheme` |
 | `src/App/Program.cs` | 15 | Application entry point delegating execution to CompositionRoot. | `Program` |
 | `src/App/Theming/ColorHelper.cs` | 113 | Calculates and adjusts accent colors, HSV lifts, and artwork average colors. | `ColorHelper` |
 | `src/App/Theming/UITheme.cs` | 83 | Theme settings defining wheel visual metrics, fonts, accents, and sound toggles. | `UITheme` |
 | `src/App/Views/BackgroundTransitionManager.cs` | 137 | BackgroundTransitionManager | `BackgroundTransitionManager` |
 | `src/App/Views/FixMatchDialog.cs` | 480 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
-| `src/App/Views/HeroCardView.cs` | 257 | HeroCardView | `HeroCardView` |
+| `src/App/Views/HeroCardView.cs` | 247 | HeroCardView | `HeroCardView` |
+| `src/App/Views/MascotSpikeOverlay.cs` | 161 | MascotSpikeOverlay | `-` |
 | `src/App/Views/RadialKeyboardHandler.cs` | 162 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 1727 | RadialWindow | `RadialWindow` |
-| `src/App/Views/SettingsDialog.cs` | 676 | SettingsDialog | `SettingsDialog` |
+| `src/App/Views/RadialWindow.cs` | 1737 | RadialWindow | `RadialWindow` |
+| `src/App/Views/SettingsDialog.cs` | 682 | SettingsDialog | `SettingsDialog` |
 | `src/App/Views/WheelView.cs` | 1705 | WheelView | `WheelView` |
+| `src/App/WebViewEnvironmentProvider.cs` | 48 | WebViewEnvironmentProvider | `-` |
 | `src/Core/Abstractions/IAppPaths.cs` | 12 | Standard file and directory paths used by the application. | `IAppPaths` |
 | `src/Core/Abstractions/IClock.cs` | 10 | Abstracts system clock for deterministic testing of cache TTL and timings. | `IClock` |
 | `src/Core/Abstractions/IFailureCache.cs` | 11 | Tracks provider failure history to avoid hammering unreachable or unhelpful endpoints. | `IFailureCache` |

@@ -65,3 +65,29 @@ flowchart TD
 2. **WebView2 Message Contract**: Message shapes between C# and `assets/web/hero.html` (`updateHero`, `stopVideo`, `{type: "fullscreen", value: bool}`) must remain identical.
 3. **No Heavy Frameworks**: Constructor injection via `CompositionRoot`. No MediatR, Prism, or DI containers.
 4. **Secret Privacy**: API keys reside only in untracked `Secrets.cs` or DPAPI encrypted storage.
+
+## 5. Mascot overlay spike (Stage A)
+
+- `--mascot-spike` creates a 760×760 `WebView2CompositionControl` over the wheel.
+  It sets an RGBA transparent background before initialization and has
+  `IsHitTestVisible=false`; the normal launcher path does not create this spike.
+- `WebViewEnvironmentProvider` is shared by `HeroCardView` and the mascot control,
+  so both use the same `CoreWebView2Environment` and `%APPDATA%\RadialLauncher\WebView2`
+  user-data folder. The mascot control maps only `mascot.local` to
+  `assets/web/mascot`; navigation to other hosts is canceled.
+- `mascot.html` uses transparent HTML/CSS and a restrictive CSP. Three.js, the GLB,
+  its definition, and loader modules all load from local files; the page has no
+  external network dependency.
+- Stage A messages are JS→C# only: `{type:"mascot.ready",loadMs:number}`;
+  `{type:"mascot.metrics",fps:number,triangles:number}`;
+  `{type:"mascot.error",message:string}`. The existing `hero.local` page and its
+  `updateHero`/`stopVideo` messages are unchanged. The full animation bridge is
+  deferred until the later mascot implementation phase.
+- `--mascot-spike-disable-webgl` tests the renderer failure path using a separate
+  temporary WebView profile. The overlay hides after an error; the wheel remains.
+- The project targets `net8.0-windows10.0.17763.0` because the composition control
+  needs the Windows SDK projection assembly at runtime. Microsoft documents the
+  control as a WPF composition surface; its implementation uses graphics capture,
+  which can reduce frame rate and does not display DRM-protected content:
+  [WPF WebView2 guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/platforms/wpf),
+  [control remarks](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.wpf.webview2compositioncontrol).

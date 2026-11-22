@@ -31,6 +31,8 @@ namespace RadialLauncher
         readonly Grid _root;
         readonly WheelView _view;
         readonly HeroCardView _heroCard;
+        readonly bool _mascotSpike;
+        MascotSpikeOverlay _mascotSpikeOverlay;
         readonly BackgroundTransitionManager _bgManager;
         readonly RadialKeyboardHandler _keyboardHandler;
         bool _viewNeedsRedraw = true;
@@ -93,9 +95,10 @@ namespace RadialLauncher
             });
         }
 
-        public RadialWindow(GroupConfig group)
+        public RadialWindow(GroupConfig group, bool mascotSpike = false)
         {
             _group = group;
+            _mascotSpike = mascotSpike;
 
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -224,6 +227,12 @@ namespace RadialLauncher
             _root.Children.Add(_bgManager.SecondaryImage);
             _root.Children.Add(_bgManager.Overlay);
             _root.Children.Add(_view);
+            if (_mascotSpike)
+            {
+                _mascotSpikeOverlay = new MascotSpikeOverlay();
+                _mascotSpikeOverlay.Position(new Point(cx, cy));
+                _root.Children.Add(_mascotSpikeOverlay);
+            }
             _root.Children.Add(_heroCard);
             _root.Children.Add(spinBox);
             _root.Children.Add(closeBox);
@@ -566,6 +575,7 @@ namespace RadialLauncher
             MediaResolver.NotAGameVerdictRecorded -= OnNotAGameVerdict;
             CompositionTarget.Rendering -= OnFrame;
             _heroCard?.StopVideo();
+            _mascotSpikeOverlay?.Shutdown();
             _hoverCts?.Cancel();
             _prefetchCts?.Cancel();
             Voice.Dispose();

@@ -33,7 +33,7 @@
     "sad": "Sad"
   },
   "tuning": {
-    "scale": 1.0,
-    "yawDegrees": 0
+    "scale": 0.48,
+    "yawDegrees": 90
   }
 }

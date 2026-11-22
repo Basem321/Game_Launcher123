@@ -29,3 +29,14 @@ Radial Launcher enriches game cards with third-party metadata and artwork.
 ## Media Proxy (optional)
 - `proxy/worker.js` is an optional Cloudflare Worker that holds provider keys as
   Secrets and resolves media for end users without keys. See docs/PROXY.md.
+
+## 3D Mascot
+- `assets/web/mascot/character.glb` is RobotExpressive by Tomas Laulhe (Quaternius),
+  dedicated to the public domain under CC0 1.0. Don McCurdy modified the model and
+  added the facial morph targets; see `assets/web/mascot/CREDITS.txt`.
+- The local Three.js runtime and GLTFLoader utilities are from `three@0.186.1`
+  (npm, published 2026-09-24; [package](https://www.npmjs.com/package/three/v/0.186.1),
+  [upstream source](https://github.com/mrdoob/three.js/tree/r186)). The package is
+  MIT licensed; its license is included at `assets/web/mascot/lib/LICENSE`.
+- The mascot page imports only local files through `mascot.local`; it has no CDN or
+  external network dependencies.
