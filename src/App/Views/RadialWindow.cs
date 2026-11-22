@@ -635,6 +635,20 @@ namespace RadialLauncher
                     bool spinStarted = await WaitForSpinToStartAsync(TimeSpan.FromSeconds(35));
                     if (spinStarted)
                     {
+                        Width = Math.Max(800, Width - 12);
+                        Height = Math.Max(600, Height - 8);
+                        Left += 24;
+                        Top += 18;
+                        PositionMascotOverlay();
+                        await Task.Delay(100);
+                        await _mascotStage.SendSetupAsync(
+                            Math.Max(1, _mascotSpikeOverlay.ActualWidth),
+                            Math.Max(1, _mascotSpikeOverlay.ActualHeight),
+                            2.0,
+                            MascotWheelRadius(),
+                            "cw");
+                        MascotSpikeOverlay.Record("probe=live-geometry resizeMove=passed simulatedDpi=2.0 sent=true");
+
                         var escape = CreateProbeKeyEvent(Key.Escape);
                         RaiseEvent(escape);
                         bool escapeCanceledSpin = escape.Handled && !_spinning;

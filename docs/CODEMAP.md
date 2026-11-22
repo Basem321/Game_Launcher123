@@ -1,6 +1,6 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-22 15:30:44
+Generated on: 2026-11-22 15:42:26
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
@@ -16,7 +16,7 @@ Generated on: 2026-11-22 15:30:44
 | `src/App/Views/MascotSpinWheelAdapter.cs` | 43 | Starts the existing wheel animator and reports its stop to the Core sequence. | `-` |
 | `src/App/Views/MascotStageProbe.cs` | 70 | Hidden integration probe for the WebView2 bridge and repeated scene lifecycle. | `-` |
 | `src/App/Views/RadialKeyboardHandler.cs` | 162 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 2394 | RadialWindow | `RadialWindow` |
+| `src/App/Views/RadialWindow.cs` | 2408 | RadialWindow | `RadialWindow` |
 | `src/App/Views/SettingsDialog.cs` | 692 | SettingsDialog | `SettingsDialog` |
 | `src/App/Views/WebViewMascotStage.cs` | 153 | WebViewMascotStage | `-` |
 | `src/App/Views/WheelView.cs` | 1705 | WheelView | `WheelView` |

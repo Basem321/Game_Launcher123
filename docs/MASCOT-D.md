@@ -8,7 +8,7 @@
 - The renderer role averaged 132 MiB private at baseline, 156 active, and 106 after Dispose; its extra renderer process was released. The shared GPU process remained alive and variable.
 - No launcher-owned WebView2 child process remained after the stress test. A later process listing found six WebView2 processes owned by Windows SearchHost; they were not launcher children or its profile.
 - The hidden UI probe routed a wheel slice click to the existing launch interceptor, changed pages by wheel event, handled digit shortcuts, let typing pass through, and verified `S`, Escape, and rapid double Surprise Me. Spin began immediately on both clicks.
-- Empty and one-item wheel guards passed. Resize/move and a simulated DPR 2 setup were sent; Three.js reported pixel ratio 1.5. Escape during a live scene, injected post-ready WebGL failure cleanup, and close during a scene passed.
+- Empty and one-item wheel guards passed. During a live spin, resize/move and simulated DPR 2 setup were sent; Three.js reported pixel ratio 1.5. Escape, injected post-ready WebGL failure cleanup, and close during a scene passed.
 - The launcher PID was not foreground in any of 119 samples during the final UI probe. Synthetic WPF routing is verified; physical mouse/keyboard input and a real display/DPI transition were intentionally not exercised.
 - Forced WebGL disable, malformed JSON, and a missing clip each logged `mascot.error`, exited cleanly, and left the wheel process uncrashed.
 - `character.json`: `scale=0.48`, `yawDegrees=90`, reference `x=-0.94, y=0`, left rim anchor; setup derives the actual contact and wait points from wheel geometry.
