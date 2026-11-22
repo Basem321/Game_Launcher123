@@ -1,6 +1,6 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-22 11:26:00
+Generated on: 2026-11-22 15:30:44
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
@@ -12,12 +12,15 @@ Generated on: 2026-11-22 11:26:00
 | `src/App/Views/BackgroundTransitionManager.cs` | 137 | BackgroundTransitionManager | `BackgroundTransitionManager` |
 | `src/App/Views/FixMatchDialog.cs` | 480 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
 | `src/App/Views/HeroCardView.cs` | 248 | HeroCardView | `HeroCardView` |
-| `src/App/Views/MascotSpikeOverlay.cs` | 237 | MascotSpikeOverlay | `-` |
+| `src/App/Views/MascotSpikeOverlay.cs` | 294 | MascotSpikeOverlay | `-` |
+| `src/App/Views/MascotSpinWheelAdapter.cs` | 43 | Starts the existing wheel animator and reports its stop to the Core sequence. | `-` |
+| `src/App/Views/MascotStageProbe.cs` | 70 | Hidden integration probe for the WebView2 bridge and repeated scene lifecycle. | `-` |
 | `src/App/Views/RadialKeyboardHandler.cs` | 162 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 1842 | RadialWindow | `RadialWindow` |
-| `src/App/Views/SettingsDialog.cs` | 682 | SettingsDialog | `SettingsDialog` |
+| `src/App/Views/RadialWindow.cs` | 2394 | RadialWindow | `RadialWindow` |
+| `src/App/Views/SettingsDialog.cs` | 692 | SettingsDialog | `SettingsDialog` |
+| `src/App/Views/WebViewMascotStage.cs` | 153 | WebViewMascotStage | `-` |
 | `src/App/Views/WheelView.cs` | 1705 | WheelView | `WheelView` |
-| `src/App/WebViewEnvironmentProvider.cs` | 64 | WebViewEnvironmentProvider | `-` |
+| `src/App/WebViewEnvironmentProvider.cs` | 69 | WebViewEnvironmentProvider | `-` |
 | `src/Core/Abstractions/IAppPaths.cs` | 12 | Standard file and directory paths used by the application. | `IAppPaths` |
 | `src/Core/Abstractions/IClock.cs` | 10 | Abstracts system clock for deterministic testing of cache TTL and timings. | `IClock` |
 | `src/Core/Abstractions/IFailureCache.cs` | 11 | Tracks provider failure history to avoid hammering unreachable or unhelpful endpoints. | `IFailureCache` |
@@ -30,7 +33,7 @@ Generated on: 2026-11-22 11:26:00
 | `src/Core/Abstractions/ISoundPlayer.cs` | 9 | Plays user feedback audio cues and UI sound effects. | `ISoundPlayer` |
 | `src/Core/Abstractions/ISpinWheel.cs` | 12 | Small boundary between mascot choreography and the existing wheel spin. | `ISpinWheel` |
 | `src/Core/Abstractions/ISteamIdResolver.cs` | 12 | Resolves a game title to a verified Steam AppID. | `ISteamIdResolver` |
-| `src/Core/Mascot/CharacterDefinition.cs` | 141 | Validated, UI-independent representation of assets/web/mascot/character.json. | `CharacterDefinition, CharacterTiming, CharacterTuning, CharacterReferencePosition, CharacterDefinitionException` |
+| `src/Core/Mascot/CharacterDefinition.cs` | 153 | Validated, UI-independent representation of assets/web/mascot/character.json. | `CharacterDefinition, CharacterTiming, CharacterTuning, CharacterReferencePosition, CharacterDefinitionException` |
 | `src/Core/Mascot/NullMascotStage.cs` | 31 | No-op choreography that starts the wheel at the push impact point. | `NullMascotStage` |
 | `src/Core/Mascot/SpinSequence.cs` | 199 | Runs mascot steps around an existing spin and reveals as soon as it stops. | `SpinSequenceState, SpinSequence` |
 | `src/Core/Models/CachedResolution.cs` | 15 | Persisted entry in the Steam resolution cache. | `CachedResolution` |
@@ -74,7 +77,7 @@ Generated on: 2026-11-22 11:26:00
 | `src/Infrastructure/Audio/Voice.cs` | 98 | Voice | `Voice` |
 | `src/Infrastructure/Graphics/BackgroundArtworkService.cs` | 269 | BackgroundArtworkService | `ArtworkSelection, ArtworkCandidatesResult, BackgroundArtworkService` |
 | `src/Infrastructure/Graphics/LocalFallbackSource.cs` | 37 | Generates 1920x1080 procedural gradient background artwork from the installed game icon and title. | `LocalFallbackSource` |
-| `src/Infrastructure/Settings/AppSettings.cs` | 395 | AppSettings | `AppSettings` |
+| `src/Infrastructure/Settings/AppSettings.cs` | 398 | AppSettings | `AppSettings` |
 | `src/Infrastructure/Settings/Secrets.cs` | 8 | Secrets | `Secrets` |
 | `src/Infrastructure/Settings/Secrets.example.cs` | 8 | Secrets.example | `Secrets` |
 | `src/Infrastructure/Storage/AccentColorStore.cs` | 127 | AccentColorStore | `AccentCacheEntry, AccentColorStore` |
@@ -88,10 +91,11 @@ Generated on: 2026-11-22 11:26:00
 | `src/Infrastructure/Storage/WheelConfigLoader.cs` | 527 | Loads radial wheel configurations from JSON, directories, or auto-discovered game libraries. | `WheelConfigLoader` |
 | `src/Infrastructure/Windows/GameProcessMonitor.cs` | 170 | GameProcessMonitor | `GameProcessMonitor` |
 | `src/Infrastructure/Windows/Icons.cs` | 181 | Icons | `Icons` |
-| `src/Infrastructure/Windows/Native.cs` | 143 | Native | `-` |
+| `src/Infrastructure/Windows/Native.cs` | 150 | Native | `-` |
 | `src/Infrastructure/Windows/ProcessLauncher.cs` | 106 | Starts processes, games, and URL protocol handlers from ItemConfig items. | `ProcessLauncher` |
 | `src/Infrastructure/Windows/ShellIntegration.cs` | 89 | ShellIntegration | `-` |
 | `src/Infrastructure/Windows/ShortcutResolver.cs` | 30 | Resolves Windows shortcut (.lnk) files to their real target paths via Windows Script Host. | `ShortcutResolver` |
+| `src/Infrastructure/Windows/SystemPowerState.cs` | 43 | SystemPowerState | `-` |
 | `src/Media/Caching/MediaFailureCache.cs` | 245 | MediaFailureCache | `MediaFailureCache` |
 | `src/Media/Identity/SteamIdResolutionService.cs` | 22 | Service resolving game identity to Steam AppIDs, implementing ISteamIdResolver. | `SteamIdResolutionService` |
 | `src/Media/Identity/SteamIdResolver.cs` | 520 | Steam's placeholder "Spacewar" AppID. It ships with the client as a sandbox entry, | `SteamIdResolver` |

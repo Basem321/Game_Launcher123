@@ -52,6 +52,9 @@ public class AppSettings
     [JsonPropertyName("SpinEnabled")]
     public bool SpinEnabled { get; set; } = true;
 
+    [JsonPropertyName("MascotAnimationEnabled")]
+    public bool MascotAnimationEnabled { get; set; } = true;
+
     public bool HasMediaProxy => Uri.TryCreate(NormalizeProxyUrl(MediaProxyUrl), UriKind.Absolute, out Uri? _);
 
     public static string NormalizeProxyUrl(string? value)

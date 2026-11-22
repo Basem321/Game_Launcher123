@@ -77,6 +77,15 @@ public sealed class CharacterDefinition
         Require(Timing != null, "timing", "is required.");
         Require(double.IsFinite(Timing.PushImpactSeconds) && Timing.PushImpactSeconds >= 0,
             "timing.pushImpactSeconds", "must be a finite non-negative number.");
+        string[] timedSteps = { "enter", "reach", "push", "walkAway", "react", "exit", "abort" };
+        Require(Timing.StepDurationsSeconds != null, "timing.stepDurationsSeconds", "is required.");
+        foreach (string step in timedSteps)
+        {
+            Require(Timing.StepDurationsSeconds.TryGetValue(step, out double seconds),
+                $"timing.stepDurationsSeconds.{step}", "is required.");
+            Require(double.IsFinite(seconds) && seconds > 0,
+                $"timing.stepDurationsSeconds.{step}", "must be finite and positive.");
+        }
 
         Require(MorphTargets is { Count: > 0 }, "morphTargets", "must contain named targets.");
         foreach (var target in MorphTargets)
@@ -106,6 +115,9 @@ public sealed class CharacterTiming
 {
     [JsonPropertyName("pushImpactSeconds")]
     public double PushImpactSeconds { get; init; }
+
+    [JsonPropertyName("stepDurationsSeconds")]
+    public Dictionary<string, double> StepDurationsSeconds { get; init; }
 }
 
 public sealed class CharacterTuning

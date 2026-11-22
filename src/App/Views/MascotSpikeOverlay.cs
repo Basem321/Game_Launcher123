@@ -12,12 +12,19 @@ namespace RadialLauncher;
 internal sealed class MascotSpikeOverlay : WebView2CompositionControl
 {
     private const double WideViewportSize = 760;
+    private const double WheelPadding = 64;
     private const string HostName = "mascot.local";
     private readonly Stopwatch _startup = Stopwatch.StartNew();
     private readonly string _profile = ReadProfile();
     private bool _disposed;
     private Stopwatch _navigation;
     private Task _shutdownTask;
+    private readonly TaskCompletionSource<bool> _readySignal =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal event Action<JsonElement> MessageReceived;
+    internal Task Ready => _readySignal.Task;
+    internal bool IsReady => _readySignal.Task.IsCompletedSuccessfully && !_disposed;
 
     internal static bool DebugEnabled => Array.IndexOf(
         Environment.GetCommandLineArgs(), "--mascot-debug") >= 0;
@@ -43,11 +50,22 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
 
     public bool DebugEnabledForInput => DebugEnabled;
 
+    internal async Task PostMessageAsync(object message)
+    {
+        string json = JsonSerializer.Serialize(message);
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(MascotSpikeOverlay));
+            if (CoreWebView2 == null) throw new InvalidOperationException("WebView2 is not initialized.");
+            CoreWebView2.PostWebMessageAsJson(json);
+        }).Task;
+    }
+
     public void Position(Point wheelCenter, double wheelRadius)
     {
         double size = _profile is "baseline" or "wide-overlay"
             ? WideViewportSize
-            : Math.Max(360, 2 * (wheelRadius + 26));
+            : Math.Max(360, 2 * (wheelRadius + WheelPadding));
         Width = size;
         Height = size;
         Margin = new Thickness(
@@ -90,6 +108,8 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
             core.SetVirtualHostNameToFolderMapping(
                 HostName, folder, CoreWebView2HostResourceAccessKind.Allow);
             string query = $"?debug={(DebugEnabled ? 1 : 0)}&profile={Uri.EscapeDataString(_profile)}";
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--mascot-capture") >= 0)
+                query += "&capture=1";
             _navigation = Stopwatch.StartNew();
             core.Navigate($"https://{HostName}/mascot.html{query}");
             Record("phase=navigate-requested");
@@ -97,6 +117,7 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
         catch (Exception ex)
         {
             Record($"init-error: {ex.GetType().Name}: {ex.Message}");
+            _readySignal.TrySetException(ex);
             Visibility = Visibility.Collapsed;
         }
     }
@@ -123,6 +144,8 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
         if (!e.IsSuccess)
         {
             Record($"navigation-error: {e.WebErrorStatus}");
+            _readySignal.TrySetException(new InvalidOperationException(
+                $"Mascot navigation failed: {e.WebErrorStatus}"));
             Visibility = Visibility.Collapsed;
         }
         else
@@ -143,12 +166,16 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
 
             if (type == "mascot.ready")
             {
-                Record($"phase=js-ready elapsedMs={_startup.Elapsed.TotalMilliseconds:F0} moduleCount={ReadNumber(root, "moduleCount"):F0} moduleWallMs={ReadNumber(root, "moduleWallMs"):F1} rendererMs={ReadNumber(root, "rendererMs"):F1} modelMs={ReadNumber(root, "modelMs"):F1} fpsCap={ReadNumber(root, "fpsCap"):F0} pixelRatioCap={ReadNumber(root, "pixelRatioCap"):F1} antialias={ReadBoolean(root, "antialias")} profile={_profile}");
+                _readySignal.TrySetResult(true);
+                Record($"phase=js-ready elapsedMs={_startup.Elapsed.TotalMilliseconds:F0} moduleCount={ReadNumber(root, "moduleCount"):F0} moduleWallMs={ReadNumber(root, "moduleWallMs"):F1} rendererMs={ReadNumber(root, "rendererMs"):F1} modelMs={ReadNumber(root, "modelMs"):F1} fpsCap={ReadNumber(root, "fpsCap"):F0} pixelRatioCap={ReadNumber(root, "pixelRatioCap"):F1} antialias={ReadBoolean(root, "antialias")} documentHidden={ReadBoolean(root, "documentHidden")} profile={_profile}");
             }
             else if (type == "mascot.phase")
             {
                 string name = root.TryGetProperty("name", out var value) ? value.GetString() ?? "unknown" : "unknown";
-                Record($"phase={name} elapsedMs={ReadNumber(root, "elapsedMs"):F1}");
+                if (name == "setup")
+                    Record($"phase=setup width={ReadNumber(root, "width"):F0} height={ReadNumber(root, "height"):F0} dpr={ReadNumber(root, "dpr"):F1} pixelRatio={ReadNumber(root, "pixelRatio"):F1}");
+                else
+                    Record($"phase={name} elapsedMs={ReadNumber(root, "elapsedMs"):F1}");
             }
             else if (type == "mascot.first-frame")
                 Record($"phase=first-frame elapsedMs={ReadNumber(root, "elapsedMs"):F1}");
@@ -158,18 +185,45 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
             }
             else if (type == "mascot.disposed")
                 Record("phase=js-disposed");
+            else if (type == "mascot.snapshot")
+                SaveSnapshot(root);
             else if (type == "mascot.error")
             {
                 string message = root.TryGetProperty("message", out var value)
                     ? value.GetString() ?? "unknown"
                     : "unknown";
                 Record($"webgl-error: {message}");
+                _readySignal.TrySetException(new InvalidOperationException(message));
                 Visibility = Visibility.Collapsed;
             }
+            MessageReceived?.Invoke(root.Clone());
         }
         catch (Exception ex)
         {
             Record($"message-error: {ex.GetType().Name}");
+        }
+    }
+
+    private static void SaveSnapshot(JsonElement root)
+    {
+        string name = root.TryGetProperty("name", out JsonElement nameValue) && nameValue.ValueKind == JsonValueKind.String
+            ? nameValue.GetString() ?? ""
+            : "";
+        if (name is not ("enter" or "push" or "wait" or "react" or "exit")) return;
+        if (!root.TryGetProperty("dataUrl", out JsonElement dataValue) || dataValue.ValueKind != JsonValueKind.String) return;
+        string dataUrl = dataValue.GetString() ?? "";
+        const string prefix = "data:image/png;base64,";
+        if (!dataUrl.StartsWith(prefix, StringComparison.Ordinal)) return;
+        try
+        {
+            byte[] png = Convert.FromBase64String(dataUrl.Substring(prefix.Length));
+            string path = Path.Combine(Path.GetTempPath(), $"RadialLauncher-mascot-{name}.png");
+            File.WriteAllBytes(path, png);
+            Record($"snapshot={name} bytes={png.Length}");
+        }
+        catch (Exception ex)
+        {
+            Record($"snapshot-error name={name} error={ex.GetType().Name}");
         }
     }
 
@@ -216,13 +270,16 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
         if (_disposed) return;
         _disposed = true;
         Record("phase=dispose-requested");
+        _readySignal.TrySetException(new ObjectDisposedException(nameof(MascotSpikeOverlay)));
         try
         {
             var core = CoreWebView2;
             if (core != null)
             {
                 var disposeWatch = Stopwatch.StartNew();
-                await core.ExecuteScriptAsync("window.mascotDispose?.()").WaitAsync(TimeSpan.FromSeconds(1));
+                try { core.PostWebMessageAsJson("{\"type\":\"mascot.dispose\"}"); }
+                catch { }
+                await core.ExecuteScriptAsync("window.mascotDispose?.()").WaitAsync(TimeSpan.FromSeconds(5));
                 Record($"phase=js-dispose-complete elapsedMs={disposeWatch.Elapsed.TotalMilliseconds:F0}");
             }
         }

@@ -22,6 +22,7 @@ public class SettingsDialog : Window
     private CheckBox _accentColorsBox = null!;
     private CheckBox _slideArtworkBox = null!;
     private CheckBox _spinEnabledBox = null!;
+    private CheckBox _mascotAnimationBox = null!;
     private TextBlock _statusText = null!;
     private Button _testBtn = null!;
     private Button _saveBtn = null!;
@@ -425,7 +426,7 @@ public class SettingsDialog : Window
         soundsBorder.Child = soundsStack;
         formStack.Children.Add(soundsBorder);
 
-        // Appearance section (AccentColors, SlideArtwork, SpinEnabled)
+        // Appearance section (visual preferences and animation toggles)
         var appearanceBorder = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(120, 25, 20, 36)),
@@ -461,9 +462,16 @@ public class SettingsDialog : Window
             Content = "Spin Animation (Surprise Me)",
             Foreground = Brushes.White
         };
+        _mascotAnimationBox = new CheckBox
+        {
+            Content = "Mascot Animation",
+            Foreground = Brushes.White,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
         appearanceStack.Children.Add(_accentColorsBox);
         appearanceStack.Children.Add(_slideArtworkBox);
         appearanceStack.Children.Add(_spinEnabledBox);
+        appearanceStack.Children.Add(_mascotAnimationBox);
         appearanceBorder.Child = appearanceStack;
         formStack.Children.Add(appearanceBorder);
 
@@ -591,6 +599,7 @@ public class SettingsDialog : Window
         _accentColorsBox.IsChecked = settings.AccentColors;
         _slideArtworkBox.IsChecked = settings.SlideArtwork;
         _spinEnabledBox.IsChecked = settings.SpinEnabled;
+        _mascotAnimationBox.IsChecked = settings.MascotAnimationEnabled;
     }
 
     private void SaveSettings()
@@ -610,6 +619,7 @@ public class SettingsDialog : Window
         settings.AccentColors = _accentColorsBox.IsChecked == true;
         settings.SlideArtwork = _slideArtworkBox.IsChecked == true;
         settings.SpinEnabled = _spinEnabledBox.IsChecked == true;
+        settings.MascotAnimationEnabled = _mascotAnimationBox.IsChecked == true;
         MediaLookupDiagnostics.WriteLog("(settings)", "Sound",
             $"enabled={settings.SoundsEnabled}; volume={settings.SoundVolume:0.00}");
 

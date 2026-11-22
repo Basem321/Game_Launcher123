@@ -64,9 +64,9 @@ stayed open throughout. Values are private bytes and working set, in MiB.
   normally, navigation 2.07–2.2 s, module fetch wall time 11–21 ms for five modules,
   renderer creation 17–80 ms, GLB load 16–42 ms, and first frame 45–153 ms after JS
   initialization. The GLB is not the startup bottleneck.
-- `StartSpin` is not wired to WebView readiness and does not wait for the overlay.
-  The Core `NullMascotStage` starts the wheel immediately when visuals are unavailable;
-  Stage C integration has not started.
+- At the time of C0, `StartSpin` was not wired to WebView readiness and did not wait
+  for the overlay. Stage C now wires the Core `NullMascotStage` to the launcher; see
+  [docs/MASCOT-C.md](MASCOT-C.md).
 - Suggested prewarm policy: do not prewarm at launcher startup. Start preparation on
   the first Surprise Me request, begin the normal spin immediately through
   `NullMascotStage`, and show the mascot only if ready. Keeping the overlay live costs
@@ -75,9 +75,9 @@ stayed open throughout. Values are private bytes and working set, in MiB.
 
 ## Character, assets, and publish
 
-- `character.json` now records `scale=0.48`, `yawDegrees=90`, and reference position
-  `x=-0.72, y=0` in normalized viewport space. The robot is at the wheel's left edge;
-  the earlier center-position screenshot predates this tuning.
+- At the time of this C0 report, `character.json` recorded `scale=0.48`,
+  `yawDegrees=90`, and reference position `x=-0.72, y=0`. Stage C later retuned the
+  reference to `x=-0.94`; see [MASCOT-C.md](MASCOT-C.md) for the current layout.
 - `assets/web/mascot/lib` contains only the five locally imported modules:
   `three.module.js`, `three.core.js`, `GLTFLoader.js`, `BufferGeometryUtils.js`, and
   `SkeletonUtils.js`. The complete mascot asset folder is 1,646,012 bytes.
@@ -89,6 +89,7 @@ stayed open throughout. Values are private bytes and working set, in MiB.
 
 ## Gate
 
-The 250 MiB peak target passed in the controlled run. The +10-second memory return is
-partial, and real click/keyboard interaction remains unverified because the app had
-to stay hidden. Stage C remains unstarted pending review of those results.
+At the time of this C0 report, the 250 MiB peak target passed in the controlled run,
+memory return at +10 seconds was partial, and physical click/keyboard interaction was
+unverified because the app stayed hidden. The subsequent Stage C/D results are in
+[docs/MASCOT-C.md](MASCOT-C.md) and [docs/MASCOT-D.md](MASCOT-D.md).

@@ -7,6 +7,13 @@ Fortnite-style radial game launcher in .NET 8 (WPF code-only + WebView2). Design
 - Test: `dotnet test -c Release` (140+ tests must all pass)
 - Single-File Publish: `powershell -ExecutionPolicy Bypass -File .\build.ps1`
 
+## Mascot diagnostics
+- Automated UI/WebView2 checks must use `--mascot-hidden-test --mascot-offscreen-probe`; this places the window outside the virtual desktop and sets `WS_EX_NOACTIVATE`.
+- `--mascot-stage-probe` runs cancellation and one-scene checks; `--mascot-stress-probe` runs 20 scenes. Both require `--mascot-hidden-test --mascot-offscreen-probe`.
+- `--mascot-ui-probe` routes synthetic wheel, keyboard, and button events and checks empty/single-item guards, resize/DPI setup, Escape, and close during a scene.
+- `--mascot-debug` enables diagnostics; `--mascot-capture` saves temporary canvas snapshots. `--mascot-spike-disable-webgl` uses a temporary WebView2 profile to exercise renderer failure.
+- Never use the visible `--mascot-spike` mode for automated tests while collaborating with the user.
+
 ## Directory Structure
 - `src/Core/`: Pure contracts (`Abstractions/`), models (`Models/`), cleaning (`Naming/`), and math (`Wheel/`). Zero WPF/Registry.
 - `src/Discovery/`: Scans local launchers (`Providers/`) and resolves duplicates. Only depends on Core.

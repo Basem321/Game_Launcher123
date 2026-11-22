@@ -57,6 +57,11 @@ internal static class WebViewEnvironmentProvider
             "--disable-features=TranslateUI,OptimizationHints --disable-background-timer-throttling " +
             "--autoplay-policy=no-user-gesture-required" +
             (_disableWebGLForSpike ? " --disable-webgl" : "");
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--mascot-stage-probe") >= 0 ||
+            Array.IndexOf(Environment.GetCommandLineArgs(), "--mascot-stress-probe") >= 0)
+        {
+            browserArguments += " --disable-backgrounding-occluded-windows --disable-renderer-backgrounding";
+        }
         var options = new CoreWebView2EnvironmentOptions(browserArguments);
         return await CoreWebView2Environment.CreateAsync(null, userDataFolder, options)
             .ConfigureAwait(false);

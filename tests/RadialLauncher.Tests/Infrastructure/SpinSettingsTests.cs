@@ -25,4 +25,22 @@ public class SpinSettingsTests
         Assert.NotNull(loaded);
         Assert.False(loaded.SpinEnabled);
     }
+
+    [Fact]
+    public void MascotAnimationEnabled_DefaultsOnForLegacySettings()
+    {
+        var legacy = JsonSerializer.Deserialize<AppSettings>("{}");
+
+        Assert.True(legacy!.MascotAnimationEnabled);
+    }
+
+    [Fact]
+    public void MascotAnimationEnabled_RoundtripsThroughJson()
+    {
+        var settings = new AppSettings { MascotAnimationEnabled = false };
+        string json = JsonSerializer.Serialize(settings);
+
+        Assert.Contains("\"MascotAnimationEnabled\":false", json);
+        Assert.False(JsonSerializer.Deserialize<AppSettings>(json)!.MascotAnimationEnabled);
+    }
 }

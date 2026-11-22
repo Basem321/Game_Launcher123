@@ -25,7 +25,16 @@
   },
   "loop": ["idle", "walk", "celebrate"],
   "timing": {
-    "pushImpactSeconds": 0.2
+    "pushImpactSeconds": 0.2,
+    "stepDurationsSeconds": {
+      "enter": 0.75,
+      "reach": 0.55,
+      "push": 0.83,
+      "walkAway": 0.75,
+      "react": 1.15,
+      "exit": 0.75,
+      "abort": 0.18
+    }
   },
   "morphTargets": {
     "surprised": "Surprised",
@@ -36,9 +45,9 @@
     "scale": 0.48,
     "yawDegrees": 90,
     "referencePosition": {
-      "x": -0.72,
+      "x": -0.94,
       "y": 0.0,
-      "space": "normalized viewport; left wheel edge, wheel center is (0,0)"
+      "space": "normalized viewport; left rim anchor, setup derives contact from wheel geometry"
     }
   }
 }

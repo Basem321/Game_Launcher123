@@ -66,32 +66,41 @@ flowchart TD
 3. **No Heavy Frameworks**: Constructor injection via `CompositionRoot`. No MediatR, Prism, or DI containers.
 4. **Secret Privacy**: API keys reside only in untracked `Secrets.cs` or DPAPI encrypted storage.
 
-## 5. Mascot overlay spike (Stages A and C0)
+## 5. Mascot overlay and bridge (Stages A, C0, C, and D)
 
-- `--mascot-spike` creates a transparent `WebView2CompositionControl` sized around
-  the wheel; common measured sizes are 520–576 DIP. The 760 DIP comparison profile
-  is only for memory measurements. The normal launcher path does not create it.
-- The overlay has `IsHitTestVisible=false` and `Focusable=false`. It never receives
-  an explicit focus call. Debug input logs are enabled with `--mascot-debug`.
-- `WebViewEnvironmentProvider` is shared by `HeroCardView` and the mascot control.
-  Runtime logs confirmed the same `CoreWebView2Environment` instance and
-  `%APPDATA%\RadialLauncher\WebView2` user-data folder. The mascot maps only
-  `mascot.local` to `assets/web/mascot`; navigation to other hosts is canceled.
-- `mascot.html` uses transparent HTML/CSS and a restrictive CSP. Three.js, the GLB,
-  its definition, and five loader/support modules load locally; there is no external
-  network dependency. The FPS readout is hidden unless `--mascot-debug` is supplied.
-- Rendering is capped at 60 FPS with elapsed-time animation, pixel ratio is capped at
-  1.5, and antialiasing is off. Dispose stops the animation loop and releases model
-  geometry, materials, textures, render lists, and the WebGL context.
-- `mascot.ready`, `mascot.metrics`, `mascot.phase`, `mascot.first-frame`,
-  `mascot.disposed`, and `mascot.error` are JS→C# diagnostics. The existing
-  `hero.local` page and its `updateHero`/`stopVideo` messages are unchanged.
-- `StartSpin` does not wait for WebView2. The Stage B Core sequence has a
-  `NullMascotStage`, but its WPF integration is not part of this spike.
-- C0 measurement results and remaining interaction limitations are recorded in
-  [docs/MASCOT-C0.md](MASCOT-C0.md).
-- `--mascot-spike-disable-webgl` tests the renderer failure path using a separate
-  temporary WebView profile. The overlay hides after an error; the wheel remains.
+- The normal path creates no mascot resources at startup. The first Surprise Me
+  request starts the existing wheel spin immediately with `NullMascotStage`, then
+  prepares the WebView2 overlay asynchronously. A later request uses the mascot
+  only when it is ready; an unavailable renderer or asset falls back without a crash.
+- `Mascot Animation` is an optional setting, enabled by default for legacy settings.
+  The null stage is selected when it is disabled, reduced motion is active, or Energy
+  Saver is on. No game is launched automatically after the wheel stops.
+- `MascotSpikeOverlay` is a transparent `WebView2CompositionControl`, positioned
+  around the wheel only and updated on resize, DPI, window movement, and page change.
+  It is `IsHitTestVisible=false`, `Focusable=false`, has no `Focus()` call, and browser
+  accelerator keys are disabled. The app retains keyboard focus. Physical click and
+  keyboard delivery was not manually verified because tests ran hidden and offscreen.
+- `WebViewEnvironmentProvider` is shared with `HeroCardView`: both use the same
+  `CoreWebView2Environment` and `%APPDATA%\RadialLauncher\WebView2` profile. The
+  mascot maps only `mascot.local` to `assets/web/mascot`; other hosts are canceled.
+- `mascot.html` uses transparent HTML/CSS and restrictive CSP. Three.js 0.186.1,
+  the GLB, JSON, and five imported loader/support modules are local; there is no CDN
+  or other network dependency. Runtime clip names are validated against the GLB.
+- Animation uses elapsed time, a 60 FPS cap, pixel ratio ≤1.5, antialiasing off, and
+  no idle render loop. Dispose releases geometries, materials, textures, render lists,
+  the WebGL context, and the control; an idle stage is disposed after 60 seconds.
+- C#→JS messages: `mascot.setup` carries `{viewport:{w,h,dpr},wheel:{cx,cy,r},spinDirection}`;
+  `mascot.play` carries `{step,params:{requestId}}`; `mascot.abort` carries the abort
+  step and request id; `mascot.dispose` ends the scene. JS→C# replies include
+  `mascot.ready`, `mascot.event{name:"impact"}`, `mascot.stepDone{step,requestId}`,
+  and `mascot.error{message}`; metrics, phases, first-frame, and disposed are diagnostics.
+- `WebViewMascotStage` implements the pure Core interface; `MascotSpinWheelAdapter`
+  wraps the existing wheel animator. Input cancellation, close, and stage failures
+  abort the mascot and preserve the normal spin result. The `hero.local` page and its
+  `updateHero`/`stopVideo` contracts are unchanged.
+- Stage C visuals and startup data are in [docs/MASCOT-C.md](MASCOT-C.md), prior
+  C0 measurements are in [docs/MASCOT-C0.md](MASCOT-C0.md), and stress/fault results
+  are in [docs/MASCOT-D.md](MASCOT-D.md).
 - The project targets `net8.0-windows10.0.17763.0` because the composition control
   needs the Windows SDK projection assembly at runtime. Microsoft documents the
   control as a WPF composition surface; its implementation uses graphics capture,
@@ -109,8 +118,8 @@ flowchart TD
   cancels an unfinished WalkAway. Stage exceptions are contained so they cannot
   suppress the wheel result. Cancellation from any active phase calls `AbortAsync`.
 - `NullMascotStage` has no visual work and raises impact immediately, preserving a
-  normal spin when visuals are disabled or unavailable. This Core sequence is not
-  wired into the launcher UI yet; that is deferred to the approved integration work.
+  normal spin when visuals are disabled or unavailable. The WPF integration uses it
+  whenever the mascot is not ready at click time.
 - `CharacterDefinition.Load` validates the shipped character definition without
   file or UI dependencies. Steps and loops refer to logical keys in `clips`, so
   actual GLB animation clip names remain data in `character.json`.

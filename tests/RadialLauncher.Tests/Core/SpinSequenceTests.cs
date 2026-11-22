@@ -136,9 +136,11 @@ public sealed class SpinSequenceTests
         Assert.Equal("character.glb", definition.Model);
         Assert.Equal("Punch", definition.Clips[definition.Steps["push"]]);
         Assert.Equal(0.2, definition.Timing.PushImpactSeconds);
+        Assert.Equal(0.83, definition.Timing.StepDurationsSeconds["push"]);
+        Assert.Equal(0.18, definition.Timing.StepDurationsSeconds["abort"]);
         Assert.Equal(0.48, definition.Tuning.Scale);
         Assert.Equal(90, definition.Tuning.YawDegrees);
-        Assert.Equal(-0.72, definition.Tuning.ReferencePosition.X);
+        Assert.Equal(-0.94, definition.Tuning.ReferencePosition.X);
         Assert.Equal(0, definition.Tuning.ReferencePosition.Y);
     }
 
@@ -151,6 +153,18 @@ public sealed class SpinSequenceTests
             () => CharacterDefinition.Load(json));
 
         Assert.Contains(field, error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void InvalidStepDurationNamesTheMissingStage()
+    {
+        string json = File.ReadAllText(FindCharacterFile()).Replace(
+            "\"abort\": 0.18", "\"abort\": 0", StringComparison.Ordinal);
+
+        CharacterDefinitionException error = Assert.Throws<CharacterDefinitionException>(
+            () => CharacterDefinition.Load(json));
+
+        Assert.Contains("timing.stepDurationsSeconds.abort", error.Message, StringComparison.Ordinal);
     }
 
     private static string FindCharacterFile()
