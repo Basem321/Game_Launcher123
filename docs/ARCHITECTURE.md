@@ -91,3 +91,19 @@ flowchart TD
   which can reduce frame rate and does not display DRM-protected content:
   [WPF WebView2 guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/platforms/wpf),
   [control remarks](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.wpf.webview2compositioncontrol).
+
+## 6. Mascot Core sequence (Stage B)
+
+- `IMascotStage` owns the seven asynchronous choreography steps and raises `Impact`
+  during `PushAsync`; `ISpinWheel` is the only wheel boundary (`StartSpin` and
+  `Completed`). These contracts have no WPF or WebView2 references.
+- `SpinSequence` starts the wheel once at impact, reveals immediately when the
+  wheel completion task resolves, then runs React and Exit. A completed wheel
+  cancels an unfinished WalkAway. Stage exceptions are contained so they cannot
+  suppress the wheel result. Cancellation from any active phase calls `AbortAsync`.
+- `NullMascotStage` has no visual work and raises impact immediately, preserving a
+  normal spin when visuals are disabled or unavailable. This Core sequence is not
+  wired into the launcher UI yet; that is deferred to the approved integration work.
+- `CharacterDefinition.Load` validates the shipped character definition without
+  file or UI dependencies. Steps and loops refer to logical keys in `clips`, so
+  actual GLB animation clip names remain data in `character.json`.

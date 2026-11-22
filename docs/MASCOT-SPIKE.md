@@ -12,4 +12,7 @@
 - WebGL disabled: renderer error was logged, overlay hid, and wheel stayed visible without a crash. Screenshot: `screenshots/mascot-spike-webgl-disabled.png`.
 - Tuning: `scale=0.48`, `yawDegrees=90`; robot is side-on and faces toward the wheel from its left edge.
 - Microsoft notes composition-control graphics capture may reduce FPS and cannot display DRM-protected content.
-- Stage A is built; click routing still needs direct verification before GO. Stage B/C is unstarted and awaits review.
+- Stage B adds UI-independent `IMascotStage`, `ISpinWheel`, `NullMascotStage`,
+  `SpinSequence`, and validated `CharacterDefinition` loading. The 22 new Core
+  cases pass with the 182-test baseline (204/204 total). The sequence is not wired
+  into the WPF spin path; Stage C0 interaction and resource measurements remain.

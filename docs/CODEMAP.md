@@ -1,6 +1,6 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-22 09:51:05
+Generated on: 2026-11-22 10:12:02
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
@@ -22,12 +22,17 @@ Generated on: 2026-11-22 09:51:05
 | `src/Core/Abstractions/IClock.cs` | 10 | Abstracts system clock for deterministic testing of cache TTL and timings. | `IClock` |
 | `src/Core/Abstractions/IFailureCache.cs` | 11 | Tracks provider failure history to avoid hammering unreachable or unhelpful endpoints. | `IFailureCache` |
 | `src/Core/Abstractions/IGameProvider.cs` | 11 | IGameProvider | `IGameProvider` |
+| `src/Core/Abstractions/IMascotStage.cs` | 20 | Performs one mascot choreography step without depending on a UI framework. | `IMascotStage` |
 | `src/Core/Abstractions/IMediaCache.cs` | 12 | Cache for resolved game media info. | `IMediaCache` |
 | `src/Core/Abstractions/IMediaSource.cs` | 16 | Represents a source capable of resolving game media (artwork, logos, videos, metadata). | `IMediaSource` |
 | `src/Core/Abstractions/IOverrideRepository.cs` | 12 | Stores and retrieves user manual match overrides. | `IOverrideRepository` |
 | `src/Core/Abstractions/ISecretStore.cs` | 10 | Stores and retrieves encrypted application secrets (API keys, tokens). | `ISecretStore` |
 | `src/Core/Abstractions/ISoundPlayer.cs` | 9 | Plays user feedback audio cues and UI sound effects. | `ISoundPlayer` |
+| `src/Core/Abstractions/ISpinWheel.cs` | 12 | Small boundary between mascot choreography and the existing wheel spin. | `ISpinWheel` |
 | `src/Core/Abstractions/ISteamIdResolver.cs` | 12 | Resolves a game title to a verified Steam AppID. | `ISteamIdResolver` |
+| `src/Core/Mascot/CharacterDefinition.cs` | 119 | Validated, UI-independent representation of assets/web/mascot/character.json. | `CharacterDefinition, CharacterTiming, CharacterTuning, CharacterDefinitionException` |
+| `src/Core/Mascot/NullMascotStage.cs` | 31 | No-op choreography that starts the wheel at the push impact point. | `NullMascotStage` |
+| `src/Core/Mascot/SpinSequence.cs` | 199 | Runs mascot steps around an existing spin and reveals as soon as it stops. | `SpinSequenceState, SpinSequence` |
 | `src/Core/Models/CachedResolution.cs` | 15 | Persisted entry in the Steam resolution cache. | `CachedResolution` |
 | `src/Core/Models/DetectedGame.cs` | 48 | DetectedGame | `DetectedGame` |
 | `src/Core/Models/GroupConfig.cs` | 15 | GroupConfig | `GroupConfig` |
