@@ -138,9 +138,13 @@ public sealed class CompositionRoot : IDisposable
 
             var app = new Application();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            var window = new RadialWindow(group, mascotSpike);
-            window.Closed += (s, e) =>
+            bool hiddenTest = HasFlag(args, "--mascot-hidden-test");
+            bool lifecycleTest = HasFlag(args, "--mascot-lifecycle-hidden-test");
+            var window = new RadialWindow(group, mascotSpike, hiddenTest || lifecycleTest, lifecycleTest);
+            window.Closed += async (s, e) =>
             {
+                try { await window.MascotShutdownTask; }
+                catch { }
                 if (!GameProcessMonitor.IsMonitoring)
                 {
                     app.Shutdown();

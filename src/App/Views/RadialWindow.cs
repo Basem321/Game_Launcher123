@@ -32,6 +32,8 @@ namespace RadialLauncher
         readonly WheelView _view;
         readonly HeroCardView _heroCard;
         readonly bool _mascotSpike;
+        readonly bool _hiddenTest;
+        readonly bool _hiddenLifecycleTest;
         MascotSpikeOverlay _mascotSpikeOverlay;
         readonly BackgroundTransitionManager _bgManager;
         readonly RadialKeyboardHandler _keyboardHandler;
@@ -61,11 +63,14 @@ namespace RadialLauncher
         int _subParent = -1, _subIdx = -1;
         int _lastSubSound = -1;                       // last franchise child that played a hover tick
         bool _closing;
+        bool _mascotClosePending;
+        bool _mascotCloseReady;
         bool _activated;
         bool _chrono;                                 // chronological sort toggle (C)
         bool _ptt;                                    // push-to-talk active
         List<List<ItemConfig>> _originalPages;
         readonly Stopwatch _alive = Stopwatch.StartNew();
+        internal Task MascotShutdownTask { get; private set; } = Task.CompletedTask;
         DateTime _lastFrame = DateTime.UtcNow;
         static bool _voiceReady; static bool _voiceFailed;
 
@@ -95,18 +100,21 @@ namespace RadialLauncher
             });
         }
 
-        public RadialWindow(GroupConfig group, bool mascotSpike = false)
+        public RadialWindow(GroupConfig group, bool mascotSpike = false, bool hiddenTest = false, bool hiddenLifecycleTest = false)
         {
             _group = group;
             _mascotSpike = mascotSpike;
+            _hiddenTest = hiddenTest;
+            _hiddenLifecycleTest = hiddenLifecycleTest;
 
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
-            ShowActivated = true;
-            Topmost = true;
+            ShowActivated = !hiddenTest;
+            Topmost = !hiddenTest;
+            Opacity = hiddenTest ? 0 : 1;
             Focusable = true;
             Title = "Radial Launcher";
 
@@ -227,12 +235,7 @@ namespace RadialLauncher
             _root.Children.Add(_bgManager.SecondaryImage);
             _root.Children.Add(_bgManager.Overlay);
             _root.Children.Add(_view);
-            if (_mascotSpike)
-            {
-                _mascotSpikeOverlay = new MascotSpikeOverlay();
-                _mascotSpikeOverlay.Position(new Point(cx, cy));
-                _root.Children.Add(_mascotSpikeOverlay);
-            }
+            if (_mascotSpike) CreateMascotSpikeOverlay();
             _root.Children.Add(_heroCard);
             _root.Children.Add(spinBox);
             _root.Children.Add(closeBox);
@@ -241,6 +244,7 @@ namespace RadialLauncher
             SourceInitialized += OnSourceInitialized;
             Loaded += OnLoaded;
             Deactivated += OnDeactivatedHandler;
+            Closing += OnClosingHandler;
             Closed += OnClosedHandler;
 
             _root.MouseMove += OnMouseMove;
@@ -289,15 +293,55 @@ namespace RadialLauncher
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             Native.MakeToolWindow(hwnd);            // hide from Alt-Tab
+            if (_hiddenTest) Native.MakeClickThrough(hwnd);
         }
 
         void OnLoaded(object sender, RoutedEventArgs e)
         {
-            Activate();
-            Focus();
-            _root.Focus();
+            if (!_hiddenTest)
+            {
+                Activate();
+                Focus();
+                _root.Focus();
+            }
             _activated = true;
             CompositionTarget.Rendering += OnFrame;
+            if (_hiddenTest)
+            {
+                var testCloseTimer = new System.Windows.Threading.DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(_hiddenLifecycleTest ? 50 : 15)
+                };
+                testCloseTimer.Tick += (timerSender, timerArgs) =>
+                {
+                    testCloseTimer.Stop();
+                    Close();
+                };
+                testCloseTimer.Start();
+
+                if (_hiddenLifecycleTest)
+                {
+                    if (_mascotSpikeOverlay != null)
+                    {
+                        StartHiddenLifecycleDisposeTimer();
+                    }
+                    else
+                    {
+                        var createTimer = new System.Windows.Threading.DispatcherTimer
+                        {
+                            Interval = TimeSpan.FromSeconds(12)
+                        };
+                        createTimer.Tick += (timerSender, timerArgs) =>
+                        {
+                            createTimer.Stop();
+                            CreateMascotSpikeOverlay();
+                            MascotSpikeOverlay.Record("phase=hidden-lifecycle-created-window-retained");
+                            StartHiddenLifecycleDisposeTimer();
+                        };
+                        createTimer.Start();
+                    }
+                }
+            }
 
             if (Discovery.GameDiscoveryService.IsFirstRun)
             {
@@ -563,9 +607,28 @@ namespace RadialLauncher
 
         void OnDeactivatedHandler(object sender, EventArgs e)
         {
+            if (_hiddenTest) return;
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             if (Native.GetForegroundWindow() == hwnd) return;
             if (_activated && _alive.ElapsedMilliseconds > 600) CloseWheel();
+        }
+
+        void OnClosingHandler(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            if (_mascotSpikeOverlay == null || _mascotCloseReady) return;
+            e.Cancel = true;
+            if (_mascotClosePending) return;
+            _mascotClosePending = true;
+            MascotShutdownTask = ShutdownMascotAndCloseAsync();
+        }
+
+        async Task ShutdownMascotAndCloseAsync()
+        {
+            try { await _mascotSpikeOverlay.ShutdownAsync(); }
+            catch { }
+            _mascotCloseReady = true;
+            try { _ = Dispatcher.BeginInvoke(new Action(Close)); }
+            catch { }
         }
 
         void OnClosedHandler(object sender, EventArgs e)
@@ -575,7 +638,6 @@ namespace RadialLauncher
             MediaResolver.NotAGameVerdictRecorded -= OnNotAGameVerdict;
             CompositionTarget.Rendering -= OnFrame;
             _heroCard?.StopVideo();
-            _mascotSpikeOverlay?.Shutdown();
             _hoverCts?.Cancel();
             _prefetchCts?.Cancel();
             Voice.Dispose();
@@ -596,6 +658,36 @@ namespace RadialLauncher
                 _viewNeedsRedraw = false;
             }
             if (_closing && _view.CloseDone) Close();
+        }
+
+        void CreateMascotSpikeOverlay()
+        {
+            if (_mascotSpikeOverlay != null) return;
+            _mascotSpikeOverlay = new MascotSpikeOverlay();
+            double wheelRadius = Math.Clamp(150 + 14 * _pages[_page].Count, 216, 300);
+            _mascotSpikeOverlay.Position(_view.Center, wheelRadius);
+            int heroIndex = _root.Children.IndexOf(_heroCard);
+            if (heroIndex < 0) _root.Children.Add(_mascotSpikeOverlay);
+            else _root.Children.Insert(heroIndex, _mascotSpikeOverlay);
+        }
+
+        void StartHiddenLifecycleDisposeTimer()
+        {
+            var disposeTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(15)
+            };
+            disposeTimer.Tick += async (timerSender, timerArgs) =>
+            {
+                disposeTimer.Stop();
+                var overlay = _mascotSpikeOverlay;
+                if (overlay == null) return;
+                await overlay.ShutdownAsync();
+                _root.Children.Remove(overlay);
+                _mascotSpikeOverlay = null;
+                MascotSpikeOverlay.Record("phase=hidden-lifecycle-disposed-window-retained");
+            };
+            disposeTimer.Start();
         }
 
         // ------------------------------------------------------------------
@@ -660,6 +752,8 @@ namespace RadialLauncher
         {
             if (_closing || !_activated) return;
             Point p = e.GetPosition(_view);
+            if (_mascotSpikeOverlay?.DebugEnabledForInput == true)
+                MascotSpikeOverlay.Record($"input: mouse-up button={e.ChangedButton} x={p.X:F0} y={p.Y:F0} hit={_view.HitTest(p)}");
             if (e.ChangedButton == MouseButton.Right)
             {
                 int hit = _view.HitTest(p);
@@ -712,6 +806,8 @@ namespace RadialLauncher
         void OnMouseWheel(object sender, MouseWheelEventArgs e)
         {
             if (_closing) return;
+            if (_mascotSpikeOverlay?.DebugEnabledForInput == true)
+                MascotSpikeOverlay.Record($"input: mouse-wheel delta={e.Delta}");
             if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && _collections.Count > 1)
             {
                 int dir = e.Delta > 0 ? -1 : 1;
@@ -905,6 +1001,8 @@ namespace RadialLauncher
 
         void OnKeyDown(object sender, KeyEventArgs e)
         {
+            if (_mascotSpikeOverlay?.DebugEnabledForInput == true)
+                MascotSpikeOverlay.Record($"input: key={e.Key}");
             if (_spinning && e.Key == Key.Escape)
             {
                 CancelSpin();
@@ -1260,6 +1358,8 @@ namespace RadialLauncher
             if (page < 0) page = _pages.Count - 1;
             if (page >= _pages.Count) page = 0;
             _page = page;
+            if (_hiddenTest && MascotSpikeOverlay.DebugEnabled)
+                MascotSpikeOverlay.Record($"input: page={_page + 1}/{_pages.Count}");
             _hover = -1;
             _viewNeedsRedraw = true;
             _view.SetPage(_pages[_page], _page);
@@ -1284,6 +1384,11 @@ namespace RadialLauncher
 
         void LaunchItem(ItemConfig item)
         {
+            if (_hiddenTest && MascotSpikeOverlay.DebugEnabled)
+            {
+                MascotSpikeOverlay.Record($"input: launch-intercept label={item.Label}");
+                return;
+            }
             SoundService.Click();
             _view.TriggerBurst();      // capri: red lightning flash on launch
             _closing = true;

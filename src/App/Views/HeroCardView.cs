@@ -43,6 +43,7 @@ namespace RadialLauncher
             try
             {
                 var env = await WebViewEnvironmentProvider.GetAsync();
+                WebViewEnvironmentProvider.RecordConsumer("hero", env);
                 await _webView.EnsureCoreWebView2Async(env);
 
                 _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;

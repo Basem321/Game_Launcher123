@@ -86,6 +86,13 @@ public sealed class CharacterDefinition
         Require(double.IsFinite(Tuning.Scale) && Tuning.Scale > 0,
             "tuning.scale", "must be a finite positive number.");
         Require(double.IsFinite(Tuning.YawDegrees), "tuning.yawDegrees", "must be finite.");
+        if (Tuning.ReferencePosition != null)
+        {
+            Require(double.IsFinite(Tuning.ReferencePosition.X) && Tuning.ReferencePosition.X is >= -1 and <= 1,
+                "tuning.referencePosition.x", "must be between -1 and 1.");
+            Require(double.IsFinite(Tuning.ReferencePosition.Y) && Tuning.ReferencePosition.Y is >= -1 and <= 1,
+                "tuning.referencePosition.y", "must be between -1 and 1.");
+        }
     }
 
     private static void Require(bool condition, string field, string message)
@@ -108,6 +115,21 @@ public sealed class CharacterTuning
 
     [JsonPropertyName("yawDegrees")]
     public double YawDegrees { get; init; }
+
+    [JsonPropertyName("referencePosition")]
+    public CharacterReferencePosition ReferencePosition { get; init; }
+}
+
+public sealed class CharacterReferencePosition
+{
+    [JsonPropertyName("x")]
+    public double X { get; init; }
+
+    [JsonPropertyName("y")]
+    public double Y { get; init; }
+
+    [JsonPropertyName("space")]
+    public string Space { get; init; }
 }
 
 public sealed class CharacterDefinitionException : FormatException

@@ -1,23 +1,23 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-22 10:12:02
+Generated on: 2026-11-22 11:26:00
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
-| `src/App/CompositionRoot.cs` | 231 | CompositionRoot | `CompositionRoot` |
+| `src/App/CompositionRoot.cs` | 235 | CompositionRoot | `CompositionRoot` |
 | `src/App/Config.cs` | 961 | Config | `Config, UITheme` |
 | `src/App/Program.cs` | 15 | Application entry point delegating execution to CompositionRoot. | `Program` |
 | `src/App/Theming/ColorHelper.cs` | 113 | Calculates and adjusts accent colors, HSV lifts, and artwork average colors. | `ColorHelper` |
 | `src/App/Theming/UITheme.cs` | 83 | Theme settings defining wheel visual metrics, fonts, accents, and sound toggles. | `UITheme` |
 | `src/App/Views/BackgroundTransitionManager.cs` | 137 | BackgroundTransitionManager | `BackgroundTransitionManager` |
 | `src/App/Views/FixMatchDialog.cs` | 480 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
-| `src/App/Views/HeroCardView.cs` | 247 | HeroCardView | `HeroCardView` |
-| `src/App/Views/MascotSpikeOverlay.cs` | 161 | MascotSpikeOverlay | `-` |
+| `src/App/Views/HeroCardView.cs` | 248 | HeroCardView | `HeroCardView` |
+| `src/App/Views/MascotSpikeOverlay.cs` | 237 | MascotSpikeOverlay | `-` |
 | `src/App/Views/RadialKeyboardHandler.cs` | 162 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 1737 | RadialWindow | `RadialWindow` |
+| `src/App/Views/RadialWindow.cs` | 1842 | RadialWindow | `RadialWindow` |
 | `src/App/Views/SettingsDialog.cs` | 682 | SettingsDialog | `SettingsDialog` |
 | `src/App/Views/WheelView.cs` | 1705 | WheelView | `WheelView` |
-| `src/App/WebViewEnvironmentProvider.cs` | 48 | WebViewEnvironmentProvider | `-` |
+| `src/App/WebViewEnvironmentProvider.cs` | 64 | WebViewEnvironmentProvider | `-` |
 | `src/Core/Abstractions/IAppPaths.cs` | 12 | Standard file and directory paths used by the application. | `IAppPaths` |
 | `src/Core/Abstractions/IClock.cs` | 10 | Abstracts system clock for deterministic testing of cache TTL and timings. | `IClock` |
 | `src/Core/Abstractions/IFailureCache.cs` | 11 | Tracks provider failure history to avoid hammering unreachable or unhelpful endpoints. | `IFailureCache` |
@@ -30,7 +30,7 @@ Generated on: 2026-11-22 10:12:02
 | `src/Core/Abstractions/ISoundPlayer.cs` | 9 | Plays user feedback audio cues and UI sound effects. | `ISoundPlayer` |
 | `src/Core/Abstractions/ISpinWheel.cs` | 12 | Small boundary between mascot choreography and the existing wheel spin. | `ISpinWheel` |
 | `src/Core/Abstractions/ISteamIdResolver.cs` | 12 | Resolves a game title to a verified Steam AppID. | `ISteamIdResolver` |
-| `src/Core/Mascot/CharacterDefinition.cs` | 119 | Validated, UI-independent representation of assets/web/mascot/character.json. | `CharacterDefinition, CharacterTiming, CharacterTuning, CharacterDefinitionException` |
+| `src/Core/Mascot/CharacterDefinition.cs` | 141 | Validated, UI-independent representation of assets/web/mascot/character.json. | `CharacterDefinition, CharacterTiming, CharacterTuning, CharacterReferencePosition, CharacterDefinitionException` |
 | `src/Core/Mascot/NullMascotStage.cs` | 31 | No-op choreography that starts the wheel at the push impact point. | `NullMascotStage` |
 | `src/Core/Mascot/SpinSequence.cs` | 199 | Runs mascot steps around an existing spin and reveals as soon as it stops. | `SpinSequenceState, SpinSequence` |
 | `src/Core/Models/CachedResolution.cs` | 15 | Persisted entry in the Steam resolution cache. | `CachedResolution` |
@@ -88,7 +88,7 @@ Generated on: 2026-11-22 10:12:02
 | `src/Infrastructure/Storage/WheelConfigLoader.cs` | 527 | Loads radial wheel configurations from JSON, directories, or auto-discovered game libraries. | `WheelConfigLoader` |
 | `src/Infrastructure/Windows/GameProcessMonitor.cs` | 170 | GameProcessMonitor | `GameProcessMonitor` |
 | `src/Infrastructure/Windows/Icons.cs` | 181 | Icons | `Icons` |
-| `src/Infrastructure/Windows/Native.cs` | 136 | Native | `-` |
+| `src/Infrastructure/Windows/Native.cs` | 143 | Native | `-` |
 | `src/Infrastructure/Windows/ProcessLauncher.cs` | 106 | Starts processes, games, and URL protocol handlers from ItemConfig items. | `ProcessLauncher` |
 | `src/Infrastructure/Windows/ShellIntegration.cs` | 89 | ShellIntegration | `-` |
 | `src/Infrastructure/Windows/ShortcutResolver.cs` | 30 | Resolves Windows shortcut (.lnk) files to their real target paths via Windows Script Host. | `ShortcutResolver` |

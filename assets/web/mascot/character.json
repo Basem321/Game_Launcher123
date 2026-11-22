@@ -34,6 +34,11 @@
   },
   "tuning": {
     "scale": 0.48,
-    "yawDegrees": 90
+    "yawDegrees": 90,
+    "referencePosition": {
+      "x": -0.72,
+      "y": 0.0,
+      "space": "normalized viewport; left wheel edge, wheel center is (0,0)"
+    }
   }
 }

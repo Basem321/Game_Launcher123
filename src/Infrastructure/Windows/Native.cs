@@ -102,6 +102,7 @@ namespace RadialLauncher
         // ------------------------------------------------------------------
         const int GWL_EXSTYLE = -20;
         const long WS_EX_TOOLWINDOW = 0x00000080L;
+        const long WS_EX_TRANSPARENT = 0x00000020L;
 
         [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
         static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
@@ -131,6 +132,12 @@ namespace RadialLauncher
         {
             long ex = GetWindowStyle(hWnd);
             SetWindowStyle(hWnd, ex | WS_EX_TOOLWINDOW);
+        }
+
+        internal static void MakeClickThrough(IntPtr hWnd)
+        {
+            long ex = GetWindowStyle(hWnd);
+            SetWindowStyle(hWnd, ex | WS_EX_TRANSPARENT);
         }
     }
 }

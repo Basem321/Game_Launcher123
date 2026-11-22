@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
 
@@ -26,6 +27,21 @@ internal static class WebViewEnvironmentProvider
     {
         lock (Sync)
             return _environmentTask ??= CreateAsync();
+    }
+
+    public static void RecordConsumer(string consumer, CoreWebView2Environment environment)
+    {
+        if (!MascotSpikeOverlay.DebugEnabled) return;
+        lock (Sync)
+        {
+            bool sameEnvironment = _environmentTask?.IsCompletedSuccessfully == true &&
+                ReferenceEquals(_environmentTask.Result, environment);
+            string folder = _disableWebGLForSpike
+                ? "temporary diagnostic WebView2 profile"
+                : "%APPDATA%\\RadialLauncher\\WebView2";
+            MascotSpikeOverlay.Record(
+                $"environment consumer={consumer} shared={sameEnvironment} id={RuntimeHelpers.GetHashCode(environment)} folder={folder}");
+        }
     }
 
     private static async Task<CoreWebView2Environment> CreateAsync()
