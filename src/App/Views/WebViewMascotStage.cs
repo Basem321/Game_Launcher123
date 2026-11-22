@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using RadialLauncher.Core.Abstractions;
 
 namespace RadialLauncher;
@@ -33,19 +34,35 @@ internal sealed class WebViewMascotStage : IMascotStage
         double dpr,
         double wheelRadius,
         string spinDirection,
+        Point wheelCenter,
+        Rect buttonBounds,
         CancellationToken cancellationToken = default)
     {
         await _overlay.Ready.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
-        await SendSetupAsync(width, height, dpr, wheelRadius, spinDirection);
+        await SendSetupAsync(width, height, dpr, wheelRadius, spinDirection, wheelCenter, buttonBounds);
         _prepared = true;
     }
 
-    internal Task SendSetupAsync(double width, double height, double dpr, double wheelRadius, string spinDirection) =>
+    internal Task SendSetupAsync(
+        double width,
+        double height,
+        double dpr,
+        double wheelRadius,
+        string spinDirection,
+        Point wheelCenter,
+        Rect buttonBounds) =>
         _overlay.PostMessageAsync(new
         {
             type = "mascot.setup",
             viewport = new { w = width, h = height, dpr },
-            wheel = new { cx = width / 2, cy = height / 2, r = wheelRadius },
+            wheel = new { cx = wheelCenter.X, cy = wheelCenter.Y, r = wheelRadius },
+            button = new
+            {
+                x = buttonBounds.X,
+                y = buttonBounds.Y,
+                w = buttonBounds.Width,
+                h = buttonBounds.Height
+            },
             spinDirection
         });
 

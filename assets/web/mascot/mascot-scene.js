@@ -44,6 +44,7 @@ export class MascotScene {
     this.viewport = { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 };
     this.wheel = { cx: this.viewport.w / 2, cy: this.viewport.h / 2, r: Math.min(this.viewport.w, this.viewport.h) / 2 };
     this.direction = 'cw';
+    this.button = { x: this.viewport.w / 2 - 75, y: this.viewport.h - 72, w: 150, h: 36 };
     this.screenPosition = { x: this.wheel.cx, y: this.wheel.cy };
     this.worldPerPixel = 0;
     this.characterHeightPixels = 80;
@@ -67,11 +68,18 @@ export class MascotScene {
   setup(message) {
     const viewport = message.viewport || {};
     const wheel = message.wheel || {};
+    const button = message.button || {};
     this.direction = message.spinDirection === 'ccw' ? 'ccw' : 'cw';
     this.wheel = {
       cx: Number(wheel.cx) || this.viewport.w / 2,
       cy: Number(wheel.cy) || this.viewport.h / 2,
       r: Math.max(1, Number(wheel.r) || this.wheel.r)
+    };
+    this.button = {
+      x: Number(button.x) || this.button.x,
+      y: Number(button.y) || this.button.y,
+      w: Math.max(1, Number(button.w) || this.button.w),
+      h: Math.max(1, Number(button.h) || this.button.h)
     };
     this.resize(Number(viewport.w) || window.innerWidth,
       Number(viewport.h) || window.innerHeight,
@@ -80,7 +88,7 @@ export class MascotScene {
     window.chrome?.webview?.postMessage({
       type: 'mascot.phase', name: 'setup', width: this.viewport.w,
       height: this.viewport.h, dpr: this.viewport.dpr,
-      pixelRatio: this.renderer.getPixelRatio()
+      pixelRatio: this.renderer.getPixelRatio(), wheel: this.wheel, button: this.button
     });
   }
 
@@ -108,31 +116,26 @@ export class MascotScene {
   abort(params) { this.animation.abort(params); }
 
   targetFor(step) {
-    const angle = this.direction === 'cw' ? Math.PI : 0;
-    const outward = { x: Math.cos(angle), y: Math.sin(angle) };
-    const contact = {
-      x: this.wheel.cx + outward.x * this.wheel.r,
-      y: this.wheel.cy - outward.y * this.wheel.r
+    const buttonCenterX = this.button.x + this.button.w / 2;
+    const buttonCenterY = this.button.y + this.button.h / 2;
+    const buttonGroundY = buttonCenterY + this.characterHeightPixels * 0.45;
+    const approach = {
+      x: this.button.x - this.characterWidthPixels * 0.35,
+      y: buttonGroundY
     };
-    const near = {
-      x: contact.x + outward.x * this.characterWidthPixels * 0.05,
-      y: contact.y + this.characterWidthPixels * 0.05
+    const press = {
+      x: buttonCenterX - this.characterWidthPixels * 0.2,
+      y: buttonGroundY
     };
-    const entry = {
-      x: contact.x + outward.x * this.characterWidthPixels * 0.38,
-      y: contact.y + this.characterWidthPixels * 0.05
+    const reference = this.definition.tuning.referencePosition || { x: -1, y: 0.52 };
+    const watch = {
+      x: this.wheel.cx + this.wheel.r * Number(reference.x) - this.characterWidthPixels * 0.35,
+      y: this.wheel.cy + this.wheel.r * Number(reference.y)
     };
-    const wait = {
-      x: near.x + outward.x * this.characterWidthPixels * 0.12,
-      y: contact.y + this.characterWidthPixels * 0.9
-    };
-    if (step === 'enter') return entry;
-    if (step === 'reach' || step === 'push') return near;
-    if (step === 'walkAway' || step === 'wait' || step === 'react') return wait;
-    return {
-      x: entry.x + outward.x * this.characterWidthPixels * 0.9,
-      y: wait.y
-    };
+    if (step === 'enter') return approach;
+    if (step === 'reach' || step === 'push') return press;
+    if (step === 'walkAway' || step === 'wait' || step === 'react') return watch;
+    return { x: -this.characterWidthPixels * 1.4, y: watch.y };
   }
 
   setYaw() {

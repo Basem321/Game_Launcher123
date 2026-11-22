@@ -8,6 +8,7 @@
     "walk": "Walking",
     "push": "Punch",
     "celebrate": "Dance",
+    "sit": "Sitting",
     "approve": "ThumbsUp",
     "wave": "Wave",
     "jump": "Jump",
@@ -19,20 +20,20 @@
     "reach": "walk",
     "push": "push",
     "walkAway": "walk",
-    "wait": "idle",
-    "react": "celebrate",
+    "wait": "sit",
+    "react": "wave",
     "exit": "walk"
   },
-  "loop": ["idle", "walk", "celebrate"],
+  "loop": ["idle", "walk", "sit", "wave"],
   "timing": {
     "pushImpactSeconds": 0.2,
     "stepDurationsSeconds": {
-      "enter": 0.75,
+      "enter": 1.1,
       "reach": 0.55,
       "push": 0.83,
-      "walkAway": 0.75,
-      "react": 1.15,
-      "exit": 0.75,
+      "walkAway": 0.9,
+      "react": 1.5,
+      "exit": 0.85,
       "abort": 0.18
     }
   },
@@ -45,9 +46,9 @@
     "scale": 0.48,
     "yawDegrees": 90,
     "referencePosition": {
-      "x": -0.94,
-      "y": 0.0,
-      "space": "normalized viewport; left rim anchor, setup derives contact from wheel geometry"
+      "x": -1.0,
+      "y": 0.52,
+      "space": "wheel-radius units; left-rim watch anchor, setup derives the button contact from layout"
     }
   }
 }

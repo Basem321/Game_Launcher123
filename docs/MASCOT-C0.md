@@ -76,8 +76,9 @@ stayed open throughout. Values are private bytes and working set, in MiB.
 ## Character, assets, and publish
 
 - At the time of this C0 report, `character.json` recorded `scale=0.48`,
-  `yawDegrees=90`, and reference position `x=-0.72, y=0`. Stage C later retuned the
-  reference to `x=-0.94`; see [MASCOT-C.md](MASCOT-C.md) for the current layout.
+  `yawDegrees=90`, and reference position `x=-0.72, y=0`. It was later tuned to
+  `x=-1.0, y=0.52` wheel-radius units for the sit/watch pose; see
+  [MASCOT-C.md](MASCOT-C.md) for the current button and wheel layout.
 - `assets/web/mascot/lib` contains only the five locally imported modules:
   `three.module.js`, `three.core.js`, `GLTFLoader.js`, `BufferGeometryUtils.js`, and
   `SkeletonUtils.js`. The complete mascot asset folder is 1,646,012 bytes.

@@ -1,6 +1,6 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-11-22 15:42:26
+Generated on: 2026-11-22 16:36:34
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
@@ -12,13 +12,13 @@ Generated on: 2026-11-22 15:42:26
 | `src/App/Views/BackgroundTransitionManager.cs` | 137 | BackgroundTransitionManager | `BackgroundTransitionManager` |
 | `src/App/Views/FixMatchDialog.cs` | 480 | Manual match dialog: searches Steam, IGDB and SteamGridDB and lets the user | `FixMatchDialog, MatchKind, ManualMatch` |
 | `src/App/Views/HeroCardView.cs` | 248 | HeroCardView | `HeroCardView` |
-| `src/App/Views/MascotSpikeOverlay.cs` | 294 | MascotSpikeOverlay | `-` |
+| `src/App/Views/MascotSpikeOverlay.cs` | 308 | MascotSpikeOverlay | `-` |
 | `src/App/Views/MascotSpinWheelAdapter.cs` | 43 | Starts the existing wheel animator and reports its stop to the Core sequence. | `-` |
 | `src/App/Views/MascotStageProbe.cs` | 70 | Hidden integration probe for the WebView2 bridge and repeated scene lifecycle. | `-` |
 | `src/App/Views/RadialKeyboardHandler.cs` | 162 | Encapsulates keyboard navigation, shortcut keys, and cycling for RadialWindow. | `RadialKeyboardHandler` |
-| `src/App/Views/RadialWindow.cs` | 2408 | RadialWindow | `RadialWindow` |
+| `src/App/Views/RadialWindow.cs` | 2510 | RadialWindow | `RadialWindow` |
 | `src/App/Views/SettingsDialog.cs` | 692 | SettingsDialog | `SettingsDialog` |
-| `src/App/Views/WebViewMascotStage.cs` | 153 | WebViewMascotStage | `-` |
+| `src/App/Views/WebViewMascotStage.cs` | 170 | WebViewMascotStage | `-` |
 | `src/App/Views/WheelView.cs` | 1705 | WheelView | `WheelView` |
 | `src/App/WebViewEnvironmentProvider.cs` | 69 | WebViewEnvironmentProvider | `-` |
 | `src/Core/Abstractions/IAppPaths.cs` | 12 | Standard file and directory paths used by the application. | `IAppPaths` |

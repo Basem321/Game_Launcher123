@@ -72,11 +72,15 @@ flowchart TD
   request starts the existing wheel spin immediately with `NullMascotStage`, then
   prepares the WebView2 overlay asynchronously. A later request uses the mascot
   only when it is ready; an unavailable renderer or asset falls back without a crash.
+  Repeated button presses are ignored while that sequence runs, and pointer movement
+  cannot cancel it. Escape remains an explicit cancellation input.
 - `Mascot Animation` is an optional setting, enabled by default for legacy settings.
   The null stage is selected when it is disabled, reduced motion is active, or Energy
   Saver is on. No game is launched automatically after the wheel stops.
 - `MascotSpikeOverlay` is a transparent `WebView2CompositionControl`, positioned
-  around the wheel only and updated on resize, DPI, window movement, and page change.
+  around the wheel and Surprise Me button, updated on resize, DPI, window movement,
+  and page change. The character approaches and presses the button, then sits by the
+  left rim while the wheel spins. It waves only after the selected game appears.
   It is `IsHitTestVisible=false`, `Focusable=false`, has no `Focus()` call, and browser
   accelerator keys are disabled. The app retains keyboard focus. Physical click and
   keyboard delivery was not manually verified because tests ran hidden and offscreen.
@@ -89,14 +93,15 @@ flowchart TD
 - Animation uses elapsed time, a 60 FPS cap, pixel ratio ≤1.5, antialiasing off, and
   no idle render loop. Dispose releases geometries, materials, textures, render lists,
   the WebGL context, and the control; an idle stage is disposed after 60 seconds.
-- C#→JS messages: `mascot.setup` carries `{viewport:{w,h,dpr},wheel:{cx,cy,r},spinDirection}`;
+- C#→JS messages: `mascot.setup` carries `{viewport:{w,h,dpr},wheel:{cx,cy,r},button:{x,y,w,h},spinDirection}`;
   `mascot.play` carries `{step,params:{requestId}}`; `mascot.abort` carries the abort
   step and request id; `mascot.dispose` ends the scene. JS→C# replies include
   `mascot.ready`, `mascot.event{name:"impact"}`, `mascot.stepDone{step,requestId}`,
   and `mascot.error{message}`; metrics, phases, first-frame, and disposed are diagnostics.
 - `WebViewMascotStage` implements the pure Core interface; `MascotSpinWheelAdapter`
   wraps the existing wheel animator. Input cancellation, close, and stage failures
-  abort the mascot and preserve the normal spin result. The `hero.local` page and its
+  abort the mascot and preserve the normal spin result; mouse movement and duplicate
+  Surprise Me clicks do not cancel the scene. The `hero.local` page and its
   `updateHero`/`stopVideo` contracts are unchanged.
 - Stage C visuals and startup data are in [docs/MASCOT-C.md](MASCOT-C.md), prior
   C0 measurements are in [docs/MASCOT-C0.md](MASCOT-C0.md), and stress/fault results

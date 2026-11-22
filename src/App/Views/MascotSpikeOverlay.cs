@@ -61,19 +61,30 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
         }).Task;
     }
 
-    public void Position(Point wheelCenter, double wheelRadius)
+    public void Position(Point wheelCenter, double wheelRadius, Rect buttonBounds)
     {
-        double size = _profile is "baseline" or "wide-overlay"
-            ? WideViewportSize
-            : Math.Max(360, 2 * (wheelRadius + WheelPadding));
-        Width = size;
-        Height = size;
-        Margin = new Thickness(
-            wheelCenter.X - size / 2,
-            wheelCenter.Y - size / 2,
-            0,
-            0);
-        Record($"phase=viewport sizeDip={size:F0} wheelRadiusDip={wheelRadius:F0} profile={_profile}");
+        double left;
+        double top;
+        if (_profile is "baseline" or "wide-overlay")
+        {
+            left = wheelCenter.X - WideViewportSize / 2;
+            top = wheelCenter.Y - WideViewportSize / 2;
+            Width = Height = WideViewportSize;
+        }
+        else
+        {
+            left = wheelCenter.X - wheelRadius - WheelPadding;
+            top = wheelCenter.Y - wheelRadius - WheelPadding;
+            double characterHeight = wheelRadius * 0.82 * 0.48;
+            double right = Math.Max(wheelCenter.X + wheelRadius + WheelPadding,
+                buttonBounds.Right + WheelPadding);
+            double bottom = Math.Max(wheelCenter.Y + wheelRadius + WheelPadding,
+                buttonBounds.Bottom + characterHeight * 0.5 + 24);
+            Width = Math.Max(360, right - left);
+            Height = Math.Max(360, bottom - top);
+        }
+        Margin = new Thickness(left, top, 0, 0);
+        Record($"phase=viewport widthDip={Width:F0} heightDip={Height:F0} wheelRadiusDip={wheelRadius:F0} profile={_profile}");
     }
 
     private async void InitializeAsync(object sender, RoutedEventArgs e)
@@ -173,7 +184,7 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
             {
                 string name = root.TryGetProperty("name", out var value) ? value.GetString() ?? "unknown" : "unknown";
                 if (name == "setup")
-                    Record($"phase=setup width={ReadNumber(root, "width"):F0} height={ReadNumber(root, "height"):F0} dpr={ReadNumber(root, "dpr"):F1} pixelRatio={ReadNumber(root, "pixelRatio"):F1}");
+                    Record($"phase=setup width={ReadNumber(root, "width"):F0} height={ReadNumber(root, "height"):F0} dpr={ReadNumber(root, "dpr"):F1} pixelRatio={ReadNumber(root, "pixelRatio"):F1} wheel=({ReadNestedNumber(root, "wheel", "cx"):F0},{ReadNestedNumber(root, "wheel", "cy"):F0}) button=({ReadNestedNumber(root, "button", "x"):F0},{ReadNestedNumber(root, "button", "y"):F0},{ReadNestedNumber(root, "button", "w"):F0},{ReadNestedNumber(root, "button", "h"):F0})");
                 else
                     Record($"phase={name} elapsedMs={ReadNumber(root, "elapsedMs"):F1}");
             }
@@ -233,6 +244,9 @@ internal sealed class MascotSpikeOverlay : WebView2CompositionControl
             ? number
             : 0;
     }
+
+    private static double ReadNestedNumber(JsonElement root, string parent, string name) =>
+        root.TryGetProperty(parent, out JsonElement nested) ? ReadNumber(nested, name) : 0;
 
     private static string ReadProfile()
     {

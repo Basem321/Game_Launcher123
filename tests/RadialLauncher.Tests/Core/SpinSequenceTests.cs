@@ -135,13 +135,15 @@ public sealed class SpinSequenceTests
         Assert.Equal("RobotExpressive", definition.Name);
         Assert.Equal("character.glb", definition.Model);
         Assert.Equal("Punch", definition.Clips[definition.Steps["push"]]);
+        Assert.Equal("Sitting", definition.Clips[definition.Steps["wait"]]);
+        Assert.Equal("Wave", definition.Clips[definition.Steps["react"]]);
         Assert.Equal(0.2, definition.Timing.PushImpactSeconds);
         Assert.Equal(0.83, definition.Timing.StepDurationsSeconds["push"]);
         Assert.Equal(0.18, definition.Timing.StepDurationsSeconds["abort"]);
         Assert.Equal(0.48, definition.Tuning.Scale);
         Assert.Equal(90, definition.Tuning.YawDegrees);
-        Assert.Equal(-0.94, definition.Tuning.ReferencePosition.X);
-        Assert.Equal(0, definition.Tuning.ReferencePosition.Y);
+        Assert.Equal(-1.0, definition.Tuning.ReferencePosition.X);
+        Assert.Equal(0.52, definition.Tuning.ReferencePosition.Y);
     }
 
     [Theory]

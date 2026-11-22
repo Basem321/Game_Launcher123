@@ -33,6 +33,7 @@ namespace RadialLauncher
         readonly WheelView _view;
         readonly HeroCardView _heroCard;
         Border _surpriseButton;
+        ScaleTransform _surpriseButtonScale;
         readonly bool _mascotSpike;
         readonly bool _hiddenTest;
         readonly bool _hiddenLifecycleTest;
@@ -238,6 +239,9 @@ namespace RadialLauncher
                 VerticalAlignment = VerticalAlignment.Center
             };
             spinBox.Child = spinTxt;
+            spinBox.RenderTransformOrigin = new Point(0.5, 0.5);
+            _surpriseButtonScale = new ScaleTransform(1, 1);
+            spinBox.RenderTransform = _surpriseButtonScale;
             spinBox.MouseEnter += (snd, ea) => spinBox.Background = new SolidColorBrush(Color.FromArgb(220, 147, 51, 234));
             spinBox.MouseLeave += (snd, ea) => spinBox.Background = new SolidColorBrush(Color.FromArgb(160, 20, 15, 30));
             spinBox.MouseLeftButtonUp += (snd, ea) => StartSurpriseSpin();
@@ -249,9 +253,9 @@ namespace RadialLauncher
             _root.Children.Add(_bgManager.SecondaryImage);
             _root.Children.Add(_bgManager.Overlay);
             _root.Children.Add(_view);
-            if (_mascotSpike) CreateMascotSpikeOverlay();
             _root.Children.Add(_heroCard);
             _root.Children.Add(spinBox);
+            if (_mascotSpike) CreateMascotSpikeOverlay();
             _root.Children.Add(closeBox);
             Content = _root;
             PositionSurpriseButton();
@@ -603,10 +607,13 @@ namespace RadialLauncher
 
                 RaiseSurpriseButtonClick();
                 bool firstClickStartedSpin = _spinning;
+                CancellationTokenSource firstSpin = _spinCts;
                 RaiseSurpriseButtonClick();
-                bool secondClickRestartedSpin = _spinning;
+                bool secondClickIgnored = _spinning && _mascotSequenceRunning &&
+                    ReferenceEquals(firstSpin, _spinCts) && firstSpin?.IsCancellationRequested == false;
+                bool firstSpinMouseSafe = ProbeSurpriseMouseMoveSafety(firstSpin);
                 MascotSpikeOverlay.Record(
-                    $"probe=double-surprise firstImmediate={firstClickStartedSpin} secondImmediate={secondClickRestartedSpin} sequenceRunning={_mascotSequenceRunning} tokenCanceled={_spinCts?.IsCancellationRequested}");
+                    $"probe=double-surprise firstImmediate={firstClickStartedSpin} duplicateIgnored={secondClickIgnored} mouseMoveIgnored={firstSpinMouseSafe} sequenceRunning={_mascotSequenceRunning} tokenCanceled={_spinCts?.IsCancellationRequested}");
                 await WaitForSpinToStopAsync(TimeSpan.FromSeconds(8));
 
                 AppSettings.Current.MascotAnimationEnabled = originalMascotEnabled;
@@ -623,30 +630,29 @@ namespace RadialLauncher
                     Top -= 30;
                     PositionMascotOverlay();
                     await Task.Delay(100);
-                    await _mascotStage.SendSetupAsync(
-                        Math.Max(1, _mascotSpikeOverlay.ActualWidth),
-                        Math.Max(1, _mascotSpikeOverlay.ActualHeight),
-                        2.0,
-                        MascotWheelRadius(),
-                        "cw");
+                    await SendMascotSetupAsync(2.0);
                     MascotSpikeOverlay.Record("probe=geometry resizeMove=passed simulatedDpi=2.0 sent=true");
 
-                    StartMascotSequence();
+                    RaiseSurpriseButtonClick();
                     bool spinStarted = await WaitForSpinToStartAsync(TimeSpan.FromSeconds(35));
+                    MascotSpikeOverlay.Record($"probe=surprise-button-scene started={spinStarted}");
                     if (spinStarted)
                     {
+                        CancellationTokenSource activeSpin = _spinCts;
+                        RaiseSurpriseButtonClick();
+                        bool duplicateIgnored = _spinning && _mascotSequenceRunning &&
+                            ReferenceEquals(activeSpin, _spinCts) && activeSpin?.IsCancellationRequested == false;
+                        bool mouseMoveIgnored = ProbeSurpriseMouseMoveSafety(activeSpin);
+                        MascotSpikeOverlay.Record(
+                            $"probe=active-scene-input duplicateIgnored={duplicateIgnored} mouseMoveIgnored={mouseMoveIgnored}");
+
                         Width = Math.Max(800, Width - 12);
                         Height = Math.Max(600, Height - 8);
                         Left += 24;
                         Top += 18;
                         PositionMascotOverlay();
                         await Task.Delay(100);
-                        await _mascotStage.SendSetupAsync(
-                            Math.Max(1, _mascotSpikeOverlay.ActualWidth),
-                            Math.Max(1, _mascotSpikeOverlay.ActualHeight),
-                            2.0,
-                            MascotWheelRadius(),
-                            "cw");
+                        await SendMascotSetupAsync(2.0);
                         MascotSpikeOverlay.Record("probe=live-geometry resizeMove=passed simulatedDpi=2.0 sent=true");
 
                         var escape = CreateProbeKeyEvent(Key.Escape);
@@ -719,6 +725,20 @@ namespace RadialLauncher
                 RoutedEvent = UIElement.MouseLeftButtonUpEvent
             };
             _surpriseButton.RaiseEvent(args);
+        }
+
+        bool ProbeSurpriseMouseMoveSafety(CancellationTokenSource activeSpin)
+        {
+            Point original = _spinStartMousePos;
+            _spinStartMousePos = new Point(-10000, -10000);
+            var args = new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+            {
+                RoutedEvent = Mouse.MouseMoveEvent
+            };
+            _root.RaiseEvent(args);
+            _spinStartMousePos = original;
+            return _spinning && _mascotSequenceRunning && ReferenceEquals(activeSpin, _spinCts) &&
+                activeSpin?.IsCancellationRequested == false;
         }
 
         async Task WaitForSpinToStopAsync(TimeSpan timeout)
@@ -960,9 +980,9 @@ namespace RadialLauncher
             _mascotSpikeOverlay = new MascotSpikeOverlay();
             _mascotSpikeOverlay.SizeChanged += OnMascotOverlaySizeChanged;
             PositionMascotOverlay();
-            int heroIndex = _root.Children.IndexOf(_heroCard);
-            if (heroIndex < 0) _root.Children.Add(_mascotSpikeOverlay);
-            else _root.Children.Insert(heroIndex, _mascotSpikeOverlay);
+            int buttonIndex = _root.Children.IndexOf(_surpriseButton);
+            if (buttonIndex < 0) _root.Children.Add(_mascotSpikeOverlay);
+            else _root.Children.Insert(buttonIndex + 1, _mascotSpikeOverlay);
         }
 
         double MascotWheelRadius() => Math.Clamp(150 + 14 * _pages[_page].Count, 216, 300);
@@ -971,8 +991,23 @@ namespace RadialLauncher
         {
             PositionSurpriseButton();
             if (_mascotSpikeOverlay == null || _pages == null || _pages.Count == 0) return;
-            _mascotSpikeOverlay.Position(_view.Center, MascotWheelRadius());
+            _mascotSpikeOverlay.Position(_view.Center, MascotWheelRadius(), GetSurpriseButtonBounds());
             _ = SendMascotSetupAsync();
+        }
+
+        Rect GetSurpriseButtonBounds() => new(
+            _surpriseButton.Margin.Left,
+            _surpriseButton.Margin.Top,
+            _surpriseButton.Width,
+            _surpriseButton.Height);
+
+        void GetMascotOverlayLayout(out Point wheelCenter, out Rect buttonBounds)
+        {
+            double left = _mascotSpikeOverlay.Margin.Left;
+            double top = _mascotSpikeOverlay.Margin.Top;
+            wheelCenter = new Point(_view.Center.X - left, _view.Center.Y - top);
+            Rect button = GetSurpriseButtonBounds();
+            buttonBounds = new Rect(button.X - left, button.Y - top, button.Width, button.Height);
         }
 
         void PositionSurpriseButton()
@@ -983,18 +1018,21 @@ namespace RadialLauncher
             _surpriseButton.Margin = new Thickness(left, top, 0, 0);
         }
 
-        async Task SendMascotSetupAsync()
+        async Task SendMascotSetupAsync(double? dprOverride = null)
         {
             if (_mascotStage?.IsReady != true || _mascotSpikeOverlay == null) return;
             try
             {
                 var dpi = VisualTreeHelper.GetDpi(_mascotSpikeOverlay);
+                GetMascotOverlayLayout(out Point wheelCenter, out Rect buttonBounds);
                 await _mascotStage.SendSetupAsync(
                     Math.Max(1, _mascotSpikeOverlay.ActualWidth),
                     Math.Max(1, _mascotSpikeOverlay.ActualHeight),
-                    dpi.DpiScaleX,
+                    dprOverride ?? dpi.DpiScaleX,
                     MascotWheelRadius(),
-                    "cw");
+                    "cw",
+                    wheelCenter,
+                    buttonBounds);
             }
             catch (Exception ex)
             {
@@ -1014,10 +1052,9 @@ namespace RadialLauncher
         void StartSurpriseSpin()
         {
             if (!CanStartSpin()) return;
-            if (_mascotSequenceRunning)
+            if (_mascotSequenceRunning || _spinning)
             {
-                CancelMascotSequence();
-                StartSpin();
+                if (_hiddenTest) MascotSpikeOverlay.Record("probe=surprise-ignored activeSequence=true");
                 return;
             }
 
@@ -1029,7 +1066,6 @@ namespace RadialLauncher
                 return;
             }
 
-            if (_spinning) CancelSpin();
             if (_mascotStage?.IsReady == true)
             {
                 StartMascotSequence();
@@ -1054,14 +1090,21 @@ namespace RadialLauncher
             try
             {
                 CreateMascotSpikeOverlay();
-                _mascotStage ??= new WebViewMascotStage(_mascotSpikeOverlay);
+                if (_mascotStage == null)
+                {
+                    _mascotStage = new WebViewMascotStage(_mascotSpikeOverlay);
+                    _mascotStage.Impact += OnMascotButtonImpact;
+                }
                 var dpi = VisualTreeHelper.GetDpi(_mascotSpikeOverlay);
+                GetMascotOverlayLayout(out Point wheelCenter, out Rect buttonBounds);
                 await _mascotStage.PrepareAsync(
                     _mascotSpikeOverlay.Width,
                     _mascotSpikeOverlay.Height,
                     dpi.DpiScaleX,
                     MascotWheelRadius(),
-                    "cw");
+                    "cw",
+                    wheelCenter,
+                    buttonBounds);
                 MascotSpikeOverlay.Record("phase=stage-prepared");
                 if (!_closing) ScheduleMascotDisposal();
             }
@@ -1085,6 +1128,24 @@ namespace RadialLauncher
             {
                 _mascotPreparing = false;
             }
+        }
+
+        void OnMascotButtonImpact(object sender, EventArgs e)
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                _ = Dispatcher.BeginInvoke(new Action(() => OnMascotButtonImpact(sender, e)));
+                return;
+            }
+
+            var press = new DoubleAnimation(1, 0.9, TimeSpan.FromMilliseconds(85))
+            {
+                AutoReverse = true,
+                FillBehavior = FillBehavior.Stop
+            };
+            _surpriseButtonScale.BeginAnimation(ScaleTransform.ScaleXProperty, press);
+            _surpriseButtonScale.BeginAnimation(ScaleTransform.ScaleYProperty, press);
+            if (_hiddenTest) MascotSpikeOverlay.Record("probe=surprise-button-impact pulse=started");
         }
 
         void StartMascotSequence()
@@ -1211,6 +1272,7 @@ namespace RadialLauncher
         void OnMouseMove(object sender, MouseEventArgs e)
         {
             if (_closing) return;
+            if (_mascotSequenceRunning) return;
             if (_spinning)
             {
                 Point pos = e.GetPosition(_root);
@@ -1266,7 +1328,8 @@ namespace RadialLauncher
         void OnMouseUp(object sender, MouseButtonEventArgs e)
         {
             if (_closing || !_activated) return;
-            if (_mascotSequenceRunning) CancelMascotSequence();
+            if (_mascotSequenceRunning && !IsWithinVisualTree(e.OriginalSource as DependencyObject, _surpriseButton))
+                CancelMascotSequence();
             Point p = e.GetPosition(_view);
             if (_mascotSpikeOverlay?.DebugEnabledForInput == true)
                 MascotSpikeOverlay.Record($"input: mouse-up button={e.ChangedButton} x={p.X:F0} y={p.Y:F0} hit={_view.HitTest(p)}");
@@ -1317,6 +1380,16 @@ namespace RadialLauncher
                 return;
             }
             LaunchSlice(_hover);
+        }
+
+        static bool IsWithinVisualTree(DependencyObject source, DependencyObject ancestor)
+        {
+            while (source != null)
+            {
+                if (ReferenceEquals(source, ancestor)) return true;
+                source = VisualTreeHelper.GetParent(source);
+            }
+            return false;
         }
 
         void OnMouseWheel(object sender, MouseWheelEventArgs e)
@@ -1562,8 +1635,7 @@ namespace RadialLauncher
                 var instantPlan = SpinPlanner.PlanSpin(count);
                 _hover = instantPlan.TargetSlice;
                 _view.SetTransientHighlight(instantPlan.TargetSlice);
-                SelectGame(instantPlan.TargetSlice);
-                return Task.CompletedTask;
+                return SelectGameAsync(instantPlan.TargetSlice);
             }
 
             _spinning = true;
@@ -1605,15 +1677,17 @@ namespace RadialLauncher
 
                     if (token.IsCancellationRequested) return;
 
+                    Task selection = Task.CompletedTask;
                     Dispatcher.Invoke(() =>
                     {
                         _spinning = false;
                         _hover = plan.TargetSlice;
                         _view.SetTransientHighlight(plan.TargetSlice);
-                        SelectGame(plan.TargetSlice);
-                        completion.TrySetResult(true);
-                        if (_hiddenTest) MascotSpikeOverlay.Record("probe=spin-complete result=passed");
+                        selection = SelectGameAsync(plan.TargetSlice);
                     });
+                    await selection.ConfigureAwait(false);
+                    completion.TrySetResult(true);
+                    if (_hiddenTest) MascotSpikeOverlay.Record("probe=spin-complete result=selected-game-visible");
                 }
                 catch (OperationCanceledException)
                 {
@@ -1778,31 +1852,47 @@ namespace RadialLauncher
             }, ct);
         }
 
-        void SelectGame(int index)
+        void SelectGame(int index) => _ = SelectGameAsync(index);
+
+        Task SelectGameAsync(int index)
         {
             _lastHoverGameIndex = index;
             if (_pages == null || _page >= _pages.Count || index < 0 || index >= _pages[_page].Count)
-                return;
+                return Task.CompletedTask;
 
             ItemConfig item = _pages[_page][index];
-            if (item == null) return;
+            if (item == null) return Task.CompletedTask;
 
             _hoverCts?.Cancel();
             _hoverCts = new CancellationTokenSource();
             CancellationToken token = _hoverCts.Token;
+            var selectionVisible = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            Task.Run(async () =>
+            _ = Task.Run(async () =>
             {
                 var hoverSw = Stopwatch.StartNew();
                 try
                 {
                     await Task.Delay(130, token);
-                    if (token.IsCancellationRequested) return;
+                    if (token.IsCancellationRequested)
+                    {
+                        selectionVisible.TrySetCanceled(token);
+                        return;
+                    }
 
                     string mediaLookupName = item.MediaLookupName ?? item.Label;
                     GameMediaInfo media = await SteamMediaService.GetGameMediaAsync(
                         mediaLookupName, token, item.SteamAppId, item.IconPath, item.UniqueId);
-                    if (token.IsCancellationRequested || media == null) return;
+                    if (token.IsCancellationRequested)
+                    {
+                        selectionVisible.TrySetCanceled(token);
+                        return;
+                    }
+                    if (media == null)
+                    {
+                        selectionVisible.TrySetResult(true);
+                        return;
+                    }
 
                     if (string.IsNullOrEmpty(item.Genre) && !string.IsNullOrEmpty(media.Genre))
                         item.Genre = media.Genre;
@@ -1815,9 +1905,16 @@ namespace RadialLauncher
                     // Show hero card immediately with whatever accent we have
                     Dispatcher.Invoke(() =>
                     {
-                        if (token.IsCancellationRequested) return;
+                        if (token.IsCancellationRequested)
+                        {
+                            selectionVisible.TrySetCanceled(token);
+                            return;
+                        }
                         _heroCard.UpdateGame(media, accent, playtime);
                         _view.SetGameAccent(accent);
+                        _ = Dispatcher.BeginInvoke(
+                            System.Windows.Threading.DispatcherPriority.Background,
+                            new Action(() => selectionVisible.TrySetResult(true)));
                     });
 
                     string localHero = media.LocalHeroPath;
@@ -1899,12 +1996,17 @@ namespace RadialLauncher
                     hoverSw.Stop();
                     MediaLookupDiagnostics.WriteLog("(hover)", "Timing", $"Hover→card update: {hoverSw.ElapsedMilliseconds}ms (accent={accent ?? "none"})");
                 }
-                catch (OperationCanceledException) { }
+                catch (OperationCanceledException)
+                {
+                    selectionVisible.TrySetCanceled(token);
+                }
                 catch (Exception ex)
                 {
                     Debug.WriteLine("SelectGame Error: " + ex.Message);
+                    selectionVisible.TrySetResult(true);
                 }
-            }, token);
+            }, CancellationToken.None);
+            return selectionVisible.Task;
         }
 
         void CrossfadeBackground(string url, bool panoramic = false, string dominantColor = null)

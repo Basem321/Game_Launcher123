@@ -19,7 +19,8 @@ export class MascotAnimation {
     if (!clip) throw new Error(`Missing runtime clip for ${step}: ${clipName || clipKey}`);
     const seconds = this.stepDuration(step, params);
     if (step === 'enter' && !host.root.visible) {
-      host.screenPosition = host.targetFor('exit');
+      const approach = host.targetFor('enter');
+      host.screenPosition = { x: -host.characterWidthPixels * 1.4, y: approach.y };
       host.updateShadowAndPosition();
     }
     const from = { ...host.screenPosition };
