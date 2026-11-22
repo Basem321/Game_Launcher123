@@ -1,0 +1,39 @@
+{
+  "name": "RobotExpressive",
+  "model": "character.glb",
+  "license": "CC0 1.0",
+  "credit": "Model by Tomas Laulhe (Quaternius), modifications by Don McCurdy",
+  "clips": {
+    "idle": "Idle",
+    "walk": "Walking",
+    "push": "Punch",
+    "celebrate": "Dance",
+    "approve": "ThumbsUp",
+    "wave": "Wave",
+    "jump": "Jump",
+    "yes": "Yes",
+    "no": "No"
+  },
+  "steps": {
+    "enter": "walk",
+    "reach": "walk",
+    "push": "push",
+    "walkAway": "walk",
+    "wait": "idle",
+    "react": "celebrate",
+    "exit": "walk"
+  },
+  "loop": ["idle", "walk", "celebrate"],
+  "timing": {
+    "pushImpactSeconds": 0.2
+  },
+  "morphTargets": {
+    "surprised": "Surprised",
+    "angry": "Angry",
+    "sad": "Sad"
+  },
+  "tuning": {
+    "scale": 1.0,
+    "yawDegrees": 0
+  }
+}
