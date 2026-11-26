@@ -32,6 +32,18 @@ public sealed class CharacterDefinition
     [JsonPropertyName("tuning")]
     public CharacterTuning Tuning { get; init; }
 
+    [JsonPropertyName("fadeSeconds")]
+    public double FadeSeconds { get; init; } = 0.2;
+
+    [JsonPropertyName("walk")]
+    public CharacterWalk Walk { get; init; }
+
+    [JsonPropertyName("timeline")]
+    public Dictionary<string, List<CharacterTimelineEntry>> Timeline { get; init; }
+
+    [JsonPropertyName("clipEvents")]
+    public Dictionary<string, List<CharacterClipEvent>> ClipEvents { get; init; }
+
     public static CharacterDefinition Load(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -116,8 +128,53 @@ public sealed class CharacterTiming
     [JsonPropertyName("pushImpactSeconds")]
     public double PushImpactSeconds { get; init; }
 
+    [JsonPropertyName("hitStopSeconds")]
+    public double HitStopSeconds { get; init; } = 0.06;
+
+    [JsonPropertyName("recoilRatio")]
+    public double RecoilRatio { get; init; } = 0.14;
+
+    [JsonPropertyName("anticipationSeconds")]
+    public double AnticipationSeconds { get; init; } = 0.1;
+
+    [JsonPropertyName("yawSmoothSeconds")]
+    public double YawSmoothSeconds { get; init; } = 0.15;
+
     [JsonPropertyName("stepDurationsSeconds")]
     public Dictionary<string, double> StepDurationsSeconds { get; init; }
+}
+
+public sealed class CharacterWalk
+{
+    [JsonPropertyName("strideRatio")]
+    public double StrideRatio { get; init; } = 0.72;
+
+    [JsonPropertyName("speedRatio")]
+    public double SpeedRatio { get; init; } = 1.65;
+}
+
+public sealed class CharacterTimelineEntry
+{
+    [JsonPropertyName("clip")]
+    public string Clip { get; init; }
+
+    [JsonPropertyName("at")]
+    public double At { get; init; }
+
+    [JsonPropertyName("event")]
+    public string Event { get; init; }
+}
+
+public sealed class CharacterClipEvent
+{
+    [JsonPropertyName("phase")]
+    public double? Phase { get; init; }
+
+    [JsonPropertyName("time")]
+    public double? Time { get; init; }
+
+    [JsonPropertyName("event")]
+    public string Event { get; init; }
 }
 
 public sealed class CharacterTuning
