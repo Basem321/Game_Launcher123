@@ -23,6 +23,7 @@ public class SettingsDialog : Window
     private CheckBox _slideArtworkBox = null!;
     private CheckBox _spinEnabledBox = null!;
     private CheckBox _mascotAnimationBox = null!;
+    private CheckBox _mascotEasterEggVoiceBox = null!;
     private TextBlock _statusText = null!;
     private Button _testBtn = null!;
     private Button _saveBtn = null!;
@@ -468,10 +469,17 @@ public class SettingsDialog : Window
             Foreground = Brushes.White,
             Margin = new Thickness(0, 4, 0, 0)
         };
+        _mascotEasterEggVoiceBox = new CheckBox
+        {
+            Content = "Mascot easter egg voice",
+            Foreground = Brushes.White,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
         appearanceStack.Children.Add(_accentColorsBox);
         appearanceStack.Children.Add(_slideArtworkBox);
         appearanceStack.Children.Add(_spinEnabledBox);
         appearanceStack.Children.Add(_mascotAnimationBox);
+        appearanceStack.Children.Add(_mascotEasterEggVoiceBox);
         appearanceBorder.Child = appearanceStack;
         formStack.Children.Add(appearanceBorder);
 
@@ -600,6 +608,7 @@ public class SettingsDialog : Window
         _slideArtworkBox.IsChecked = settings.SlideArtwork;
         _spinEnabledBox.IsChecked = settings.SpinEnabled;
         _mascotAnimationBox.IsChecked = settings.MascotAnimationEnabled;
+        _mascotEasterEggVoiceBox.IsChecked = settings.MascotEasterEggVoice;
     }
 
     private void SaveSettings()
@@ -620,6 +629,7 @@ public class SettingsDialog : Window
         settings.SlideArtwork = _slideArtworkBox.IsChecked == true;
         settings.SpinEnabled = _spinEnabledBox.IsChecked == true;
         settings.MascotAnimationEnabled = _mascotAnimationBox.IsChecked == true;
+        settings.MascotEasterEggVoice = _mascotEasterEggVoiceBox.IsChecked == true;
         MediaLookupDiagnostics.WriteLog("(settings)", "Sound",
             $"enabled={settings.SoundsEnabled}; volume={settings.SoundVolume:0.00}");
 

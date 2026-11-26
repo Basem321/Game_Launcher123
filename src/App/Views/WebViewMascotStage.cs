@@ -17,6 +17,8 @@ internal sealed class WebViewMascotStage : IMascotStage
     private bool _prepared;
     private bool _failed;
     private bool _disposed;
+    private Rect _robotBounds;
+    private bool _canPoke;
 
     public event EventHandler Impact;
     internal bool IsReady => _prepared && !_failed && !_disposed && _overlay.IsReady;
@@ -77,6 +79,21 @@ internal sealed class WebViewMascotStage : IMascotStage
     public Task AbortAsync(CancellationToken cancellationToken) => SendStepAsync(
         "mascot.abort", "abort", cancellationToken);
 
+    internal bool IsPointOnMascot(Point overlayPoint)
+    {
+        lock (_gate) return _canPoke && _robotBounds.Contains(overlayPoint);
+    }
+
+    internal Task PokeAsync()
+    {
+        if (!IsReady) return Task.CompletedTask;
+        lock (_gate)
+        {
+            if (!_canPoke) return Task.CompletedTask;
+        }
+        return _overlay.PostMessageAsync(new { type = "mascot.poke" });
+    }
+
     private async Task PlayAsync(string step, CancellationToken cancellationToken)
     {
         if (!IsReady) throw new InvalidOperationException("Mascot stage is not ready.");
@@ -105,7 +122,7 @@ internal sealed class WebViewMascotStage : IMascotStage
             });
             TimeSpan timeout = step == "wait" ? TimeSpan.FromSeconds(30)
                 : step == "abort" ? TimeSpan.FromSeconds(2)
-                : TimeSpan.FromSeconds(8);
+                : TimeSpan.FromSeconds(22);
             await completion.Task.WaitAsync(timeout, cancellationToken);
         }
         finally
@@ -117,10 +134,31 @@ internal sealed class WebViewMascotStage : IMascotStage
     private void OnMessageReceived(JsonElement message)
     {
         string type = ReadString(message, "type");
-        if (type == "mascot.event" && ReadString(message, "name") == "impact")
+        if (type == "mascot.event")
         {
-            try { Impact?.Invoke(this, EventArgs.Empty); }
-            catch { }
+            string name = ReadString(message, "name");
+            if (name == "impact")
+            {
+                try { Impact?.Invoke(this, EventArgs.Empty); }
+                catch { }
+            }
+            if (!string.IsNullOrEmpty(name)) MascotSoundMap.Play(name);
+            return;
+        }
+
+        if (type == "mascot.bounds")
+        {
+            bool canPoke = message.TryGetProperty("canPoke", out JsonElement pokeVal) &&
+                           pokeVal.ValueKind == JsonValueKind.True;
+            double x = ReadDouble(message, "x");
+            double y = ReadDouble(message, "y");
+            double w = ReadDouble(message, "w");
+            double h = ReadDouble(message, "h");
+            lock (_gate)
+            {
+                _canPoke = canPoke;
+                _robotBounds = canPoke && w > 0 && h > 0 ? new Rect(x, y, w, h) : Rect.Empty;
+            }
             return;
         }
 
@@ -167,4 +205,9 @@ internal sealed class WebViewMascotStage : IMascotStage
         root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? ""
             : "";
+
+    private static double ReadDouble(JsonElement root, string name) =>
+        root.TryGetProperty(name, out JsonElement value) && value.TryGetDouble(out double number)
+            ? number
+            : 0;
 }

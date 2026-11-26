@@ -46,6 +46,8 @@
   <!-- UI sound effects ship inside the exe (loaded once into memory by SoundService). -->
   <ItemGroup>
     <EmbeddedResource Include="assets\sounds\**\*.wav" />
+    <EmbeddedResource Include="Robot_sounds\*.wav" />
+    <EmbeddedResource Include="assets\web\mascot\sounds.json" />
   </ItemGroup>
 
   <ItemGroup>

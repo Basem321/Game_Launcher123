@@ -55,6 +55,9 @@ public class AppSettings
     [JsonPropertyName("MascotAnimationEnabled")]
     public bool MascotAnimationEnabled { get; set; } = true;
 
+    [JsonPropertyName("MascotEasterEggVoice")]
+    public bool MascotEasterEggVoice { get; set; } = false;
+
     public bool HasMediaProxy => Uri.TryCreate(NormalizeProxyUrl(MediaProxyUrl), UriKind.Absolute, out Uri? _);
 
     public static string NormalizeProxyUrl(string? value)
