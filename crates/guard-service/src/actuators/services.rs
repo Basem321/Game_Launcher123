@@ -200,6 +200,9 @@ pub fn restore_service(
     original_start: ServiceStartKind,
     was_running: bool,
 ) -> Result<(), String> {
+    if original_start == ServiceStartKind::Disabled && !was_running {
+        return Ok(());
+    }
     let scm = unsafe { OpenSCManagerW(None, None, SC_MANAGER_CONNECT) }
         .map_err(|e| format!("OpenSCManagerW failed: {e}"))?;
     let _scm = ScmGuard(scm);
@@ -208,50 +211,53 @@ pub fn restore_service(
         OpenServiceW(
             scm,
             PCWSTR(name_w.as_ptr()),
-            SERVICE_CHANGE_CONFIG | SERVICE_START | SERVICE_QUERY_STATUS,
+            SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG | SERVICE_START | SERVICE_QUERY_STATUS,
         )
     }
     .map_err(|e| format!("OpenServiceW({name}) failed: {e}"))?;
     let _svc = ScmGuard(svc);
 
-    let (start_type, delayed) = match original_start {
-        ServiceStartKind::Boot => (SERVICE_BOOT_START, None),
-        ServiceStartKind::System => (SERVICE_SYSTEM_START, None),
-        ServiceStartKind::Auto => (SERVICE_AUTO_START, Some(false)),
-        ServiceStartKind::DelayedAuto => (SERVICE_AUTO_START, Some(true)),
-        ServiceStartKind::Demand => (SERVICE_DEMAND_START, None),
-        ServiceStartKind::Disabled => (SERVICE_DISABLED, None),
-    };
-
-    unsafe {
-        ChangeServiceConfigW(
-            svc,
-            windows::Win32::System::Services::ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
-            start_type,
-            SERVICE_ERROR(SERVICE_NO_CHANGE),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-    }
-    .map_err(|e| format!("restore ChangeServiceConfigW({name}) failed: {e}"))?;
-
-    if let Some(is_delayed) = delayed {
-        let info = SERVICE_DELAYED_AUTO_START_INFO {
-            fDelayedAutostart: is_delayed.into(),
+    let needs_config = query_start_kind(svc).map(|cur| cur != original_start).unwrap_or(true);
+    if needs_config {
+        let (start_type, delayed) = match original_start {
+            ServiceStartKind::Boot => (SERVICE_BOOT_START, None),
+            ServiceStartKind::System => (SERVICE_SYSTEM_START, None),
+            ServiceStartKind::Auto => (SERVICE_AUTO_START, Some(false)),
+            ServiceStartKind::DelayedAuto => (SERVICE_AUTO_START, Some(true)),
+            ServiceStartKind::Demand => (SERVICE_DEMAND_START, None),
+            ServiceStartKind::Disabled => (SERVICE_DISABLED, None),
         };
+
         unsafe {
-            ChangeServiceConfig2W(
+            ChangeServiceConfigW(
                 svc,
-                SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
-                Some(&info as *const _ as *const c_void),
+                windows::Win32::System::Services::ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
+                start_type,
+                SERVICE_ERROR(SERVICE_NO_CHANGE),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
             )
         }
-        .map_err(|e| format!("restore DelayedAutostart({name}) failed: {e}"))?;
+        .map_err(|e| format!("restore ChangeServiceConfigW({name}) failed: {e}"))?;
+
+        if let Some(is_delayed) = delayed {
+            let info = SERVICE_DELAYED_AUTO_START_INFO {
+                fDelayedAutostart: is_delayed.into(),
+            };
+            unsafe {
+                ChangeServiceConfig2W(
+                    svc,
+                    SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
+                    Some(&info as *const _ as *const c_void),
+                )
+            }
+            .map_err(|e| format!("restore DelayedAutostart({name}) failed: {e}"))?;
+        }
     }
 
     if was_running {
