@@ -97,7 +97,7 @@ export class ClipPlayer {
 
     for (let i = 0; i < events.length; i++) {
       const entry = events[i];
-      if (!entry?.event) continue;
+      if (!entry?.event || entry.event === 'impact') continue;
       if (typeof entry.phase === 'number') {
         const target = entry.phase;
         const crossed = (!wrapped && prevPhase < target && phase >= target) ||
