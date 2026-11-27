@@ -251,6 +251,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "radial-discovery"
+version = "0.1.0"
+dependencies = [
+ "radial-core",
+ "serde",
+ "serde_json",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "radial-ipc"
 version = "0.1.0"
 dependencies = [

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/core",
+    "crates/discovery",
     "crates/ipc",
     "crates/guard-service",
     "crates/guard-cli",

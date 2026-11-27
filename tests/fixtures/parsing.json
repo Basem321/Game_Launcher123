@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {
+      "name": "simple_appstate",
+      "vdf": "\"AppState\"\n{\n\t\"appid\"\t\t\"480\"\n\t\"name\"\t\t\"Spacewar\"\n}",
+      "path": ["AppState", "appid"],
+      "expected": "480"
+    },
+    {
+      "name": "nested_libraryfolders",
+      "vdf": "\"libraryfolders\"\n{\n    \"0\"\n    {\n        \"path\" \"C:\\\\Steam\"\n        \"apps\"\n        {\n            \"228980\" \"100\"\n            \"480\" \"200\"\n        }\n    }\n    \"1\"\n    {\n        \"path\" \"D:\\\\SteamLibrary\"\n    }\n}",
+      "path": ["libraryfolders", "0", "path"],
+      "expected": "C:\\Steam"
+    },
+    {
+      "name": "comments_and_whitespace",
+      "vdf": "// comment\n\"AppState\"\n{\n    // inner\n    \"appid\" \"12345\"\n    \"name\" \"My Cool Game\" // inline\n}",
+      "path": ["AppState", "name"],
+      "expected": "My Cool Game"
+    }
+  ]
+}

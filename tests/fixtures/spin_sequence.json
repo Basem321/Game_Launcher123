@@ -1,0 +1,5 @@
+{
+  "normalSequenceOrder": [
+    "Enter", "Reach", "Push", "WalkAway", "Wait", "Reveal", "React", "Exit", "Done"
+  ]
+}

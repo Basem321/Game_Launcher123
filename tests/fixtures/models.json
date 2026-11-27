@@ -1,0 +1,76 @@
+{
+  "game": {
+    "Name": "Example Game",
+    "Source": "FolderScan",
+    "LaunchTarget": "C:\\Games\\Example Game\\Example.exe",
+    "LaunchArgs": "",
+    "InstallDir": "C:\\Games\\Example Game",
+    "ExePath": "C:\\Games\\Example Game\\Example.exe",
+    "SteamAppId": "",
+    "UniqueId": "FS_example",
+    "RawName": null
+  },
+  "item": {
+    "Label": "Example Game",
+    "Path": "C:\\Games\\Example Game\\Example.exe",
+    "IconPath": null,
+    "Args": null,
+    "WorkingDir": null,
+    "Wheel": null,
+    "Date": null,
+    "Desc": null,
+    "Universe": null,
+    "Franchise": [
+      { "Label": "Example Game II", "Path": "C:\\Games\\Example Game II\\Example.exe" }
+    ],
+    "SteamAppId": null,
+    "Source": "FolderScan",
+    "UniqueId": "FS_example",
+    "MediaLookupName": "Example Game",
+    "ExePath": "C:\\Games\\Example Game\\Example.exe",
+    "Genre": "Action"
+  },
+  "group": {
+    "Name": "All Games",
+    "IconPath": null,
+    "Accent": "#FF7A2E",
+    "Theme": null,
+    "Source": null,
+    "Center": null,
+    "Items": []
+  },
+  "settings": {
+    "IgdbCredentialsConfigured": false,
+    "SteamGridDbKeyConfigured": false,
+    "IgdbClientId": "",
+    "MediaProxyUrl": "",
+    "IgdbClientSecretEncrypted": "",
+    "SteamGridDbApiKeyEncrypted": "",
+    "SoundsEnabled": true,
+    "SoundVolume": 0.7,
+    "AccentColors": true,
+    "SlideArtwork": true,
+    "SpinEnabled": true,
+    "MascotAnimationEnabled": true,
+    "MascotEasterEggVoice": false,
+    "GameGuardEnabled": false,
+    "HasMediaProxy": false,
+    "HasIgdbCredentials": false,
+    "HasSteamGridDbKey": false
+  },
+  "settingsSchema": [
+    "IgdbCredentialsConfigured", "SteamGridDbKeyConfigured", "IgdbClientId", "MediaProxyUrl",
+    "IgdbClientSecretEncrypted", "SteamGridDbApiKeyEncrypted", "SoundsEnabled", "SoundVolume",
+    "AccentColors", "SlideArtwork", "SpinEnabled", "MascotAnimationEnabled", "MascotEasterEggVoice",
+    "GameGuardEnabled", "HasMediaProxy", "HasIgdbCredentials", "HasSteamGridDbKey"
+  ],
+  "gameSchema": ["Name", "Source", "LaunchTarget", "LaunchArgs", "InstallDir", "ExePath", "SteamAppId", "UniqueId", "RawName"],
+  "itemSchema": ["Label", "Path", "IconPath", "Args", "WorkingDir", "Wheel", "Date", "Desc", "Universe", "Franchise", "SteamAppId", "Source", "UniqueId", "MediaLookupName", "ExePath", "Genre"],
+  "groupSchema": ["Name", "IconPath", "Accent", "Theme", "Source", "Center", "Items"],
+  "mediaProxyCases": [
+    { "url": "", "expected": false },
+    { "url": "https://example.invalid/proxy", "expected": true },
+    { "url": "https://", "expected": false },
+    { "url": "not-a-uri", "expected": false }
+  ]
+}

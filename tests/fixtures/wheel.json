@@ -1,0 +1,30 @@
+{
+  "sliceCenterAngles": [
+    { "index": 0, "count": 8, "expected": -90.0 },
+    { "index": 2, "count": 8, "expected": 0.0 },
+    { "index": 4, "count": 8, "expected": 90.0 }
+  ],
+  "fanSpans": [
+    { "childCount": 1, "expected": 26.0 },
+    { "childCount": 2, "expected": 26.0 },
+    { "childCount": 3, "expected": 33.0 },
+    { "childCount": 6, "expected": 66.0 },
+    { "childCount": 7, "expected": 68.0 }
+  ],
+  "hitTests": [
+    { "px": 500.0, "py": 300.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 0 },
+    { "px": 700.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 2 },
+    { "px": 550.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": -1 },
+    { "px": 850.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 2 },
+    { "px": 900.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": -1 }
+  ],
+  "franchiseHits": [
+    { "name": "first child", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -96.5, "distance": 430.0, "expectedParent": 0, "expectedChild": 0 },
+    { "name": "second child", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -83.5, "distance": 430.0, "expectedParent": 0, "expectedChild": 1 },
+    { "name": "outside fan", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": 0.0, "distance": 430.0, "expectedParent": -1, "expectedChild": -1 },
+    { "name": "outside radius", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -96.5, "distance": 470.0, "expectedParent": -1, "expectedChild": -1 }
+  ],
+  "spinPlans": [
+    { "sliceCount": 8, "seed": 42, "durationSeconds": 2.8, "expectedTarget": 5, "expectedSteps": 22 }
+  ]
+}

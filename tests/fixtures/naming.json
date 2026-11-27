@@ -1,0 +1,69 @@
+{
+  "clean": [
+    { "input": "ELDEN.RING.v1.10.1-CODEX", "expected": "ELDEN RING" },
+    { "input": "Cyberpunk.2077.Build.12345.[FitGirl.Repack]", "expected": "Cyberpunk 2077" },
+    { "input": "The.Witcher.3.Wild.Hunt.GOTY.Update.5-RUNE", "expected": "The Witcher 3 Wild Hunt" },
+    { "input": "Hollow_Knight_v1.5.78_GOG", "expected": "Hollow Knight" },
+    { "input": "Dark Souls III [DODI Repack]", "expected": "Dark Souls III" },
+    { "input": "Grand.Theft.Auto.V.v1.0.2802.Crack.Fixed-RELOADED", "expected": "Grand Theft Auto V" },
+    { "input": "Red.Dead.Redemption.2.Build.1436.28-EMPRESS", "expected": "Red Dead Redemption 2" },
+    { "input": "Baldurs.Gate.3.v4.1.1.3624941-FLT", "expected": "Baldurs Gate 3" },
+    { "input": "Hogwarts.Legacy.Deluxe.Edition-EMPRESS", "expected": "Hogwarts Legacy" },
+    { "input": "Sekiro.Shadows.Die.Twice.GOTY.Edition.v1.06-CODEX", "expected": "Sekiro Shadows Die Twice" },
+    { "input": "GamePatchwork v1.0", "expected": "GamePatchwork" },
+    { "input": "Build123 Game", "expected": "Game" },
+    { "input": "Game [old [release]] edition", "expected": "Game ]" },
+    { "input": "Foo_build.2-extra", "expected": "Foo extra" }
+  ],
+  "genericExe": [
+    { "exe": "game.exe", "expected": true },
+    { "exe": "launcher.exe", "expected": true },
+    { "exe": "Game-Win64-Shipping.exe", "expected": true },
+    { "exe": "start.exe", "expected": true },
+    { "exe": "unins000.exe", "expected": true },
+    { "exe": "Bloodborne.exe", "expected": false },
+    { "exe": "RobloxPlayerBeta.exe", "expected": false },
+    { "exe": "Cyberpunk2077.exe", "expected": false },
+    { "exe": "game.eXe", "expected": true },
+    { "exe": "C:\\Games\\MyGame.eXe", "expected": false }
+  ],
+  "normalize": [
+    { "input": "Elden Ring™", "expected": "elden ring" },
+    { "input": "The Witcher 3: Wild Hunt - Game of the Year Edition", "expected": "the witcher 3 wild hunt" },
+    { "input": "Cyberpunk 2077® (Definitive Edition)", "expected": "cyberpunk 2077" },
+    { "input": "Dark Souls™: Remastered", "expected": "dark souls" },
+    { "input": "Hollow Knight", "expected": "hollow knight" },
+    { "input": "VALORANT", "expected": "valorant" },
+    { "input": "Expedition 33", "expected": "expedition 33" }
+  ],
+  "sameGame": [
+    { "a": "The Witcher 3", "b": "The Witcher 3: Game of the Year Edition", "expected": true },
+    { "a": "Elden Ring™", "b": "Elden Ring", "expected": true },
+    { "a": "Cyberpunk 2077", "b": "Cyberpunk 2077® Ultimate Edition", "expected": true },
+    { "a": "Dark Souls 3", "b": "Elden Ring", "expected": false }
+  ],
+  "cleanDisplay": [
+    { "input": "  Game™ ® ©  ", "expected": "Game" },
+    { "input": "Keep™Punctuation!", "expected": "KeepPunctuation!" }
+  ],
+  "similarity": [
+    { "source": "Elden Ring", "target": "Elden Ring", "expected": 1.0 },
+    { "source": "abc", "target": "abd", "expected": 0.6666666666666667 },
+    { "source": "", "target": "", "expected": 1.0 },
+    { "source": "", "target": "game", "expected": 0.0 }
+  ],
+  "dropNotAGame": [
+    { "isManual": false, "hasManualOverride": false, "steamNotFound": true, "igdbNotFound": true, "expected": true },
+    { "isManual": true, "hasManualOverride": false, "steamNotFound": true, "igdbNotFound": true, "expected": false },
+    { "isManual": false, "hasManualOverride": true, "steamNotFound": true, "igdbNotFound": true, "expected": false },
+    { "isManual": false, "hasManualOverride": false, "steamNotFound": false, "igdbNotFound": true, "expected": false },
+    { "isManual": false, "hasManualOverride": false, "steamNotFound": true, "igdbNotFound": false, "expected": false }
+  ],
+  "placeholder": [
+    { "name": "Spacewar", "appId": null, "expected": true },
+    { "name": "Some Game", "appId": "480", "expected": true },
+    { "name": "Elden Ring", "appId": "1245620", "expected": false },
+    { "name": "Space Marine 2", "appId": null, "expected": false },
+    { "name": "Space War", "appId": null, "expected": false }
+  ]
+}

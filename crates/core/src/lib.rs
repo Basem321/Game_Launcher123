@@ -2,3 +2,8 @@
 //! No Windows API, registry, or UI framework dependencies are allowed in this crate.
 
 pub mod guard;
+pub mod mascot;
+pub mod models;
+pub mod naming;
+pub mod parsing;
+pub mod wheel;

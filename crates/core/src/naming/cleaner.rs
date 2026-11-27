@@ -1,0 +1,231 @@
+//! Name cleaning and executable-name helpers.
+use super::normalizer::collapse_ws;
+
+const RELEASE_GROUPS: &[&str] = &[
+    "codex", "skidrow", "reloaded", "cpy", "empress", "rune", "tenoke", "flt",
+    "plaza", "fitgirl", "dodi", "razor1911", "hoodlum", "goldberg", "darksiders",
+    "prophet", "deviance", "tinyiso", "fairlight", "kaos", "elamigos", "chowdhury",
+    "onlinefix", "ali213", "3dm", "vace", "chronos", "doge", "simplex", "segiso",
+    "steampunks", "baldman", "conspir4cy", "0x0007", "i_know", "hi2u", "postmortem",
+    "bat", "vrex", "anomaly", "unleashed", "gog", "steam", "epic", "uplay", "origin",
+];
+
+const JUNK_WORDS: &[&str] = &[
+    "repack", "portable", "multi", "multi1", "multi2", "multi3", "multi4", "multi5",
+    "multi6", "multi7", "multi8", "multi9", "multi10", "multi11", "multi12", "setup",
+    "crack", "cracked", "fixed", "fix", "hotfix", "patch", "edition", "goty", "deluxe",
+    "ultimate", "definitive", "enhanced", "remastered", "remaster", "collection", "bundle",
+    "complete", "trainer", "rip", "unpacked", "directors cut", "director's cut", "bonus",
+    "soundtrack", "ost", "dlc", "dlcs", "expansion", "steamrip", "repack-games",
+    "fitgirl-repacks", "free-download",
+];
+
+const GENERIC_EXE_NAMES: &[&str] = &[
+    "game", "launcher", "start", "play", "main", "shipping", "bin", "app",
+    "client", "win64", "win32", "boot", "run", "loader", "crashreport",
+    "unins000", "uninstall",
+];
+
+pub struct NameCleaner;
+
+impl NameCleaner {
+    pub fn clean(raw_name: &str) -> String {
+        if raw_name.trim().is_empty() {
+            return String::new();
+        }
+        // 1. Strip bracketed blocks [...] (...) {...}
+        let s = strip_brackets(raw_name);
+        // 2. Replace '.' and '_' with spaces (while stripping version tokens)
+        let s = strip_version_tokens(&s);
+        let s = s.replace(['.', '_'], " ");
+        // 3. Remove ™, ®, ©
+        let s = s.replace(['™', '®', '©'], "");
+        // 4. Tokenize on spaces, '-', '—', '/', '\\'
+        let mut kept = Vec::new();
+        for tok in s.split([' ', '-', '—', '/', '\\']) {
+            let trimmed = tok.trim_matches(|c| matches!(c, '-' | ':' | ';' | ',' | '|' | '+' | '~'));
+            if trimmed.is_empty() {
+                continue;
+            }
+            let lower = trimmed.to_ascii_lowercase();
+            if RELEASE_GROUPS.contains(&lower.as_str()) || JUNK_WORDS.contains(&lower.as_str()) {
+                continue;
+            }
+            kept.push(trimmed);
+        }
+        kept.join(" ")
+            .trim_matches(|c| matches!(c, ' ' | '-' | ':' | ';' | ',' | '|'))
+            .to_string()
+    }
+
+    pub fn is_generic_exe_name(exe_name: &str) -> bool {
+        let trimmed = exe_name.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        let base = trimmed
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(trimmed);
+        let stem = base
+            .get(..base.len().saturating_sub(4))
+            .filter(|_| base.get(base.len().saturating_sub(4)..).is_some_and(|ext| ext.eq_ignore_ascii_case(".exe")))
+            .unwrap_or(base)
+            .trim();
+        if stem.len() <= 2 {
+            return true;
+        }
+        let lower = stem.to_ascii_lowercase();
+        if GENERIC_EXE_NAMES.contains(&lower.as_str()) {
+            return true;
+        }
+        lower.ends_with("shipping")
+            || lower.ends_with("-shipping")
+            || lower.ends_with("_shipping")
+    }
+
+    pub fn levenshtein_similarity(source: &str, target: &str) -> f64 {
+        if source.trim().is_empty() && target.trim().is_empty() {
+            return 1.0;
+        }
+        if source.trim().is_empty() || target.trim().is_empty() {
+            return 0.0;
+        }
+        let s = clean_for_similarity(source);
+        let t = clean_for_similarity(target);
+        if s == t {
+            return 1.0;
+        }
+        let sc: Vec<char> = s.chars().collect();
+        let tc: Vec<char> = t.chars().collect();
+        let n = sc.len();
+        let m = tc.len();
+        if n == 0 || m == 0 {
+            return 0.0;
+        }
+        let mut dp = vec![vec![0usize; m + 1]; n + 1];
+        for (i, row) in dp.iter_mut().enumerate().take(n + 1) {
+            row[0] = i;
+        }
+        for (j, cell) in dp[0].iter_mut().enumerate() {
+            *cell = j;
+        }
+        for i in 1..=n {
+            for j in 1..=m {
+                let cost = usize::from(sc[i - 1] != tc[j - 1]);
+                dp[i][j] = (dp[i - 1][j] + 1)
+                    .min(dp[i][j - 1] + 1)
+                    .min(dp[i - 1][j - 1] + cost);
+            }
+        }
+        let max_len = n.max(m) as f64;
+        1.0 - (dp[n][m] as f64 / max_len)
+    }
+}
+
+fn strip_brackets(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let close = match chars[i] {
+            '[' => Some(']'),
+            '(' => Some(')'),
+            '{' => Some('}'),
+            _ => None,
+        };
+        if let Some(close) = close {
+            if let Some(offset) = chars[i + 1..]
+                .iter()
+                .position(|c| *c == close)
+                .filter(|offset| !chars[i + 1..i + 1 + offset].contains(&'\n'))
+            {
+                out.push(' ');
+                i += offset + 2;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn strip_version_tokens(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let token_start = if is_version_boundary(chars[i]) { i + 1 } else { i };
+        if i == 0 || is_version_boundary(chars[i]) {
+            if let Some(end) = version_token_end(&chars, token_start) {
+                if end == chars.len() || is_version_boundary(chars[end]) {
+                    out.push(' ');
+                    i = if end < chars.len() { end + 1 } else { end };
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn is_version_boundary(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '.' | '_' | '-' | '(' | '[' | '{' | ')' | ']' | '}')
+}
+
+fn version_token_end(chars: &[char], start: usize) -> Option<usize> {
+    let remaining: String = chars[start..].iter().collect();
+    let lower = remaining.to_ascii_lowercase();
+    let prefix_len = ["build", "update", "patch", "version"]
+        .iter()
+        .find(|prefix| lower.starts_with(**prefix))
+        .map(|prefix| {
+            let mut pos = prefix.len();
+            while pos < chars.len() - start
+                && (chars[start + pos].is_whitespace() || matches!(chars[start + pos], '.' | '_'))
+            {
+                pos += 1;
+            }
+            pos
+        });
+    let mut pos = if let Some(pos) = prefix_len {
+        if pos == 0 || !chars[start + pos..].first().is_some_and(char::is_ascii_digit) {
+            return None;
+        }
+        pos
+    } else if lower.starts_with('v')
+        && chars.get(start + 1).is_some_and(char::is_ascii_digit)
+    {
+        1
+    } else {
+        return None;
+    };
+
+    pos = consume_digits(chars, start, pos);
+    while start + pos < chars.len()
+        && matches!(chars[start + pos], '.' | '_')
+        && chars.get(start + pos + 1).is_some_and(char::is_ascii_digit)
+    {
+        pos = consume_digits(chars, start, pos + 1);
+    }
+    Some(start + pos)
+}
+
+fn consume_digits(chars: &[char], start: usize, mut pos: usize) -> usize {
+    while chars.get(start + pos).is_some_and(char::is_ascii_digit) {
+        pos += 1;
+    }
+    pos
+}
+
+fn clean_for_similarity(s: &str) -> String {
+    let filtered: String = s
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect();
+    collapse_ws(&filtered)
+}

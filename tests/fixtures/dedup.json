@@ -1,0 +1,53 @@
+{
+  "cases": [
+    {
+      "name": "steam_beats_registry_and_folderscan",
+      "groups": [
+        [
+          { "Name": "ELDEN RING", "Source": "FolderScan", "LaunchTarget": "C:\\Games\\Steam\\steamapps\\common\\ELDEN RING\\eldenring.exe", "LaunchArgs": "", "InstallDir": "C:\\Games\\Steam\\steamapps\\common\\ELDEN RING", "ExePath": "C:\\Games\\Steam\\steamapps\\common\\ELDEN RING\\eldenring.exe", "SteamAppId": "", "UniqueId": "FS_eldenring" }
+        ],
+        [
+          { "Name": "ELDEN RING™", "Source": "Registry", "LaunchTarget": "C:\\Games\\Steam\\steamapps\\common\\ELDEN RING\\eldenring.exe", "LaunchArgs": "", "InstallDir": "C:\\Games\\Steam\\steamapps\\common\\ELDEN RING", "ExePath": "C:\\Games\\Steam\\steamapps\\common\\ELDEN RING\\eldenring.exe", "SteamAppId": "", "UniqueId": "Reg_eldenring" }
+        ],
+        [
+          { "Name": "Elden Ring", "Source": "Steam", "LaunchTarget": "steam://rungameid/1245620", "LaunchArgs": "", "InstallDir": "C:\\Games\\Steam\\steamapps\\common\\ELDEN RING", "ExePath": "C:\\Games\\Steam\\steamapps\\common\\ELDEN RING\\eldenring.exe", "SteamAppId": "1245620", "UniqueId": "Steam_1245620" }
+        ]
+      ],
+      "expectedUniqueIds": ["Steam_1245620"]
+    },
+    {
+      "name": "epic_beats_folderscan_by_install_dir",
+      "groups": [
+        [
+          { "Name": "GTA V", "Source": "FolderScan", "LaunchTarget": "C:\\Games\\GTAV\\GTA5.exe", "LaunchArgs": "", "InstallDir": "C:\\Games\\GTAV", "ExePath": "C:\\Games\\GTAV\\GTA5.exe", "SteamAppId": "", "UniqueId": "FS_gtav" }
+        ],
+        [
+          { "Name": "Grand Theft Auto V: Premium Edition", "Source": "Epic", "LaunchTarget": "com.epicgames.launcher://apps/gta?action=launch", "LaunchArgs": "", "InstallDir": "C:\\Games\\GTAV", "ExePath": "C:\\Games\\GTAV\\GTA5.exe", "SteamAppId": "", "UniqueId": "Epic_gta" }
+        ]
+      ],
+      "expectedUniqueIds": ["Epic_gta"]
+    },
+    {
+      "name": "url_shortcuts_in_same_folder_kept_distinct",
+      "groups": [
+        [
+          { "Name": "Game 1", "Source": "FolderScan", "LaunchTarget": "C:\\Games\\Game1.url", "LaunchArgs": "", "InstallDir": "", "ExePath": "", "SteamAppId": "", "UniqueId": "FS_1" },
+          { "Name": "Game 2", "Source": "FolderScan", "LaunchTarget": "C:\\Games\\Game2.url", "LaunchArgs": "", "InstallDir": "", "ExePath": "", "SteamAppId": "", "UniqueId": "FS_2" }
+        ]
+      ],
+      "expectedUniqueIds": ["FS_1", "FS_2"]
+    },
+    {
+      "name": "distinct_official_stores_preserved",
+      "groups": [
+        [
+          { "Name": "Control", "Source": "Steam", "LaunchTarget": "steam://rungameid/870780", "LaunchArgs": "", "InstallDir": "C:\\Games\\Steam\\steamapps\\common\\Control", "ExePath": "C:\\Games\\Steam\\steamapps\\common\\Control\\Control.exe", "SteamAppId": "870780", "UniqueId": "Steam_870780" }
+        ],
+        [
+          { "Name": "Control Ultimate Edition", "Source": "GOG", "LaunchTarget": "goggalaxy://openGameView/123456", "LaunchArgs": "", "InstallDir": "D:\\GOG Games\\Control", "ExePath": "D:\\GOG Games\\Control\\Control.exe", "SteamAppId": "", "UniqueId": "GOG_123456" }
+        ]
+      ],
+      "expectedUniqueIds": ["Steam_870780", "GOG_123456"]
+    }
+  ]
+}

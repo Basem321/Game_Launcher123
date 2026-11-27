@@ -1,0 +1,254 @@
+//! Core data models matching C# `library.json`, `ItemConfig`, and `settings.json` schemas.
+
+use crate::naming::{NameCleaner, NameNormalizer};
+use serde::ser::SerializeStruct;
+use serde::{Deserialize, Serialize, Serializer};
+use std::path::Path;
+
+/// Matches C# `RadialLauncher.Core.Models.DetectedGame` (`library.json` schema).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct DetectedGame {
+    pub name: String,
+    pub source: String,
+    #[serde(default)]
+    pub launch_target: String,
+    #[serde(default)]
+    pub launch_args: String,
+    #[serde(default)]
+    pub install_dir: String,
+    #[serde(default)]
+    pub exe_path: String,
+    #[serde(default)]
+    pub steam_app_id: String,
+    #[serde(default)]
+    pub unique_id: String,
+    #[serde(default)]
+    pub raw_name: Option<String>,
+}
+
+impl DetectedGame {
+    /// Mirrors C# `DetectedGame.GetMediaLookupName` for local folder discoveries.
+    pub fn get_media_lookup_name(&self) -> &str {
+        if let Some(raw) = self.raw_name.as_deref().filter(|value| !value.trim().is_empty()) {
+            return raw;
+        }
+        if self.source.eq_ignore_ascii_case("FolderScan") {
+            let folder = Path::new(self.install_dir.trim_end_matches(['\\', '/']))
+                .file_name()
+                .and_then(|value| value.to_str());
+            if let Some(folder) = folder.filter(|value| display_matches(value, &self.name)) {
+                return folder;
+            }
+            if self.launch_target.to_ascii_lowercase().ends_with(".lnk") {
+                if let Some(stem) = Path::new(&self.launch_target).file_stem().and_then(|v| v.to_str()) {
+                    if display_matches(stem, &self.name) {
+                        return stem;
+                    }
+                }
+            }
+        }
+        &self.name
+    }
+}
+
+fn display_matches(candidate: &str, display_name: &str) -> bool {
+    !candidate.trim().is_empty()
+        && NameNormalizer::are_same_game(&NameCleaner::clean(candidate), display_name)
+}
+
+/// Matches C# `ItemConfig` for wheel layout and sorting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "PascalCase")]
+pub struct ItemConfig {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub icon_path: Option<String>,
+    #[serde(default)]
+    pub args: Option<String>,
+    #[serde(default)]
+    pub working_dir: Option<String>,
+    #[serde(default)]
+    pub wheel: Option<String>,
+    #[serde(default)]
+    pub date: Option<String>,
+    #[serde(default)]
+    pub desc: Option<String>,
+    #[serde(default)]
+    pub universe: Option<String>,
+    #[serde(default)]
+    pub franchise: Option<Vec<ItemConfig>>,
+    #[serde(default)]
+    pub steam_app_id: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub unique_id: Option<String>,
+    #[serde(default)]
+    pub exe_path: Option<String>,
+    #[serde(default)]
+    pub media_lookup_name: Option<String>,
+    #[serde(default)]
+    pub genre: Option<String>,
+}
+
+/// Matches the public fields in C# `GroupConfig` used by wheel JSON files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct GroupConfig {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub icon_path: Option<String>,
+    #[serde(default = "default_accent")]
+    pub accent: Option<String>,
+    #[serde(default)]
+    pub theme: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub center: Option<String>,
+    #[serde(default)]
+    pub items: Vec<ItemConfig>,
+}
+
+fn default_accent() -> Option<String> {
+    Some("#FF7A2E".into())
+}
+
+impl Default for GroupConfig {
+    fn default() -> Self {
+        Self {
+            name: None,
+            icon_path: None,
+            accent: default_accent(),
+            theme: None,
+            source: None,
+            center: None,
+            items: Vec::new(),
+        }
+    }
+}
+
+/// Non-secret `%APPDATA%\RadialLauncher\settings.json` fields, matching `AppSettings`.
+/// Encrypted credentials are opaque blobs here; Rust never decrypts or logs them.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct LauncherSettings {
+    #[serde(default)]
+    pub igdb_credentials_configured: bool,
+    #[serde(default)]
+    pub steam_grid_db_key_configured: bool,
+    #[serde(default)]
+    pub igdb_client_id: String,
+    #[serde(default)]
+    pub media_proxy_url: String,
+    #[serde(default)]
+    pub igdb_client_secret_encrypted: String,
+    #[serde(default)]
+    pub steam_grid_db_api_key_encrypted: String,
+    #[serde(default)]
+    pub has_igdb_credentials: bool,
+    #[serde(default)]
+    pub has_steam_grid_db_key: bool,
+    #[serde(default)]
+    pub sounds_enabled: bool,
+    #[serde(default = "default_volume")]
+    pub sound_volume: f64,
+    #[serde(default = "default_true")]
+    pub accent_colors: bool,
+    #[serde(default = "default_true")]
+    pub slide_artwork: bool,
+    #[serde(default = "default_true")]
+    pub spin_enabled: bool,
+    #[serde(default = "default_true")]
+    pub mascot_animation_enabled: bool,
+    #[serde(default)]
+    pub mascot_easter_egg_voice: bool,
+    #[serde(default)]
+    pub game_guard_enabled: bool,
+}
+
+impl Serialize for LauncherSettings {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let mut state = serializer.serialize_struct("AppSettings", 17)?;
+        state.serialize_field("IgdbCredentialsConfigured", &self.igdb_credentials_configured)?;
+        state.serialize_field("SteamGridDbKeyConfigured", &self.steam_grid_db_key_configured)?;
+        state.serialize_field("IgdbClientId", &self.igdb_client_id)?;
+        state.serialize_field("MediaProxyUrl", &self.media_proxy_url)?;
+        state.serialize_field("SoundsEnabled", &self.sounds_enabled)?;
+        state.serialize_field("SoundVolume", &self.sound_volume)?;
+        state.serialize_field("AccentColors", &self.accent_colors)?;
+        state.serialize_field("SlideArtwork", &self.slide_artwork)?;
+        state.serialize_field("SpinEnabled", &self.spin_enabled)?;
+        state.serialize_field("MascotAnimationEnabled", &self.mascot_animation_enabled)?;
+        state.serialize_field("MascotEasterEggVoice", &self.mascot_easter_egg_voice)?;
+        state.serialize_field("GameGuardEnabled", &self.game_guard_enabled)?;
+        state.serialize_field("IgdbClientSecretEncrypted", &self.igdb_client_secret_encrypted)?;
+        state.serialize_field("SteamGridDbApiKeyEncrypted", &self.steam_grid_db_api_key_encrypted)?;
+        state.serialize_field("HasMediaProxy", &self.has_media_proxy())?;
+        state.serialize_field("HasIgdbCredentials", &self.has_igdb_credentials)?;
+        state.serialize_field("HasSteamGridDbKey", &self.has_steam_grid_db_key)?;
+        state.end()
+    }
+}
+
+impl LauncherSettings {
+    fn has_media_proxy(&self) -> bool {
+        let value = self.media_proxy_url.trim();
+        if value.is_empty() {
+            return false;
+        }
+        let normalized = if value.ends_with('/') {
+            value.to_owned()
+        } else {
+            format!("{value}/")
+        };
+        let Some((scheme, rest)) = normalized.split_once(':') else {
+            return false;
+        };
+        let mut scheme_chars = scheme.chars();
+        scheme_chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+            && scheme_chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            && !rest.trim().is_empty()
+            && !rest.chars().any(char::is_whitespace)
+            && (!matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+                || rest.starts_with("//") && rest[2..].split(['/', '?', '#']).next().is_some_and(|host| !host.is_empty()))
+    }
+}
+
+fn default_volume() -> f64 {
+    0.7
+}
+fn default_true() -> bool {
+    true
+}
+
+impl Default for LauncherSettings {
+    fn default() -> Self {
+        Self {
+            igdb_credentials_configured: false,
+            steam_grid_db_key_configured: false,
+            igdb_client_id: String::new(),
+            media_proxy_url: String::new(),
+            igdb_client_secret_encrypted: String::new(),
+            steam_grid_db_api_key_encrypted: String::new(),
+            has_igdb_credentials: false,
+            has_steam_grid_db_key: false,
+            sounds_enabled: true,
+            sound_volume: 0.7,
+            accent_colors: true,
+            slide_artwork: true,
+            spin_enabled: true,
+            mascot_animation_enabled: true,
+            mascot_easter_egg_voice: false,
+            game_guard_enabled: false,
+        }
+    }
+}
