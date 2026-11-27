@@ -458,3 +458,48 @@ fn summarize_action(a: &PlannedAction) -> String {
         PlannedAction::ThrottleApp { exe, kbps, .. } => format!("throttle:{exe} ({kbps} kbps)"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn new_session_is_rejected_while_unreadable_journal_remains() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let data_dir = std::env::temp_dir().join(format!("radial-guard-engine-{nonce}"));
+        fs::create_dir_all(&data_dir).unwrap();
+        let journal_file = data_dir.join("journal.json");
+        fs::write(&journal_file, b"not valid json").unwrap();
+        let paths = GuardPaths {
+            data_dir: data_dir.clone(),
+            config_file: data_dir.join("config.json"),
+            catalog_file: data_dir.join("catalog.json"),
+            profiles_file: data_dir.join("profiles.json"),
+            journal_file: journal_file.clone(),
+            log_file: data_dir.join("guard-service.log"),
+        };
+        let mut engine = GuardEngine {
+            paths,
+            cfg: ServiceConfig::default(),
+            catalog: Catalog::default_builtin(),
+            profiles: GuardProfiles::default(),
+            active_journal: None,
+            session_counter: 0,
+            active_game_exe: Arc::new(Mutex::new(None)),
+            telemetry: None,
+        };
+
+        let response = engine.on_game_started(100, "sample.exe".into(), "balanced".into());
+        assert!(matches!(
+            response,
+            Response::Error { code, .. } if code == "ROLLBACK_PENDING"
+        ));
+        assert!(journal_file.exists());
+
+        fs::remove_dir_all(data_dir).unwrap();
+    }
+}

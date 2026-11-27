@@ -2,7 +2,12 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use windows::core::PCWSTR;
+use windows::Win32::Storage::FileSystem::{
+    MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+};
 use windows::Win32::System::SystemInformation::GetSystemTime;
 
 /// Standard directories and data files under `%ProgramData%\RadialGuard`.
@@ -73,10 +78,16 @@ pub fn write_atomic_fsync(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
         f.write_all(bytes)?;
         f.sync_all()?;
     }
-    if dest.exists() {
-        let _ = fs::remove_file(dest);
+    let source_w: Vec<u16> = tmp.as_os_str().encode_wide().chain(Some(0)).collect();
+    let dest_w: Vec<u16> = dest.as_os_str().encode_wide().chain(Some(0)).collect();
+    unsafe {
+        MoveFileExW(
+            PCWSTR(source_w.as_ptr()),
+            PCWSTR(dest_w.as_ptr()),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
     }
-    fs::rename(&tmp, dest)
+    .map_err(std::io::Error::other)
 }
 
 /// Appends one timestamped diagnostic line to `guard-service.log` (best effort).
@@ -86,5 +97,28 @@ pub fn log_msg(log_path: &Path, msg: &str) {
     }
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_path) {
         let _ = writeln!(f, "[{}] {msg}", utc_now_iso());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atomic_fsync_replaces_existing_file_without_removing_it_first() {
+        let dir = std::env::temp_dir().join(format!(
+            "radial-guard-fsync-{}-{}",
+            std::process::id(),
+            new_session_id(1)
+        ));
+        let dest = dir.join("journal.json");
+
+        write_atomic_fsync(&dest, b"first").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"first");
+        write_atomic_fsync(&dest, b"second").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"second");
+        assert!(!dest.with_extension("json.tmp").exists());
+
+        fs::remove_dir_all(dir).unwrap();
     }
 }
