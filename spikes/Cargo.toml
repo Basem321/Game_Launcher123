@@ -1,0 +1,9 @@
+[workspace]
+members = ["spike01-service", "spike05-etw", "spike06-suspend", "spike07-pipe"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
