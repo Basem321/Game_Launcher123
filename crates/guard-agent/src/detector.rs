@@ -6,13 +6,11 @@ use crate::scorer::{DebounceAction, DetectionSignals, GameDebounce, STOP_DEBOUNC
 use radial_core::guard::{ProtectedContext, ProtectedList};
 use radial_ipc::{Request, Response};
 use std::collections::HashMap;
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use windows::core::{w, BSTR, PCWSTR};
+use windows::core::{BSTR, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize, CLSCTX_INPROC_SERVER,
@@ -22,7 +20,6 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
-use windows::Win32::System::Variant::{VARIANT, VT_I4, VT_UI4};
 use windows::Win32::System::Wmi::{
     IEnumWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
     WBEM_FLAG_RETURN_IMMEDIATELY,
@@ -56,8 +53,9 @@ pub fn spawn_detector(
         let mut debounce = GameDebounce::new();
         let mut last_library_refresh = Instant::now();
 
-        // Try WMI event subscription; if WMI is unavailable, fall back to coarse 2s wait.
-        let wmi_enums = connect_wmi_process_events().ok();
+        // Win32_ProcessStartTrace/StopTrace are event sources, not intrinsic-event polling.
+        let mut wmi_enums = connect_wmi_process_events().ok();
+        let mut candidate = evaluate_running_processes(&known);
 
         while !stop.load(Ordering::Relaxed) {
             // Refresh library.json occasionally (every 60s) in case user scanned new games.
@@ -66,20 +64,32 @@ pub fn spawn_detector(
                 last_library_refresh = Instant::now();
             }
 
-            // Wait for WMI process start/stop event (timeout 1000ms so debounce deadlines fire on time).
-            if let Some((_, _, ref start_enum, ref stop_enum)) = wmi_enums {
-                drain_wmi_events(start_enum, 500);
-                drain_wmi_events(stop_enum, 500);
+            // Rescan processes only after an actual start/stop event. The timeout only
+            // advances debounce deadlines; it never samples the process table.
+            let mut process_set_changed = false;
+            if let Some((_, _, start_enum, stop_enum)) = wmi_enums.as_ref() {
+                process_set_changed |= drain_wmi_events(start_enum, 250);
+                process_set_changed |= drain_wmi_events(stop_enum, 250);
             } else {
                 thread::sleep(Duration::from_secs(2));
+                wmi_enums = connect_wmi_process_events().ok();
+                process_set_changed = wmi_enums.is_some();
+                if !process_set_changed {
+                    candidate = None;
+                    if let Ok(mut st) = status.lock() {
+                        st.last_note = Some("WMI process event source unavailable; detector is idle".into());
+                    }
+                }
             }
 
             if stop.load(Ordering::Relaxed) {
                 break;
             }
 
-            let candidate = evaluate_running_processes(&known);
-            match debounce.step(candidate, Instant::now()) {
+            if process_set_changed {
+                candidate = evaluate_running_processes(&known);
+            }
+            match debounce.step(candidate.clone(), Instant::now()) {
                 DebounceAction::None => {}
                 DebounceAction::Activate { pid, exe } => {
                     let req = Request::GameStarted {
@@ -252,7 +262,7 @@ fn connect_wmi_process_events(
         let start_enum = svc
             .ExecNotificationQuery(
                 &BSTR::from("WQL"),
-                &BSTR::from("SELECT TargetInstance FROM __InstanceCreationEvent WITHIN 2 WHERE TargetInstance ISA 'Win32_Process'"),
+                &BSTR::from("SELECT * FROM Win32_ProcessStartTrace"),
                 flags,
                 None,
             )
@@ -260,7 +270,7 @@ fn connect_wmi_process_events(
         let stop_enum = svc
             .ExecNotificationQuery(
                 &BSTR::from("WQL"),
-                &BSTR::from("SELECT TargetInstance FROM __InstanceDeletionEvent WITHIN 2 WHERE TargetInstance ISA 'Win32_Process'"),
+                &BSTR::from("SELECT * FROM Win32_ProcessStopTrace"),
                 flags,
                 None,
             )
@@ -270,13 +280,22 @@ fn connect_wmi_process_events(
     }
 }
 
-fn drain_wmi_events(enumerator: &IEnumWbemClassObject, timeout_ms: i32) {
+fn drain_wmi_events(enumerator: &IEnumWbemClassObject, timeout_ms: i32) -> bool {
     let mut objs = [const { None }; 4];
     let mut returned = 0u32;
     let _ = unsafe { enumerator.Next(timeout_ms, &mut objs, &mut returned) };
-    let _ = (VARIANT::default(), VT_I4, VT_UI4, w!(""), to_wide(""));
+    returned > 0
 }
 
-fn to_wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn process_queries_use_wmi_event_classes_not_intrinsic_polling() {
+        let source = include_str!("detector.rs");
+        let implementation = source.split("#[cfg(test)]").next().unwrap();
+        assert!(source.contains("SELECT * FROM Win32_ProcessStartTrace"));
+        assert!(source.contains("SELECT * FROM Win32_ProcessStopTrace"));
+        assert!(!implementation.contains("__InstanceCreationEvent WITHIN"));
+        assert!(!implementation.contains("__InstanceDeletionEvent WITHIN"));
+    }
 }
