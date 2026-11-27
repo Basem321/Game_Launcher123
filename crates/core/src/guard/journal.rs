@@ -83,6 +83,28 @@ impl Journal {
     pub fn rollback_order(&self) -> impl Iterator<Item = &JournalChange> {
         self.changes.iter().rev()
     }
+
+    /// Applies rollback in LIFO order and keeps failed changes for a later retry.
+    pub fn rollback_with<F>(&mut self, mut restore: F) -> Vec<String>
+    where
+        F: FnMut(&JournalChange) -> Result<(), String>,
+    {
+        let mut remaining = Vec::new();
+        let mut errors = Vec::new();
+        for change in self.rollback_order() {
+            if let Err(error) = restore(change) {
+                errors.push(error);
+                remaining.push(change.clone());
+            }
+        }
+        self.changes = remaining;
+        self.state = if errors.is_empty() {
+            JournalState::RolledBack
+        } else {
+            JournalState::Open
+        };
+        errors
+    }
 }
 
 #[cfg(test)]
@@ -128,5 +150,43 @@ mod tests {
         assert!(matches!(rev[1], JournalChange::ProcessSuspended { .. }));
         assert!(matches!(rev[2], JournalChange::Registry { .. }));
         assert!(matches!(rev[3], JournalChange::Service { .. }));
+    }
+
+    #[test]
+    fn failed_rollback_retains_only_failed_changes_in_retryable_state() {
+        let mut j = Journal::new(
+            "sess-2".into(),
+            "2026-11-27T12:00:00Z".into(),
+            "balanced".into(),
+            GameRef {
+                pid: 4120,
+                exe: "game.exe".into(),
+            },
+        );
+        j.changes.push(JournalChange::Service {
+            name: "BITS".into(),
+            original_start: ServiceStartKind::Auto,
+            was_running: true,
+        });
+        j.changes.push(JournalChange::QosPolicy {
+            name: "RG_Throttle_example".into(),
+        });
+
+        let mut restored = Vec::new();
+        let errors = j.rollback_with(|change| {
+            restored.push(change.clone());
+            if matches!(change, JournalChange::QosPolicy { .. }) {
+                Err("QoS restore failed".into())
+            } else {
+                Ok(())
+            }
+        });
+
+        assert_eq!(restored.len(), 2);
+        assert!(matches!(restored[0], JournalChange::QosPolicy { .. }));
+        assert_eq!(errors, ["QoS restore failed"]);
+        assert_eq!(j.state, JournalState::Open);
+        assert_eq!(j.changes.len(), 1);
+        assert!(matches!(j.changes[0], JournalChange::QosPolicy { .. }));
     }
 }

@@ -123,6 +123,16 @@ impl GuardEngine {
             };
         }
 
+        if self.paths.journal_file.exists() {
+            self.recover_open_journal();
+            if self.active_journal.is_some() || self.paths.journal_file.exists() {
+                return Response::Error {
+                    code: "ROLLBACK_PENDING".into(),
+                    msg: "previous Guard changes are still awaiting rollback".into(),
+                };
+            }
+        }
+
         let procs = process::snapshot_processes().unwrap_or_default();
         let runtime_ctx = self.build_runtime_ctx(Some((pid, &exe)), &procs);
         let plan = match PolicyEngine::plan(&self.catalog, &self.profiles, &profile, &runtime_ctx) {
@@ -268,27 +278,32 @@ impl GuardEngine {
         let Some(mut journal) = self.active_journal.take() else {
             return Vec::new();
         };
-        let mut errs = Vec::new();
-        for ch in journal.rollback_order() {
-            let res = match ch {
-                JournalChange::ProcessSuspended { pid, start_time, .. } => {
-                    process::resume_pid(*pid, *start_time)
+        let mut errs = journal.rollback_with(|ch| match ch {
+            JournalChange::ProcessSuspended { pid, start_time, .. } => {
+                process::resume_pid(*pid, *start_time)
+            }
+            JournalChange::QosPolicy { name } => qos::remove_throttle(name),
+            JournalChange::Registry { key, value, original } => {
+                registry::set_or_restore_hklm_dword(key, value, *original)
+            }
+            JournalChange::Service { name, original_start, was_running } => {
+                services::restore_service(name, *original_start, *was_running)
+            }
+        });
+
+        // Keep a retryable journal on disk before reporting the session inactive.
+        // An empty open journal is also safe if cleanup itself fails: startup can retry deletion.
+        journal.state = JournalState::Open;
+        if let Err(e) = self.persist_journal(&journal) {
+            errs.push(format!("failed to persist rollback progress: {e}"));
+        }
+        if errs.is_empty() {
+            if let Err(e) = fs::remove_file(&self.paths.journal_file) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    errs.push(format!("failed to remove completed journal: {e}"));
                 }
-                JournalChange::QosPolicy { name } => qos::remove_throttle(name),
-                JournalChange::Registry { key, value, original } => {
-                    registry::set_or_restore_hklm_dword(key, value, *original)
-                }
-                JournalChange::Service { name, original_start, was_running } => {
-                    services::restore_service(name, *original_start, *was_running)
-                }
-            };
-            if let Err(e) = res {
-                errs.push(e);
             }
         }
-        journal.state = JournalState::RolledBack;
-        let _ = self.persist_journal(&journal);
-        let _ = fs::remove_file(&self.paths.journal_file);
         log_msg(
             &self.paths.log_file,
             &format!("GUARD OFF: session={} rollback_errs={}", journal.session_id, errs.len()),
