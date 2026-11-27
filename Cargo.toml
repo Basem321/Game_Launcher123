@@ -4,6 +4,7 @@ members = [
     "crates/ipc",
     "crates/guard-service",
     "crates/guard-cli",
+    "crates/guard-agent",
 ]
 resolver = "2"
 

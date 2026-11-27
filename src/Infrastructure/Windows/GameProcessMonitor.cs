@@ -126,6 +126,10 @@ public static class GameProcessMonitor
             }
             finally
             {
+                if (AppSettings.Current.GameGuardEnabled)
+                {
+                    GuardPipeClient.NotifyGameStopped((uint)Environment.ProcessId);
+                }
                 Interlocked.Decrement(ref _activeMonitors);
                 CheckShutdown();
             }

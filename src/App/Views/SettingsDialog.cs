@@ -24,6 +24,7 @@ public class SettingsDialog : Window
     private CheckBox _spinEnabledBox = null!;
     private CheckBox _mascotAnimationBox = null!;
     private CheckBox _mascotEasterEggVoiceBox = null!;
+    private CheckBox _gameGuardEnabledBox = null!;
     private TextBlock _statusText = null!;
     private Button _testBtn = null!;
     private Button _saveBtn = null!;
@@ -475,11 +476,18 @@ public class SettingsDialog : Window
             Foreground = Brushes.White,
             Margin = new Thickness(0, 4, 0, 0)
         };
+        _gameGuardEnabledBox = new CheckBox
+        {
+            Content = "Game Guard network protection (Beta)",
+            Foreground = Brushes.White,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
         appearanceStack.Children.Add(_accentColorsBox);
         appearanceStack.Children.Add(_slideArtworkBox);
         appearanceStack.Children.Add(_spinEnabledBox);
         appearanceStack.Children.Add(_mascotAnimationBox);
         appearanceStack.Children.Add(_mascotEasterEggVoiceBox);
+        appearanceStack.Children.Add(_gameGuardEnabledBox);
         appearanceBorder.Child = appearanceStack;
         formStack.Children.Add(appearanceBorder);
 
@@ -609,6 +617,7 @@ public class SettingsDialog : Window
         _spinEnabledBox.IsChecked = settings.SpinEnabled;
         _mascotAnimationBox.IsChecked = settings.MascotAnimationEnabled;
         _mascotEasterEggVoiceBox.IsChecked = settings.MascotEasterEggVoice;
+        _gameGuardEnabledBox.IsChecked = settings.GameGuardEnabled;
     }
 
     private void SaveSettings()
@@ -630,6 +639,7 @@ public class SettingsDialog : Window
         settings.SpinEnabled = _spinEnabledBox.IsChecked == true;
         settings.MascotAnimationEnabled = _mascotAnimationBox.IsChecked == true;
         settings.MascotEasterEggVoice = _mascotEasterEggVoiceBox.IsChecked == true;
+        settings.GameGuardEnabled = _gameGuardEnabledBox.IsChecked == true;
         MediaLookupDiagnostics.WriteLog("(settings)", "Sound",
             $"enabled={settings.SoundsEnabled}; volume={settings.SoundVolume:0.00}");
 

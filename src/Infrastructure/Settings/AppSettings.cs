@@ -58,6 +58,10 @@ public class AppSettings
     [JsonPropertyName("MascotEasterEggVoice")]
     public bool MascotEasterEggVoice { get; set; } = false;
 
+    /// <summary>When enabled, the launcher notifies RadialGuard on game launch/exit (default: off).</summary>
+    [JsonPropertyName("GameGuardEnabled")]
+    public bool GameGuardEnabled { get; set; } = false;
+
     public bool HasMediaProxy => Uri.TryCreate(NormalizeProxyUrl(MediaProxyUrl), UriKind.Absolute, out Uri? _);
 
     public static string NormalizeProxyUrl(string? value)

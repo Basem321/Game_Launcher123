@@ -1,0 +1,43 @@
+//! Radial Guard user-session agent: event-driven detector + tray + global hotkey.
+#![windows_subsystem = "windows"]
+
+mod detector;
+mod library;
+mod pipe_client;
+mod scorer;
+mod tray;
+
+use detector::AgentStatus;
+use library::{load_user_prefs, user_prefs_path};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use windows::core::w;
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+use windows::Win32::System::Threading::CreateMutexW;
+
+fn main() {
+    let mutex = unsafe { CreateMutexW(None, false, w!("Local\\RadialGuardAgentMutex")) };
+    if let Ok(h) = mutex {
+        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            unsafe { let _ = CloseHandle(h); }
+            return;
+        }
+    }
+
+    let profile = user_prefs_path()
+        .map(|p| load_user_prefs(&p))
+        .and_then(|prefs| prefs.profile)
+        .unwrap_or_else(|| String::from("balanced"));
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let status = Arc::new(Mutex::new(AgentStatus {
+        profile: profile.clone(),
+        ..Default::default()
+    }));
+
+    let handle = detector::spawn_detector(Arc::clone(&stop), Arc::clone(&status), profile.clone());
+    let _ = tray::run_tray(status, profile);
+
+    stop.store(true, Ordering::Relaxed);
+    let _ = handle.join();
+}
