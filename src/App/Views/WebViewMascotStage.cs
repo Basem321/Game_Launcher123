@@ -94,6 +94,9 @@ internal sealed class WebViewMascotStage : IMascotStage
         return _overlay.PostMessageAsync(new { type = "mascot.poke" });
     }
 
+    internal Task InterruptAngryAsync() =>
+        IsReady ? _overlay.PostMessageAsync(new { type = "mascot.cancelAngry" }) : Task.CompletedTask;
+
     private async Task PlayAsync(string step, CancellationToken cancellationToken)
     {
         if (!IsReady) throw new InvalidOperationException("Mascot stage is not ready.");

@@ -1,4 +1,5 @@
 import { MascotAnimation } from './mascot-animation.js';
+import { MascotParticles } from './mascot-particles.js';
 
 export class MascotScene {
   constructor(THREE, renderer, gltf, definition, renderSettings, onFrame) {
@@ -19,11 +20,11 @@ export class MascotScene {
     this.model = gltf.scene;
     this.mixer = new THREE.AnimationMixer(this.model);
     this.clips = new Map(gltf.animations.map(clip => [clip.name, clip]));
-    this.actions = new Map();
     this.root = new THREE.Group();
     this.root.visible = false;
     this.root.add(this.model);
     this.scene.add(this.root);
+
     this.bounds = new THREE.Box3().setFromObject(this.model);
     this.model.position.y -= this.bounds.min.y;
     this.modelHeight = Math.max(0.001, this.bounds.getSize(new THREE.Vector3()).y);
@@ -36,11 +37,17 @@ export class MascotScene {
     this.shadow.scale.set(1, 0.42, 1);
     this.shadow.position.z = -0.08;
     this.scene.add(this.shadow);
+
     this.morphs = [];
     this.materialStates = new Map();
+    this.bones = {};
     this.collectMorphsAndMaterials();
+    this.collectBones();
+    this.particles = new MascotParticles(THREE, this.scene);
 
     this.disposed = false;
+    this.yawTarget = 0;
+    this._lastBoundsPostAt = 0;
     this.viewport = { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 };
     this.wheel = { cx: this.viewport.w / 2, cy: this.viewport.h / 2, r: Math.min(this.viewport.w, this.viewport.h) / 2 };
     this.direction = 'cw';
@@ -60,7 +67,25 @@ export class MascotScene {
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       for (const material of materials) {
         if (!material || this.materialStates.has(material)) continue;
-        this.materialStates.set(material, { opacity: material.opacity, transparent: material.transparent });
+        this.materialStates.set(material, {
+          opacity: material.opacity,
+          transparent: material.transparent,
+          color: material.color ? material.color.clone() : null,
+          emissive: material.emissive ? material.emissive.clone() : null
+        });
+      }
+    });
+  }
+
+  collectBones() {
+    const names = new Set([
+      'Torso', 'Head', 'UpperArm.R', 'LowerArm.R', 'Palm1.R',
+      'Index.R', 'Index2.R', 'Index2.R_end',
+      'Middle1.R', 'Middle2.R', 'Ring1.R', 'Ring2.R', 'Thumb.R', 'Thumb2.R'
+    ]);
+    this.model.traverse(object => {
+      if (object.name && names.has(object.name) && !this.bones[object.name]) {
+        this.bones[object.name] = object;
       }
     });
   }
@@ -81,10 +106,12 @@ export class MascotScene {
       w: Math.max(1, Number(button.w) || this.button.w),
       h: Math.max(1, Number(button.h) || this.button.h)
     };
-    this.resize(Number(viewport.w) || window.innerWidth,
+    this.resize(
+      Number(viewport.w) || window.innerWidth,
       Number(viewport.h) || window.innerHeight,
-      Number(viewport.dpr) || window.devicePixelRatio || 1);
-    this.setYaw();
+      Number(viewport.dpr) || window.devicePixelRatio || 1
+    );
+    this.snapYaw(0, false);
     window.chrome?.webview?.postMessage({
       type: 'mascot.phase', name: 'setup', width: this.viewport.w,
       height: this.viewport.h, dpr: this.viewport.dpr,
@@ -107,40 +134,76 @@ export class MascotScene {
     this.updateShadowAndPosition();
   }
 
-  setVisible(value) {
-    this.animation.setVisible(value);
-  }
-
+  setVisible(value) { this.animation.setVisible(value); }
   play(step, params) { this.animation.play(step, params); }
-
+  poke() { this.animation.poke(); }
+  cancelAngry() { this.animation.cancelAngry(); }
   abort(params) { this.animation.abort(params); }
 
   targetFor(step) {
     const buttonCenterX = this.button.x + this.button.w / 2;
     const buttonCenterY = this.button.y + this.button.h / 2;
     const buttonGroundY = buttonCenterY + this.characterHeightPixels * 0.45;
-    const approach = {
-      x: this.button.x - this.characterWidthPixels * 0.35,
-      y: buttonGroundY
-    };
-    const press = {
-      x: buttonCenterX - this.characterWidthPixels * 0.2,
-      y: buttonGroundY
-    };
-    const reference = this.definition.tuning.referencePosition || { x: -1, y: 0.52 };
+    const approach = { x: this.button.x - this.characterWidthPixels * 0.35, y: buttonGroundY };
+    const press = { x: buttonCenterX - this.characterWidthPixels * 0.2, y: buttonGroundY };
+    const reference = this.definition.tuning.referencePosition || { x: 1, y: 0.52 };
+    const refX = Number(reference.x);
     const watch = {
-      x: this.wheel.cx + this.wheel.r * Number(reference.x) - this.characterWidthPixels * 0.35,
+      x: this.wheel.cx + this.wheel.r * refX + (refX >= 0 ? 1 : -1) * this.characterWidthPixels * 0.35,
       y: this.wheel.cy + this.wheel.r * Number(reference.y)
     };
     if (step === 'enter') return approach;
     if (step === 'reach' || step === 'push') return press;
     if (step === 'walkAway' || step === 'wait' || step === 'react') return watch;
+    if (step === 'exit') return { x: this.screenPosition.x, y: -this.characterHeightPixels * 1.6 };
     return { x: -this.characterWidthPixels * 1.4, y: watch.y };
   }
 
-  setYaw() {
+  computeYawRadians(facingUserBlend = 0, faceLeft = false) {
     const base = Number(this.definition.tuning.yawDegrees) || 0;
-    this.root.rotation.y = this.THREE.MathUtils.degToRad(base + (this.direction === 'cw' ? 0 : 180));
+    const normalDeg = (base + (this.direction === 'cw' ? 0 : 180)) * (faceLeft ? -1 : 1);
+    return this.THREE.MathUtils.degToRad(normalDeg * (1 - facingUserBlend));
+  }
+
+  setYaw(facingUserBlend = 0, faceLeft = false) {
+    this.yawTarget = this.computeYawRadians(facingUserBlend, faceLeft);
+  }
+
+  snapYaw(facingUserBlend = 0, faceLeft = false) {
+    this.yawTarget = this.computeYawRadians(facingUserBlend, faceLeft);
+    this.root.rotation.y = this.yawTarget;
+  }
+
+  updateYaw(delta) {
+    const current = this.root.rotation.y;
+    let diff = (this.yawTarget - current) % (Math.PI * 2);
+    if (diff > Math.PI) diff -= Math.PI * 2;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    if (Math.abs(diff) < 0.0005) {
+      this.root.rotation.y = this.yawTarget;
+      return;
+    }
+    const smoothSec = Math.max(0.02, Number(this.definition.timing?.yawSmoothSeconds) || 0.15);
+    const alpha = delta > 0 ? 1 - Math.exp(-delta / smoothSec) : 0.25;
+    const maxStep = this.THREE.MathUtils.degToRad(19.5);
+    const step = Math.max(-maxStep, Math.min(maxStep, diff * alpha));
+    this.root.rotation.y = current + step;
+  }
+
+  postBounds(canPoke) {
+    const now = performance.now();
+    if (canPoke && now - this._lastBoundsPostAt < 45) return;
+    this._lastBoundsPostAt = now;
+    const w = Math.max(44, this.characterWidthPixels * 1.35);
+    const h = Math.max(60, this.characterHeightPixels * 1.15);
+    window.chrome?.webview?.postMessage({
+      type: 'mascot.bounds',
+      x: this.screenPosition.x - w * 0.5,
+      y: this.screenPosition.y - h,
+      w,
+      h,
+      canPoke: !!canPoke && this.root.visible
+    });
   }
 
   screenToWorld(position) {
@@ -156,17 +219,6 @@ export class MascotScene {
     this.shadow.position.set(world.x, world.y - this.characterHeightPixels * this.worldPerPixel * 0.06, -0.08);
     const radius = Math.max(0.4, this.characterWidthPixels * this.worldPerPixel * 0.48);
     this.shadow.scale.set(radius, radius * 0.42, 1);
-  }
-
-  updateMovement(active) {
-    if (!active.to || !active.from || active.step === 'push' || active.step === 'wait' || active.step === 'react') return;
-    const t = Math.min(1, active.elapsed / Math.max(0.05, active.duration));
-    const eased = t * t * (3 - 2 * t);
-    this.screenPosition = {
-      x: active.from.x + (active.to.x - active.from.x) * eased,
-      y: active.from.y + (active.to.y - active.from.y) * eased
-    };
-    this.updateShadowAndPosition();
   }
 
   setMorph(name, weight) {
@@ -190,36 +242,85 @@ export class MascotScene {
       material.opacity = state.opacity;
       material.transparent = state.transparent;
     }
+    this.setAngryTint(0);
+  }
+
+  setAngryTint(amount) {
+    const t = Math.max(0, Math.min(1, amount));
+    const angryColor = new this.THREE.Color(0xff2020);
+    const angryEmissive = new this.THREE.Color(0x5a0606);
+    for (const [material, state] of this.materialStates) {
+      if (material.color && state.color) material.color.copy(state.color).lerp(angryColor, t * 0.78);
+      if (material.emissive && state.emissive) material.emissive.copy(state.emissive).lerp(angryEmissive, t);
+    }
+  }
+
+  alignBoneTowardWorld(bone, childBone, targetWorldDir, strength) {
+    if (!bone || !childBone || strength <= 0.001) return;
+    const p0 = new this.THREE.Vector3();
+    const p1 = new this.THREE.Vector3();
+    bone.getWorldPosition(p0);
+    childBone.getWorldPosition(p1);
+    const currentWorldDir = p1.sub(p0);
+    if (currentWorldDir.lengthSq() < 1e-8) return;
+    currentWorldDir.normalize();
+    const deltaWorldQuat = new this.THREE.Quaternion().setFromUnitVectors(currentWorldDir, targetWorldDir.clone().normalize());
+    const parentWorldQuat = new this.THREE.Quaternion();
+    if (bone.parent) bone.parent.getWorldQuaternion(parentWorldQuat);
+    const currentWorldQuat = new this.THREE.Quaternion();
+    bone.getWorldQuaternion(currentWorldQuat);
+    const targetLocalQuat = parentWorldQuat.invert().multiply(deltaWorldQuat.multiply(currentWorldQuat));
+    bone.quaternion.slerp(targetLocalQuat, strength);
+    bone.updateMatrixWorld(true);
+  }
+
+  applyPointingPose(strength, elapsed) {
+    if (strength <= 0.001) return;
+    this.root.updateMatrixWorld(true);
+    const wagX = Math.sin(elapsed * 10) * 0.1;
+    const wagY = Math.sin(elapsed * 5) * 0.05;
+    this.alignBoneTowardWorld(this.bones['UpperArm.R'], this.bones['LowerArm.R'], new this.THREE.Vector3(0.32, 0.05, 0.94), strength);
+    this.alignBoneTowardWorld(this.bones['LowerArm.R'], this.bones['Palm1.R'], new this.THREE.Vector3(0.22 + wagX * 0.4, 0.28 + wagY, 0.94), strength);
+    this.alignBoneTowardWorld(this.bones['Index.R'], this.bones['Index2.R'], new this.THREE.Vector3(0.16 + wagX * 0.6, 0.30 + wagY, 0.94), strength);
+    this.alignBoneTowardWorld(this.bones['Index2.R'], this.bones['Index2.R_end'], new this.THREE.Vector3(0.16 + wagX * 0.6, 0.30 + wagY, 0.94), strength);
+    for (const name of ['Middle1.R', 'Middle2.R', 'Ring1.R', 'Ring2.R', 'Thumb.R', 'Thumb2.R']) {
+      const b = this.bones[name];
+      if (b) b.rotation.z += 1.35 * strength;
+    }
+  }
+
+  updateSteam(delta, emitting) {
+    this.particles.updateSteam(delta, emitting, this.bones.Head, this.root.position, this.root.scale, this.characterWidthPixels * this.worldPerPixel);
+  }
+
+  updateJetpack(delta, emitting) {
+    this.particles.updateJetpack(delta, emitting, this.bones.Torso, this.root.position, this.root.scale, this.characterWidthPixels * this.worldPerPixel);
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.particles.dispose();
     this.animation.dispose();
     this.mixer.uncacheRoot(this.model);
     const geometries = new Set();
     const materials = new Set(this.materialStates.keys());
     const textures = new Set();
-    const collectTexture = value => {
-      if (value?.isTexture) textures.add(value);
-      else if (Array.isArray(value)) value.forEach(collectTexture);
-    };
-    this.scene.traverse(object => {
-      if (object.geometry) geometries.add(object.geometry);
-      const list = Array.isArray(object.material) ? object.material : [object.material];
-      for (const material of list) {
-        if (!material) continue;
-        materials.add(material);
-        Object.values(material).forEach(collectTexture);
-        Object.values(material.uniforms || {}).forEach(uniform => collectTexture(uniform?.value));
+    const collectTexture = v => { if (v?.isTexture) textures.add(v); else if (Array.isArray(v)) v.forEach(collectTexture); };
+    this.scene.traverse(obj => {
+      if (obj.geometry) geometries.add(obj.geometry);
+      const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of list) {
+        if (!m) continue;
+        materials.add(m);
+        Object.values(m).forEach(collectTexture);
+        Object.values(m.uniforms || {}).forEach(u => collectTexture(u?.value));
       }
-      object.skeleton?.dispose?.();
+      obj.skeleton?.dispose?.();
     });
-    if (this.scene.background?.isTexture) textures.add(this.scene.background);
-    if (this.scene.environment?.isTexture) textures.add(this.scene.environment);
-    textures.forEach(texture => texture.dispose());
-    materials.forEach(material => material.dispose());
-    geometries.forEach(geometry => geometry.dispose());
+    textures.forEach(t => t.dispose());
+    materials.forEach(m => m.dispose());
+    geometries.forEach(g => g.dispose());
     this.renderer.renderLists.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

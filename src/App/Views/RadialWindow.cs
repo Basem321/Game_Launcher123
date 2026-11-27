@@ -42,7 +42,9 @@ namespace RadialLauncher
         CancellationTokenSource _mascotSequenceCts;
         System.Windows.Threading.DispatcherTimer _mascotDisposeTimer;
         bool _mascotPreparing;
+        bool _mascotStarting;
         bool _mascotSequenceRunning;
+        Task _mascotPrepareTask;
         readonly BackgroundTransitionManager _bgManager;
         readonly RadialKeyboardHandler _keyboardHandler;
         bool _viewNeedsRedraw = true;
@@ -112,6 +114,8 @@ namespace RadialLauncher
         {
             _group = group;
             _mascotSpike = mascotSpike;
+            if (!hiddenTest && AppSettings.Current.MascotAnimationEnabled)
+                _ = WebViewEnvironmentProvider.GetAsync();
             _hiddenTest = hiddenTest;
             _hiddenLifecycleTest = hiddenLifecycleTest;
 
@@ -244,7 +248,7 @@ namespace RadialLauncher
             spinBox.RenderTransform = _surpriseButtonScale;
             spinBox.MouseEnter += (snd, ea) => spinBox.Background = new SolidColorBrush(Color.FromArgb(220, 147, 51, 234));
             spinBox.MouseLeave += (snd, ea) => spinBox.Background = new SolidColorBrush(Color.FromArgb(160, 20, 15, 30));
-            spinBox.MouseLeftButtonUp += (snd, ea) => StartSurpriseSpin();
+            spinBox.MouseLeftButtonUp += (snd, ea) => { StartSurpriseSpin(); ea.Handled = true; };
             _surpriseButton = spinBox;
 
             _root = new Grid();
@@ -395,6 +399,11 @@ namespace RadialLauncher
                     _view.BeginOpen();
                     PrefetchAllSliceLogos();
                     SelectGame(0);
+                    if (!_hiddenTest && AppSettings.Current.MascotAnimationEnabled && CanStartSpin())
+                    {
+                        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+                            new Action(() => { if (!_closing) _ = PrepareMascotStageAsync(); }));
+                    }
                 }
                 else if (!runningStageProbe)
                 {
@@ -1052,7 +1061,7 @@ namespace RadialLauncher
         void StartSurpriseSpin()
         {
             if (!CanStartSpin()) return;
-            if (_mascotSequenceRunning || _spinning)
+            if (_mascotSequenceRunning || _spinning || _mascotStarting)
             {
                 if (_hiddenTest) MascotSpikeOverlay.Record("probe=surprise-ignored activeSequence=true");
                 return;
@@ -1072,9 +1081,33 @@ namespace RadialLauncher
                 return;
             }
 
-            // The first request always starts the established spin immediately.
-            StartNullMascotSequence();
-            _ = PrepareMascotStageAsync();
+            if (_hiddenTest)
+            {
+                StartNullMascotSequence();
+                _ = PrepareMascotStageAsync();
+                return;
+            }
+
+            _ = StartSurpriseWhenReadyAsync();
+        }
+
+        async Task StartSurpriseWhenReadyAsync()
+        {
+            _mascotStarting = true;
+            try
+            {
+                Task prep = _mascotPrepareTask ?? PrepareMascotStageAsync();
+                await prep.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch { }
+            finally
+            {
+                _mascotStarting = false;
+            }
+
+            if (_closing || _mascotSequenceRunning || _spinning) return;
+            if (_mascotStage?.IsReady == true) StartMascotSequence();
+            else StartNullMascotSequence();
         }
 
         bool CanStartSpin()
@@ -1083,7 +1116,15 @@ namespace RadialLauncher
             return _pages[_page] is { Count: > 1 };
         }
 
-        async Task PrepareMascotStageAsync()
+        Task PrepareMascotStageAsync()
+        {
+            if (_mascotPrepareTask != null && !_mascotPrepareTask.IsCompleted) return _mascotPrepareTask;
+            if (_mascotStage?.IsReady == true || _closing) return Task.CompletedTask;
+            _mascotPrepareTask = PrepareMascotStageCoreAsync();
+            return _mascotPrepareTask;
+        }
+
+        async Task PrepareMascotStageCoreAsync()
         {
             if (_mascotPreparing || _closing) return;
             _mascotPreparing = true;
@@ -1272,16 +1313,7 @@ namespace RadialLauncher
         void OnMouseMove(object sender, MouseEventArgs e)
         {
             if (_closing) return;
-            if (_mascotSequenceRunning) return;
-            if (_spinning)
-            {
-                Point pos = e.GetPosition(_root);
-                if ((pos - _spinStartMousePos).Length > 35)
-                {
-                    CancelSpin();
-                }
-                return;
-            }
+            if (_mascotSequenceRunning || _spinning) return;
             _viewNeedsRedraw = true;
             Point p = e.GetPosition(_view);
             int newHover = _view.HitTest(p);
@@ -1294,6 +1326,7 @@ namespace RadialLauncher
             {
                 _subParent = frParent;
                 _subIdx = frChild;
+                if (_hover < 0) _hover = frParent;
             }
             else
             {
@@ -1328,8 +1361,25 @@ namespace RadialLauncher
         void OnMouseUp(object sender, MouseButtonEventArgs e)
         {
             if (_closing || !_activated) return;
-            if (_mascotSequenceRunning && !IsWithinVisualTree(e.OriginalSource as DependencyObject, _surpriseButton))
-                CancelMascotSequence();
+            if (_mascotSequenceRunning)
+            {
+                if (e.ChangedButton == MouseButton.Left && _mascotStage?.IsReady == true && _mascotSpikeOverlay != null)
+                {
+                    Point overlayPt = e.GetPosition(_mascotSpikeOverlay);
+                    if (_mascotStage.IsPointOnMascot(overlayPt))
+                    {
+                        _ = _mascotStage.PokeAsync();
+                        e.Handled = true;
+                        return;
+                    }
+                }
+                if (e.ChangedButton == MouseButton.Left)
+                {
+                    _ = _mascotStage?.InterruptAngryAsync();
+                    e.Handled = true;
+                    return;
+                }
+            }
             Point p = e.GetPosition(_view);
             if (_mascotSpikeOverlay?.DebugEnabledForInput == true)
                 MascotSpikeOverlay.Record($"input: mouse-up button={e.ChangedButton} x={p.X:F0} y={p.Y:F0} hit={_view.HitTest(p)}");
@@ -1395,7 +1445,7 @@ namespace RadialLauncher
         void OnMouseWheel(object sender, MouseWheelEventArgs e)
         {
             if (_closing) return;
-            if (_mascotSequenceRunning) CancelMascotSequence();
+            if (_mascotSequenceRunning) { e.Handled = true; return; }
             if (_mascotSpikeOverlay?.DebugEnabledForInput == true)
                 MascotSpikeOverlay.Record($"input: mouse-wheel delta={e.Delta}");
             if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && _collections.Count > 1)
@@ -1593,7 +1643,6 @@ namespace RadialLauncher
         {
             if (_mascotSpikeOverlay?.DebugEnabledForInput == true)
                 MascotSpikeOverlay.Record($"input: key={e.Key}");
-            if (_mascotSequenceRunning && e.Key != Key.Escape) CancelMascotSequence();
             if (_spinning && e.Key == Key.Escape)
             {
                 CancelSpin();

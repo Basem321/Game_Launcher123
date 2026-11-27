@@ -74,6 +74,9 @@ async function start() {
   const modelMs = performance.now() - modelStarted;
   validateDefinition(definition, gltf.animations);
   mascot = new MascotScene(THREE, renderer, gltf, definition, renderSettings, onFrame);
+  mascot.root.visible = true;
+  renderer.compile(mascot.scene, mascot.camera);
+  mascot.root.visible = false;
   window.addEventListener('resize', onResize);
   window.addEventListener('pagehide', dispose, { once: true });
   document.addEventListener('visibilitychange', onVisibilityChange);
@@ -101,6 +104,8 @@ function onMessage(event) {
   try {
     if (message.type === 'mascot.setup') mascot?.setup(message);
     else if (message.type === 'mascot.play') mascot?.play(message.step, message.params || {});
+    else if (message.type === 'mascot.poke') mascot?.poke();
+    else if (message.type === 'mascot.cancelAngry') mascot?.cancelAngry();
     else if (message.type === 'mascot.abort') mascot?.abort(message.params || {});
     else if (message.type === 'mascot.dispose') dispose();
   } catch (error) {
@@ -116,19 +121,18 @@ function onVisibilityChange() {
   mascot?.setVisible(!document.hidden);
 }
 
-function onFrame(fps, triangles, elapsedMs) {
+function onFrame(fps, triangles, metrics = {}) {
   if (!firstFrameSent) {
     firstFrameSent = true;
     send('mascot.first-frame', { elapsedMs: performance.now() - startedAt });
   }
-  metricFrames++;
-  const now = performance.now();
-  if (now - lastMetricAt >= 1000) {
-    const measuredFps = metricFrames * 1000 / (now - lastMetricAt || 1);
-    if (debug) readout.textContent = `${measuredFps.toFixed(0)} FPS · Three.js ${THREE.REVISION}`;
-    if (debug) send('mascot.metrics', { fps: measuredFps, triangles });
-    metricFrames = 0;
-    lastMetricAt = now;
+  if (debug) {
+    const hz = Math.round(metrics.refreshHz || 60);
+    const n = metrics.cadenceN || 1;
+    const mean = (metrics.meanMs || 0).toFixed(1);
+    const std = (metrics.stdDevMs || 0).toFixed(2);
+    readout.textContent = `${fps.toFixed(0)} FPS (${hz}Hz/${n}x, ${mean}±${std}ms) · Three.js ${THREE.REVISION}`;
+    send('mascot.metrics', { fps, triangles, refreshHz: hz, cadenceN: n, meanMs: metrics.meanMs || 0, stdDevMs: metrics.stdDevMs || 0 });
   }
 }
 
