@@ -1,0 +1,132 @@
+//! Crash-recovery journal model persisted with fsync before any OS mutation.
+
+use serde::{Deserialize, Serialize};
+
+/// Original Windows service startup type recorded prior to disabling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceStartKind {
+    Boot,
+    System,
+    Auto,
+    DelayedAuto,
+    Demand,
+    Disabled,
+}
+
+/// Active game metadata stored in the journal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameRef {
+    pub pid: u32,
+    pub exe: String,
+}
+
+/// Lifecycle state of an active Guard session journal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JournalState {
+    Open,
+    RolledBack,
+}
+
+/// Single reversible OS mutation recorded in `journal.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum JournalChange {
+    Service {
+        name: String,
+        original_start: ServiceStartKind,
+        was_running: bool,
+    },
+    Registry {
+        key: String,
+        value: String,
+        original: Option<u32>,
+    },
+    ProcessSuspended {
+        pid: u32,
+        exe: String,
+        start_time: u64,
+    },
+    QosPolicy {
+        name: String,
+    },
+}
+
+/// Crash-safe session journal matching Master Plan Section 6.4.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Journal {
+    pub schema: u32,
+    pub session_id: String,
+    pub started_utc: String,
+    pub profile: String,
+    pub game: GameRef,
+    pub state: JournalState,
+    pub changes: Vec<JournalChange>,
+}
+
+impl Journal {
+    /// Creates a new empty open journal for a Guard activation session.
+    pub fn new(session_id: String, started_utc: String, profile: String, game: GameRef) -> Self {
+        Self {
+            schema: 1,
+            session_id,
+            started_utc,
+            profile,
+            game,
+            state: JournalState::Open,
+            changes: Vec::new(),
+        }
+    }
+
+    /// Returns recorded changes in reverse (LIFO) order for safe rollback.
+    pub fn rollback_order(&self) -> impl Iterator<Item = &JournalChange> {
+        self.changes.iter().rev()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn journal_round_trips_and_reverses_for_rollback() {
+        let mut j = Journal::new(
+            "sess-1".into(),
+            "2026-11-27T12:00:00Z".into(),
+            "balanced".into(),
+            GameRef {
+                pid: 4120,
+                exe: "game.exe".into(),
+            },
+        );
+        j.changes.push(JournalChange::Service {
+            name: "BITS".into(),
+            original_start: ServiceStartKind::DelayedAuto,
+            was_running: true,
+        });
+        j.changes.push(JournalChange::Registry {
+            key: r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization".into(),
+            value: "DODownloadMode".into(),
+            original: None,
+        });
+        j.changes.push(JournalChange::ProcessSuspended {
+            pid: 5100,
+            exe: "OneDrive.exe".into(),
+            start_time: 1337000000,
+        });
+        j.changes.push(JournalChange::QosPolicy {
+            name: "RG_Throttle_steamwebhelper".into(),
+        });
+
+        let json = serde_json::to_string_pretty(&j).unwrap();
+        let back: Journal = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, j);
+
+        let rev: Vec<_> = back.rollback_order().collect();
+        assert!(matches!(rev[0], JournalChange::QosPolicy { .. }));
+        assert!(matches!(rev[1], JournalChange::ProcessSuspended { .. }));
+        assert!(matches!(rev[2], JournalChange::Registry { .. }));
+        assert!(matches!(rev[3], JournalChange::Service { .. }));
+    }
+}
