@@ -81,6 +81,11 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
         "off" => Ok(Request::Off),
         "status" => Ok(Request::Status),
         "metrics" => Ok(Request::GetMetrics),
+        "recover" => match rest {
+            [] => Ok(Request::Recover),
+            [flag] if flag == "--force-clear" => Ok(Request::RecoverForceClear),
+            _ => Err("usage: guard-cli recover [--force-clear]".into()),
+        },
         "dry-run" => {
             let mut profile = String::from("balanced");
             if let Some(first) = rest.first() {
@@ -205,7 +210,25 @@ fn print_usage() {
     eprintln!("  guard-cli off");
     eprintln!("  guard-cli status");
     eprintln!("  guard-cli metrics");
+    eprintln!("  guard-cli recover [--force-clear]");
     eprintln!("  guard-cli dry-run [--profile balanced|aggressive]");
     eprintln!("  guard-cli add-protected <exe>");
     eprintln!("  guard-cli add-throttle <exe> <kbps>");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_args;
+    use radial_ipc::Request;
+
+    #[test]
+    fn recover_force_clear_requires_the_explicit_flag() {
+        assert_eq!(parse_args(&["recover".into()]).unwrap(), Request::Recover);
+        assert_eq!(
+            parse_args(&["recover".into(), "--force-clear".into()]).unwrap(),
+            Request::RecoverForceClear
+        );
+        assert!(parse_args(&["recover".into(), "--force-clear".into(), "extra".into()]).is_err());
+        assert!(parse_args(&["recover".into(), "--force".into()]).is_err());
+    }
 }

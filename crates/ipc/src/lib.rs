@@ -51,6 +51,8 @@ pub enum Request {
         exe: String,
         kbps: u32,
     },
+    Recover,
+    RecoverForceClear,
     GetMetrics,
 }
 

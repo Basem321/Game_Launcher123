@@ -1,5 +1,7 @@
 //! Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback.
 
+mod recovery;
+
 use crate::actuators::{process, qos, registry, services};
 use crate::config::{load_catalog, load_config, load_profiles, save_profiles, ServiceConfig};
 use crate::paths::{log_msg, new_session_id, utc_now_iso, write_atomic_fsync, GuardPaths};
@@ -88,6 +90,8 @@ impl GuardEngine {
             Request::DryRun { profile } => self.dry_run(&profile),
             Request::AddUserProtected { exe } => self.add_user_protected(exe),
             Request::AddUserThrottle { exe, kbps } => self.add_user_throttle(exe, kbps),
+            Request::Recover => recovery::recover(self),
+            Request::RecoverForceClear => recovery::force_clear(self),
             Request::GetMetrics => self.metrics_response(),
         }
     }
