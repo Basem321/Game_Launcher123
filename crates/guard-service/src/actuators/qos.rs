@@ -1,0 +1,145 @@
+//! NetQoS `ActiveStore` actuator via native WMI COM (`MSFT_NetQosPolicySettingData`).
+//! Applies immediately without `gpupdate` even on Windows 11 Home (verified in M0).
+
+use windows::core::{w, BSTR, PCWSTR};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+};
+use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
+use windows::Win32::System::Variant::{VARIANT, VT_BSTR};
+use windows::Win32::System::Wmi::{
+    IWbemContext, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_CREATE_OR_UPDATE,
+    WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE, WBEM_INFINITE,
+};
+
+struct ComGuard;
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize(); }
+    }
+}
+
+/// Creates or updates a NetQoS throttle policy in `ActiveStore` (`kbps * 1000` bits/sec).
+pub fn apply_throttle(policy_name: &str, app_exe: &str, kbps: u32) -> Result<(), String> {
+    let (_com, svc, ctx) = connect_standard_cimv2()?;
+    let class_name = BSTR::from("MSFT_NetQosPolicySettingData");
+    let mut class_obj = None;
+    unsafe { svc.GetObject(&class_name, Default::default(), &ctx, Some(&mut class_obj), None) }
+        .map_err(|e| format!("WMI GetObject failed: {e}"))?;
+    let class_obj = class_obj.ok_or_else(|| String::from("MSFT_NetQosPolicySettingData null"))?;
+
+    let instance = unsafe { class_obj.SpawnInstance(0) }
+        .map_err(|e| format!("WMI SpawnInstance failed: {e}"))?;
+
+    let v_name = VARIANT::from(BSTR::from(policy_name));
+    let v_app = VARIANT::from(BSTR::from(app_exe));
+    // WMI CIM_UINT64 properties are supplied as BSTR decimal strings.
+    let bits_per_sec = u64::from(kbps).saturating_mul(1000).to_string();
+    let v_bps = VARIANT::from(BSTR::from(bits_per_sec));
+
+    unsafe {
+        instance
+            .Put(w!("Name"), 0, &v_name, 0)
+            .map_err(|e| format!("WMI Put(Name) failed: {e}"))?;
+        instance
+            .Put(w!("AppPathNameMatchCondition"), 0, &v_app, 0)
+            .map_err(|e| format!("WMI Put(AppPath) failed: {e}"))?;
+        instance
+            .Put(w!("ThrottleRateAction"), 0, &v_bps, 0)
+            .map_err(|e| format!("WMI Put(ThrottleRateAction) failed: {e}"))?;
+        svc.PutInstance(&instance, WBEM_GENERIC_FLAG_TYPE(WBEM_FLAG_CREATE_OR_UPDATE.0), &ctx, None)
+            .map_err(|e| format!("WMI PutInstance({policy_name}) failed: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Deletes any `ActiveStore` NetQoS policy whose `Name` matches `policy_name`.
+pub fn remove_throttle(policy_name: &str) -> Result<(), String> {
+    let (_com, svc, ctx) = connect_standard_cimv2()?;
+    let escaped = policy_name.replace('\'', "''");
+    let query = BSTR::from(format!(
+        "SELECT __RELPATH FROM MSFT_NetQosPolicySettingData WHERE Name = '{escaped}'"
+    ));
+    let enumerator = unsafe {
+        svc.ExecQuery(
+            &BSTR::from("WQL"),
+            &query,
+            WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+            &ctx,
+        )
+    }
+    .map_err(|e| format!("WMI ExecQuery failed: {e}"))?;
+
+    let mut objs = [const { None }; 8];
+    let mut returned = 0u32;
+    loop {
+        unsafe {
+            let hr = enumerator.Next(WBEM_INFINITE, &mut objs, &mut returned);
+            if returned == 0 || hr.is_err() {
+                break;
+            }
+        }
+        for slot in objs.iter_mut().take(returned as usize) {
+            if let Some(obj) = slot.take() {
+                let mut rel = VARIANT::default();
+                if unsafe { obj.Get(w!("__RELPATH"), 0, &mut rel, None, None) }.is_ok()
+                    && unsafe { rel.Anonymous.Anonymous.vt == VT_BSTR }
+                {
+                    let path: &BSTR = unsafe { &rel.Anonymous.Anonymous.Anonymous.bstrVal };
+                    let _ = unsafe { svc.DeleteInstance(path, WBEM_GENERIC_FLAG_TYPE(0), &ctx, None) };
+                }
+            }
+        }
+        if returned < 8 {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn connect_standard_cimv2() -> Result<(ComGuard, IWbemServices, IWbemContext), String> {
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+        if hr.is_err() {
+            return Err(format!("CoInitializeEx failed: {hr:?}"));
+        }
+        let guard = ComGuard;
+
+        // CLSID_WbemContext = {674B6698-EE92-11D0-AD71-00C04FD8FDFF}
+        let clsid_ctx = windows::core::GUID::from_u128(0x674b6698_ee92_11d0_ad71_00c04fd8fdff);
+        let ctx: IWbemContext = CoCreateInstance(&clsid_ctx, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| format!("CoCreateInstance(IWbemContext) failed: {e}"))?;
+        let v_store = VARIANT::from(BSTR::from("ActiveStore"));
+        ctx.SetValue(w!("PolicyStore"), 0, &v_store)
+            .map_err(|e| format!("IWbemContext::SetValue(PolicyStore) failed: {e}"))?;
+
+        let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| format!("CoCreateInstance(WbemLocator) failed: {e}"))?;
+        let svc = locator
+            .ConnectServer(
+                &BSTR::from(r"ROOT\StandardCimv2"),
+                &BSTR::new(),
+                &BSTR::new(),
+                &BSTR::new(),
+                0,
+                &BSTR::new(),
+                None,
+            )
+            .map_err(|e| format!("WMI ConnectServer(StandardCimv2) failed: {e}"))?;
+
+        CoSetProxyBlanket(
+            &svc,
+            RPC_C_AUTHN_WINNT,
+            RPC_C_AUTHZ_NONE,
+            PCWSTR::null(),
+            RPC_C_AUTHN_LEVEL_CALL,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+            None,
+            EOAC_NONE,
+        )
+        .map_err(|e| format!("CoSetProxyBlanket failed: {e}"))?;
+
+        Ok((guard, svc, ctx))
+    }
+}

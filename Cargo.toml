@@ -2,6 +2,8 @@
 members = [
     "crates/core",
     "crates/ipc",
+    "crates/guard-service",
+    "crates/guard-cli",
 ]
 resolver = "2"
 

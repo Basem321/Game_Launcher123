@@ -1,0 +1,89 @@
+//! Windows Service entry point for `RadialGuard` (no tokio runtime).
+
+mod actuators;
+mod config;
+mod engine;
+mod paths;
+mod pipe_server;
+
+use engine::GuardEngine;
+use paths::log_msg;
+use std::ffi::OsString;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Threading::{CreateEventW, SetEvent};
+use windows_service::service::{
+    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
+    ServiceType,
+};
+use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
+use windows_service::{define_windows_service, service_dispatcher};
+
+const SERVICE_NAME: &str = "RadialGuard";
+
+define_windows_service!(ffi_service_main, service_main);
+
+fn main() {
+    if let Err(e) = service_dispatcher::start(SERVICE_NAME, ffi_service_main) {
+        eprintln!("Failed to start {SERVICE_NAME} dispatcher: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn service_main(_args: Vec<OsString>) {
+    if let Err(e) = run_service() {
+        let p = paths::GuardPaths::from_program_data();
+        log_msg(&p.log_file, &format!("Fatal service error: {e}"));
+    }
+}
+
+fn run_service() -> Result<(), Box<dyn std::error::Error>> {
+    let stop_event: HANDLE = unsafe { CreateEventW(None, true, false, None)? };
+    let stop_raw = stop_event.0 as usize;
+
+    let engine = Arc::new(Mutex::new(GuardEngine::init_and_recover()));
+    let log_path = engine.lock().unwrap().paths.log_file.clone();
+
+    let status_handle = service_control_handler::register(SERVICE_NAME, move |ctl| match ctl {
+        ServiceControl::Stop | ServiceControl::Shutdown => {
+            unsafe { let _ = SetEvent(HANDLE(stop_raw as *mut _)); }
+            ServiceControlHandlerResult::NoError
+        }
+        ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
+        _ => ServiceControlHandlerResult::NotImplemented,
+    })?;
+
+    status_handle.set_service_status(ServiceStatus {
+        service_type: ServiceType::OWN_PROCESS,
+        current_state: ServiceState::Running,
+        controls_accepted: ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+        exit_code: ServiceExitCode::Win32(0),
+        checkpoint: 0,
+        wait_hint: Duration::default(),
+        process_id: None,
+    })?;
+
+    log_msg(&log_path, "RadialGuard service RUNNING");
+    pipe_server::run_pipe_loop(engine.clone(), stop_event);
+
+    // Ensure any active session is cleanly rolled back on service stop/shutdown.
+    let errs = engine.lock().unwrap().rollback_active();
+    if !errs.is_empty() {
+        log_msg(&log_path, &format!("Stop rollback errors: {}", errs.join("; ")));
+    }
+    log_msg(&log_path, "RadialGuard service STOPPED");
+
+    unsafe { let _ = CloseHandle(stop_event); }
+
+    status_handle.set_service_status(ServiceStatus {
+        service_type: ServiceType::OWN_PROCESS,
+        current_state: ServiceState::Stopped,
+        controls_accepted: ServiceControlAccept::empty(),
+        exit_code: ServiceExitCode::Win32(0),
+        checkpoint: 0,
+        wait_hint: Duration::default(),
+        process_id: None,
+    })?;
+    Ok(())
+}

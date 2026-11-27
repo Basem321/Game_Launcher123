@@ -1,0 +1,188 @@
+//! Small CLI client (`on`, `off`, `status`, `dry-run`) talking to `RadialGuard` over Named Pipe.
+
+use radial_ipc::{read_frame, write_frame, PIPE_NAME, Request, RequestEnvelope, Response};
+use std::fs::OpenOptions;
+use std::process;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let req = match parse_args(&args) {
+        Ok(r) => r,
+        Err(msg) => {
+            eprintln!("{msg}\n");
+            print_usage();
+            process::exit(2);
+        }
+    };
+
+    let mut pipe = match OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("Failed to connect to {PIPE_NAME}: {e}");
+            eprintln!("Ensure the RadialGuard service is installed and running.");
+            process::exit(1);
+        }
+    };
+
+    let env = RequestEnvelope::new(req);
+    if let Err(e) = write_frame(&mut pipe, &env) {
+        eprintln!("IPC write failed: {e}");
+        process::exit(1);
+    }
+
+    match read_frame::<_, Response>(&mut pipe) {
+        Ok(resp) => {
+            if !print_response(resp) {
+                process::exit(1);
+            }
+        }
+        Err(e) => {
+            eprintln!("IPC read failed: {e}");
+            process::exit(1);
+        }
+    }
+}
+
+fn parse_args(args: &[String]) -> Result<Request, String> {
+    let Some(cmd) = args.first().map(|s| s.as_str()) else {
+        return Err("missing command".into());
+    };
+    let rest = &args[1..];
+    match cmd {
+        "on" => {
+            let mut profile = String::from("balanced");
+            let mut pid = process::id();
+            let mut exe = String::from("manual-cli.exe");
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--profile" => {
+                        i += 1;
+                        profile = rest.get(i).ok_or("--profile requires a value")?.clone();
+                    }
+                    "--pid" => {
+                        i += 1;
+                        pid = rest
+                            .get(i)
+                            .ok_or("--pid requires a value")?
+                            .parse::<u32>()
+                            .map_err(|_| "invalid --pid integer")?;
+                    }
+                    "--exe" => {
+                        i += 1;
+                        exe = rest.get(i).ok_or("--exe requires a value")?.clone();
+                    }
+                    other => return Err(format!("unknown option '{other}'")),
+                }
+                i += 1;
+            }
+            Ok(Request::GameStarted { pid, exe, profile })
+        }
+        "off" => Ok(Request::Off),
+        "status" => Ok(Request::Status),
+        "dry-run" => {
+            let mut profile = String::from("balanced");
+            if let Some(first) = rest.first() {
+                if first == "--profile" {
+                    profile = rest.get(1).ok_or("--profile requires a value")?.clone();
+                } else {
+                    profile = first.clone();
+                }
+            }
+            Ok(Request::DryRun { profile })
+        }
+        "add-protected" => {
+            let exe = rest
+                .first()
+                .ok_or("usage: guard-cli add-protected <exe>")?
+                .clone();
+            Ok(Request::AddUserProtected { exe })
+        }
+        "add-throttle" => {
+            let exe = rest
+                .first()
+                .ok_or("usage: guard-cli add-throttle <exe> <kbps>")?
+                .clone();
+            let kbps = rest
+                .get(1)
+                .ok_or("usage: guard-cli add-throttle <exe> <kbps>")?
+                .parse::<u32>()
+                .map_err(|_| "invalid kbps integer")?;
+            Ok(Request::AddUserThrottle { exe, kbps })
+        }
+        other => Err(format!("unknown command '{other}'")),
+    }
+}
+
+fn print_response(resp: Response) -> bool {
+    match resp {
+        Response::Ack { message } => {
+            println!("OK: {message}");
+            true
+        }
+        Response::Status {
+            active,
+            profile,
+            game_pid,
+            game_exe,
+            changes,
+            rollback_pending,
+        } => {
+            println!("active           : {active}");
+            println!("rollback_pending : {rollback_pending}");
+            if let Some(p) = profile {
+                println!("profile          : {p}");
+            }
+            if let (Some(pid), Some(exe)) = (game_pid, game_exe) {
+                println!("game             : {exe} (pid {pid})");
+            }
+            println!("changes ({}):", changes.len());
+            for c in changes {
+                println!("  - {c}");
+            }
+            true
+        }
+        Response::DryRunReport {
+            would_touch,
+            skipped,
+            warnings,
+        } => {
+            println!("Would touch ({}):", would_touch.len());
+            for item in would_touch {
+                println!("  + {item}");
+            }
+            println!("Skipped ({}):", skipped.len());
+            for item in skipped {
+                println!("  ~ {item}");
+            }
+            if !warnings.is_empty() {
+                println!("Warnings ({}):", warnings.len());
+                for w in warnings {
+                    println!("  ! {w}");
+                }
+            }
+            true
+        }
+        Response::Error { code, msg } => {
+            eprintln!("ERROR [{code}]: {msg}");
+            false
+        }
+        Response::Metrics {
+            per_process_bps,
+            ping_ms,
+        } => {
+            println!("ping_ms: {:?}, processes: {}", ping_ms, per_process_bps.len());
+            true
+        }
+    }
+}
+
+fn print_usage() {
+    eprintln!("Usage:");
+    eprintln!("  guard-cli on [--profile balanced|aggressive] [--pid <u32>] [--exe <name.exe>]");
+    eprintln!("  guard-cli off");
+    eprintln!("  guard-cli status");
+    eprintln!("  guard-cli dry-run [--profile balanced|aggressive]");
+    eprintln!("  guard-cli add-protected <exe>");
+    eprintln!("  guard-cli add-throttle <exe> <kbps>");
+}
