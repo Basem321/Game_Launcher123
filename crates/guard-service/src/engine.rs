@@ -3,12 +3,14 @@
 use crate::actuators::{process, qos, registry, services};
 use crate::config::{load_catalog, load_config, load_profiles, save_profiles, ServiceConfig};
 use crate::paths::{log_msg, new_session_id, utc_now_iso, write_atomic_fsync, GuardPaths};
+use crate::telemetry::TelemetrySnapshot;
 use radial_core::guard::{
     Catalog, CatalogEntryKind, GameRef, GuardProfiles, Journal, JournalChange, JournalState,
     PlannedAction, PolicyEngine, ProtectedContext, ProtectedList, RuntimeContext, ThrottleSpec,
 };
 use radial_ipc::{Request, Response};
 use std::fs;
+use std::sync::{Arc, Mutex};
 
 /// Stateful service coordinator protected by a Mutex inside the SCM/IPC server loop.
 pub struct GuardEngine {
@@ -18,6 +20,8 @@ pub struct GuardEngine {
     pub profiles: GuardProfiles,
     active_journal: Option<Journal>,
     session_counter: u64,
+    active_game_exe: Arc<Mutex<Option<String>>>,
+    telemetry: Option<Arc<Mutex<TelemetrySnapshot>>>,
 }
 
 impl GuardEngine {
@@ -36,9 +40,19 @@ impl GuardEngine {
             profiles,
             active_journal: None,
             session_counter: 0,
+            active_game_exe: Arc::new(Mutex::new(None)),
+            telemetry: None,
         };
         engine.recover_open_journal();
         engine
+    }
+
+    pub fn active_game_exe_shared(&self) -> Arc<Mutex<Option<String>>> {
+        Arc::clone(&self.active_game_exe)
+    }
+
+    pub fn set_telemetry(&mut self, telem: Arc<Mutex<TelemetrySnapshot>>) {
+        self.telemetry = Some(telem);
     }
 
     /// Checks `%ProgramData%\RadialGuard\journal.json` at startup and rolls back orphaned changes.
@@ -57,6 +71,7 @@ impl GuardEngine {
             );
             self.active_journal = Some(journal);
             let errs = self.rollback_active();
+        *self.active_game_exe.lock().unwrap() = None;
             if !errs.is_empty() {
                 log_msg(&self.paths.log_file, &format!("Recovery warnings: {}", errs.join("; ")));
             }
@@ -73,6 +88,25 @@ impl GuardEngine {
             Request::DryRun { profile } => self.dry_run(&profile),
             Request::AddUserProtected { exe } => self.add_user_protected(exe),
             Request::AddUserThrottle { exe, kbps } => self.add_user_throttle(exe, kbps),
+            Request::GetMetrics => self.metrics_response(),
+        }
+    }
+
+    fn metrics_response(&self) -> Response {
+        let Some(telem) = &self.telemetry else {
+            return Response::Metrics {
+                per_process_bps: Vec::new(),
+                ping_ms: None,
+                diagnosis: Some("Telemetry not initialized".into()),
+                suggestion: None,
+            };
+        };
+        let snap = telem.lock().unwrap();
+        Response::Metrics {
+            per_process_bps: snap.per_process_bps.clone(),
+            ping_ms: snap.ping_ms,
+            diagnosis: snap.diagnosis.clone(),
+            suggestion: snap.suggestion.clone(),
         }
     }
 
@@ -190,6 +224,7 @@ impl GuardEngine {
         }
 
         let applied = journal.changes.len();
+        *self.active_game_exe.lock().unwrap() = Some(journal.game.exe.clone());
         self.active_journal = Some(journal);
         log_msg(
             &self.paths.log_file,
@@ -215,6 +250,7 @@ impl GuardEngine {
             };
         }
         let errs = self.rollback_active();
+        *self.active_game_exe.lock().unwrap() = None;
         if errs.is_empty() {
             Response::Ack {
                 message: "Guard stopped and all changes rolled back".into(),

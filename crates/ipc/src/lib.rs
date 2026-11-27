@@ -51,6 +51,7 @@ pub enum Request {
         exe: String,
         kbps: u32,
     },
+    GetMetrics,
 }
 
 /// Per-process network rate snapshot carried inside `Response::Metrics`.
@@ -89,6 +90,10 @@ pub enum Response {
     Metrics {
         per_process_bps: Vec<ProcessBps>,
         ping_ms: Option<f64>,
+        #[serde(default)]
+        diagnosis: Option<String>,
+        #[serde(default)]
+        suggestion: Option<String>,
     },
 }
 

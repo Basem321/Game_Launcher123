@@ -5,6 +5,7 @@ mod config;
 mod engine;
 mod paths;
 mod pipe_server;
+mod telemetry;
 
 use engine::GuardEngine;
 use paths::log_msg;
@@ -43,7 +44,12 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     let stop_raw = stop_event.0 as usize;
 
     let engine = Arc::new(Mutex::new(GuardEngine::init_and_recover()));
-    let log_path = engine.lock().unwrap().paths.log_file.clone();
+    let (log_path, active_game_exe) = {
+        let g = engine.lock().unwrap();
+        (g.paths.log_file.clone(), g.active_game_exe_shared())
+    };
+    let telem = telemetry::TelemetryHandle::start(log_path.clone(), active_game_exe);
+    engine.lock().unwrap().set_telemetry(telem.snapshot.clone());
 
     let status_handle = service_control_handler::register(SERVICE_NAME, move |ctl| match ctl {
         ServiceControl::Stop | ServiceControl::Shutdown => {
@@ -66,6 +72,7 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
 
     log_msg(&log_path, "RadialGuard service RUNNING");
     pipe_server::run_pipe_loop(engine.clone(), stop_event);
+    telem.stop();
 
     // Ensure any active session is cleanly rolled back on service stop/shutdown.
     let errs = engine.lock().unwrap().rollback_active();

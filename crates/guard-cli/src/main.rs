@@ -80,6 +80,7 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
         }
         "off" => Ok(Request::Off),
         "status" => Ok(Request::Status),
+        "metrics" => Ok(Request::GetMetrics),
         "dry-run" => {
             let mut profile = String::from("balanced");
             if let Some(first) = rest.first() {
@@ -170,8 +171,29 @@ fn print_response(resp: Response) -> bool {
         Response::Metrics {
             per_process_bps,
             ping_ms,
+            diagnosis,
+            suggestion,
         } => {
-            println!("ping_ms: {:?}, processes: {}", ping_ms, per_process_bps.len());
+            println!(
+                "ping_ms   : {}",
+                ping_ms.map_or_else(|| String::from("n/a"), |p| format!("{p:.1} ms"))
+            );
+            if let Some(d) = diagnosis {
+                println!("diagnosis : {d}");
+            }
+            if let Some(s) = suggestion {
+                println!("suggestion: {s}");
+            }
+            println!("top processes ({}):", per_process_bps.len());
+            for p in per_process_bps {
+                println!(
+                    "  - {:<24} (pid {:>5})  rx={:>7.1} kbps  tx={:>7.1} kbps",
+                    p.exe,
+                    p.pid,
+                    p.rx_bps as f64 / 1000.0,
+                    p.tx_bps as f64 / 1000.0
+                );
+            }
             true
         }
     }
@@ -182,6 +204,7 @@ fn print_usage() {
     eprintln!("  guard-cli on [--profile balanced|aggressive] [--pid <u32>] [--exe <name.exe>]");
     eprintln!("  guard-cli off");
     eprintln!("  guard-cli status");
+    eprintln!("  guard-cli metrics");
     eprintln!("  guard-cli dry-run [--profile balanced|aggressive]");
     eprintln!("  guard-cli add-protected <exe>");
     eprintln!("  guard-cli add-throttle <exe> <kbps>");

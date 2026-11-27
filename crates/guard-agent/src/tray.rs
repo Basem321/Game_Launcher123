@@ -33,6 +33,7 @@ const CMD_ENABLE: usize = 1002;
 const CMD_DISABLE: usize = 1003;
 const CMD_DRY_RUN: usize = 1004;
 const CMD_OPEN_LAUNCHER: usize = 1005;
+const CMD_TELEMETRY: usize = 1007;
 const CMD_EXIT: usize = 1006;
 
 type TrayCtx = (Arc<Mutex<AgentStatus>>, String);
@@ -132,6 +133,7 @@ unsafe extern "system" fn wnd_proc(
                 CMD_ENABLE => toggle_guard(hwnd, true),
                 CMD_DISABLE => toggle_guard(hwnd, false),
                 CMD_DRY_RUN => show_dry_run(hwnd),
+                CMD_TELEMETRY => show_telemetry(hwnd),
                 CMD_OPEN_LAUNCHER => open_launcher(),
                 CMD_EXIT => {
                     let _ = DestroyWindow(hwnd);
@@ -170,6 +172,7 @@ unsafe fn show_context_menu(hwnd: HWND) {
         let _ = AppendMenuW(menu, MF_STRING, CMD_ENABLE, w!("Enable Guard (Balanced)"));
     }
     let _ = AppendMenuW(menu, MF_STRING, CMD_DRY_RUN, w!("Dry-Run Preview..."));
+    let _ = AppendMenuW(menu, MF_STRING, CMD_TELEMETRY, w!("Network Telemetry..."));
     let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN_LAUNCHER, w!("Open Radial Launcher (Ctrl+Alt+R)"));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, w!("Exit Agent"));
@@ -229,6 +232,43 @@ fn show_dry_run(hwnd: HWND) {
                 }
             }
             show_msg(hwnd, "Radial Guard — Dry-Run Preview", &text);
+        }
+        Ok(Response::Error { msg, .. }) | Err(msg) => {
+            show_msg(hwnd, "Radial Guard — Error", &msg);
+        }
+        _ => {}
+    }
+}
+
+fn show_telemetry(hwnd: HWND) {
+    match send_request(Request::GetMetrics) {
+        Ok(Response::Metrics {
+            per_process_bps,
+            ping_ms,
+            diagnosis,
+            suggestion,
+        }) => {
+            let mut text = format!(
+                "Ping: {}\n",
+                ping_ms.map_or_else(|| String::from("n/a"), |p| format!("{p:.1} ms"))
+            );
+            if let Some(d) = diagnosis {
+                text.push_str(&format!("Status: {d}\n"));
+            }
+            if let Some(s) = suggestion {
+                text.push_str(&format!("Suggestion: {s}\n"));
+            }
+            text.push_str(&format!("\nTop Network Consumers ({}):\n", per_process_bps.len()));
+            for p in per_process_bps.iter().take(8) {
+                text.push_str(&format!(
+                    "  {} (pid {}): rx {:.1} / tx {:.1} kbps\n",
+                    p.exe,
+                    p.pid,
+                    p.rx_bps as f64 / 1000.0,
+                    p.tx_bps as f64 / 1000.0
+                ));
+            }
+            show_msg(hwnd, "Radial Guard — Network Telemetry", &text);
         }
         Ok(Response::Error { msg, .. }) | Err(msg) => {
             show_msg(hwnd, "Radial Guard — Error", &msg);

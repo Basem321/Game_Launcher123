@@ -10,11 +10,13 @@ radial-ipc = { path = "../ipc" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 windows-service = "0.8"
+ferrisetw = "1.2"
 
 [dependencies.windows]
 version = "0.62"
 features = [
     "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
