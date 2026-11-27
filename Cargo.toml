@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/core",
+    "crates/ipc",
 ]
 resolver = "2"
 
