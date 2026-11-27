@@ -1,3 +1,5 @@
+import { createPushState, beginPunchClip, updatePushStep, applyPushRecoil } from './push-behavior.js';
+
 const EASE_EDGE = 0.12;
 
 export class StepRunner {
@@ -63,7 +65,12 @@ export class StepRunner {
     host.setYaw(step === 'exit' ? 0.35 : 0, faceLeft);
 
     if (step === 'react') return this.startReact(params, from, to, scaleMult);
-    if (step === 'push') return this.startPush(params, from, to, scaleMult);
+    if (step === 'push') {
+      this.active = createPushState(host, this.player, params, from, to, scaleMult);
+      if (this.active.anticipationRemaining <= 0.001) beginPunchClip(host, this.player, this.active, this.onEvent);
+      host.postBounds(false);
+      return this.active;
+    }
 
     const clipKey = def.steps[step];
     const clipName = def.clips[clipKey];
@@ -109,63 +116,6 @@ export class StepRunner {
     else if (step === 'exit') this.onEvent('exit');
     host.postBounds(step === 'enter' || step === 'reach');
     return this.active;
-  }
-
-  startPush(params, from, to, scaleMult) {
-    const def = this.scene.definition;
-    const timing = def.timing || {};
-    const antSec = Math.max(0, Number(timing.anticipationSeconds) ?? 0.1) * scaleMult;
-    const pushSec = Math.max(0.05, (Number(timing.stepDurationsSeconds?.push) || 0.83) * scaleMult);
-    const clipName = def.clips[def.steps.push];
-    const clip = this.scene.clips.get(clipName);
-    const timeScale = clip && clip.duration > 0
-      ? this.player.clampTimeScale(clip.duration / pushSec, 'push')
-      : 1.0;
-
-    const pushEvents = def.clipEvents?.push;
-    const eventTime = Array.isArray(pushEvents)
-      ? pushEvents.find(e => e.event === 'impact' && typeof e.time === 'number')?.time
-      : undefined;
-    const impactClipTime = typeof eventTime === 'number'
-      ? eventTime
-      : (Number(timing.pushImpactSeconds) || 0.2);
-
-    this.active = {
-      step: 'push',
-      requestId: Number(params.requestId) || 0,
-      duration: antSec + pushSec,
-      elapsed: 0,
-      from,
-      to,
-      action: null,
-      pushClipStarted: false,
-      pushTimeScale: timeScale,
-      impactClipTime,
-      hitStopSeconds: Math.max(0, Number(timing.hitStopSeconds) ?? 0.06),
-      recoilRatio: Math.max(0, Number(timing.recoilRatio) ?? 0.14),
-      hitStopRemaining: 0,
-      recoilRemaining: 0,
-      anticipationTotal: antSec,
-      anticipationRemaining: antSec,
-      impactSent: false,
-      captureSent: false,
-      aborting: false
-    };
-
-    if (antSec <= 0.001) this.beginPunchClip(this.active);
-    this.scene.postBounds(false);
-    return this.active;
-  }
-
-  beginPunchClip(active) {
-    active.pushClipStarted = true;
-    const played = this.player.play(this.scene.definition.steps.push, {
-      loop: false,
-      timeScale: active.pushTimeScale,
-      returnToIdle: true
-    });
-    active.action = played.action;
-    this.onEvent('swing');
   }
 
   startReact(params, from, to, scaleMult) {
@@ -239,7 +189,7 @@ export class StepRunner {
 
     if (active.hitStopRemaining > 0) {
       active.hitStopRemaining -= delta;
-      this.applyPushRecoil(active, delta);
+      applyPushRecoil(host, active, delta);
       return;
     }
 
@@ -250,7 +200,7 @@ export class StepRunner {
     if (active.aborting) {
       host.applyFade(active.elapsed / active.duration);
     } else if (active.step === 'push') {
-      this.updatePush(active, delta);
+      updatePushStep(host, this.player, active, delta, this.onEvent);
     } else {
       this.player.update(delta);
       this.updateWalkPosition(active);
@@ -266,44 +216,6 @@ export class StepRunner {
     }
 
     if (active.elapsed >= active.duration) this.finish();
-  }
-
-  updatePush(active, delta) {
-    const host = this.scene;
-    if (active.anticipationRemaining > 0) {
-      active.anticipationRemaining -= delta;
-      const p = 1 - Math.max(0, active.anticipationRemaining) / Math.max(0.01, active.anticipationTotal);
-      const back = Math.sin(p * Math.PI * 0.5) * host.characterWidthPixels * active.recoilRatio * 0.6;
-      host.screenPosition = { x: active.from.x - back, y: active.from.y };
-      host.updateShadowAndPosition();
-      if (active.anticipationRemaining <= 0) this.beginPunchClip(active);
-      return;
-    }
-
-    if (!active.pushClipStarted) this.beginPunchClip(active);
-    this.player.update(delta);
-    this.applyPushRecoil(active, delta);
-
-    if (!active.impactSent && active.action && active.action.time >= active.impactClipTime) {
-      active.impactSent = true;
-      active.hitStopRemaining = active.hitStopSeconds;
-      active.recoilRemaining = 0.16;
-      this.onEvent('impact', { requestId: active.requestId, actionTime: active.action.time });
-    }
-  }
-
-  applyPushRecoil(active, delta) {
-    const host = this.scene;
-    if (active.recoilRemaining > 0) {
-      active.recoilRemaining = Math.max(0, active.recoilRemaining - delta);
-      const t = active.recoilRemaining / 0.16;
-      const nudge = Math.sin(t * Math.PI) * host.characterWidthPixels * active.recoilRatio;
-      host.screenPosition = { x: active.to.x - nudge, y: active.to.y };
-      host.updateShadowAndPosition();
-    } else if (active.anticipationRemaining <= 0) {
-      host.screenPosition = { ...active.to };
-      host.updateShadowAndPosition();
-    }
   }
 
   updateWalkPosition(active) {

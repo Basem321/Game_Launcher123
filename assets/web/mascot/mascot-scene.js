@@ -1,5 +1,6 @@
 import { MascotAnimation } from './mascot-animation.js';
 import { MascotParticles } from './mascot-particles.js';
+import { collectRig, applyPointingPose, disposeSceneResources } from './mascot-rig.js';
 
 export class MascotScene {
   constructor(THREE, renderer, gltf, definition, renderSettings, onFrame) {
@@ -38,11 +39,10 @@ export class MascotScene {
     this.shadow.position.z = -0.08;
     this.scene.add(this.shadow);
 
-    this.morphs = [];
-    this.materialStates = new Map();
-    this.bones = {};
-    this.collectMorphsAndMaterials();
-    this.collectBones();
+    const rig = collectRig(this.model);
+    this.morphs = rig.morphs;
+    this.materialStates = rig.materialStates;
+    this.bones = rig.bones;
     this.particles = new MascotParticles(THREE, this.scene);
 
     this.disposed = false;
@@ -58,36 +58,6 @@ export class MascotScene {
     this.characterWidthPixels = 40;
     this.resize(this.viewport.w, this.viewport.h, this.viewport.dpr);
     this.animation = new MascotAnimation(this);
-  }
-
-  collectMorphsAndMaterials() {
-    this.model.traverse(object => {
-      if (!object.isMesh) return;
-      if (object.morphTargetDictionary) this.morphs.push(object);
-      const materials = Array.isArray(object.material) ? object.material : [object.material];
-      for (const material of materials) {
-        if (!material || this.materialStates.has(material)) continue;
-        this.materialStates.set(material, {
-          opacity: material.opacity,
-          transparent: material.transparent,
-          color: material.color ? material.color.clone() : null,
-          emissive: material.emissive ? material.emissive.clone() : null
-        });
-      }
-    });
-  }
-
-  collectBones() {
-    const names = new Set([
-      'Torso', 'Head', 'UpperArm.R', 'LowerArm.R', 'Palm1.R',
-      'Index.R', 'Index2.R', 'Index2.R_end',
-      'Middle1.R', 'Middle2.R', 'Ring1.R', 'Ring2.R', 'Thumb.R', 'Thumb2.R'
-    ]);
-    this.model.traverse(object => {
-      if (object.name && names.has(object.name) && !this.bones[object.name]) {
-        this.bones[object.name] = object;
-      }
-    });
   }
 
   setup(message) {
@@ -165,9 +135,7 @@ export class MascotScene {
     return this.THREE.MathUtils.degToRad(normalDeg * (1 - facingUserBlend));
   }
 
-  setYaw(facingUserBlend = 0, faceLeft = false) {
-    this.yawTarget = this.computeYawRadians(facingUserBlend, faceLeft);
-  }
+  setYaw(facingUserBlend = 0, faceLeft = false) { this.yawTarget = this.computeYawRadians(facingUserBlend, faceLeft); }
 
   snapYaw(facingUserBlend = 0, faceLeft = false) {
     this.yawTarget = this.computeYawRadians(facingUserBlend, faceLeft);
@@ -179,15 +147,11 @@ export class MascotScene {
     let diff = (this.yawTarget - current) % (Math.PI * 2);
     if (diff > Math.PI) diff -= Math.PI * 2;
     if (diff < -Math.PI) diff += Math.PI * 2;
-    if (Math.abs(diff) < 0.0005) {
-      this.root.rotation.y = this.yawTarget;
-      return;
-    }
+    if (Math.abs(diff) < 0.0005) { this.root.rotation.y = this.yawTarget; return; }
     const smoothSec = Math.max(0.02, Number(this.definition.timing?.yawSmoothSeconds) || 0.15);
     const alpha = delta > 0 ? 1 - Math.exp(-delta / smoothSec) : 0.25;
     const maxStep = this.THREE.MathUtils.degToRad(19.5);
-    const step = Math.max(-maxStep, Math.min(maxStep, diff * alpha));
-    this.root.rotation.y = current + step;
+    this.root.rotation.y = current + Math.max(-maxStep, Math.min(maxStep, diff * alpha));
   }
 
   postBounds(canPoke) {
@@ -197,12 +161,8 @@ export class MascotScene {
     const w = Math.max(44, this.characterWidthPixels * 1.35);
     const h = Math.max(60, this.characterHeightPixels * 1.15);
     window.chrome?.webview?.postMessage({
-      type: 'mascot.bounds',
-      x: this.screenPosition.x - w * 0.5,
-      y: this.screenPosition.y - h,
-      w,
-      h,
-      canPoke: !!canPoke && this.root.visible
+      type: 'mascot.bounds', x: this.screenPosition.x - w * 0.5, y: this.screenPosition.y - h,
+      w, h, canPoke: !!canPoke && this.root.visible
     });
   }
 
@@ -255,38 +215,8 @@ export class MascotScene {
     }
   }
 
-  alignBoneTowardWorld(bone, childBone, targetWorldDir, strength) {
-    if (!bone || !childBone || strength <= 0.001) return;
-    const p0 = new this.THREE.Vector3();
-    const p1 = new this.THREE.Vector3();
-    bone.getWorldPosition(p0);
-    childBone.getWorldPosition(p1);
-    const currentWorldDir = p1.sub(p0);
-    if (currentWorldDir.lengthSq() < 1e-8) return;
-    currentWorldDir.normalize();
-    const deltaWorldQuat = new this.THREE.Quaternion().setFromUnitVectors(currentWorldDir, targetWorldDir.clone().normalize());
-    const parentWorldQuat = new this.THREE.Quaternion();
-    if (bone.parent) bone.parent.getWorldQuaternion(parentWorldQuat);
-    const currentWorldQuat = new this.THREE.Quaternion();
-    bone.getWorldQuaternion(currentWorldQuat);
-    const targetLocalQuat = parentWorldQuat.invert().multiply(deltaWorldQuat.multiply(currentWorldQuat));
-    bone.quaternion.slerp(targetLocalQuat, strength);
-    bone.updateMatrixWorld(true);
-  }
-
   applyPointingPose(strength, elapsed) {
-    if (strength <= 0.001) return;
-    this.root.updateMatrixWorld(true);
-    const wagX = Math.sin(elapsed * 10) * 0.1;
-    const wagY = Math.sin(elapsed * 5) * 0.05;
-    this.alignBoneTowardWorld(this.bones['UpperArm.R'], this.bones['LowerArm.R'], new this.THREE.Vector3(0.32, 0.05, 0.94), strength);
-    this.alignBoneTowardWorld(this.bones['LowerArm.R'], this.bones['Palm1.R'], new this.THREE.Vector3(0.22 + wagX * 0.4, 0.28 + wagY, 0.94), strength);
-    this.alignBoneTowardWorld(this.bones['Index.R'], this.bones['Index2.R'], new this.THREE.Vector3(0.16 + wagX * 0.6, 0.30 + wagY, 0.94), strength);
-    this.alignBoneTowardWorld(this.bones['Index2.R'], this.bones['Index2.R_end'], new this.THREE.Vector3(0.16 + wagX * 0.6, 0.30 + wagY, 0.94), strength);
-    for (const name of ['Middle1.R', 'Middle2.R', 'Ring1.R', 'Ring2.R', 'Thumb.R', 'Thumb2.R']) {
-      const b = this.bones[name];
-      if (b) b.rotation.z += 1.35 * strength;
-    }
+    applyPointingPose(this.THREE, this.root, this.bones, strength, elapsed);
   }
 
   updateSteam(delta, emitting) {
@@ -303,28 +233,7 @@ export class MascotScene {
     this.particles.dispose();
     this.animation.dispose();
     this.mixer.uncacheRoot(this.model);
-    const geometries = new Set();
-    const materials = new Set(this.materialStates.keys());
-    const textures = new Set();
-    const collectTexture = v => { if (v?.isTexture) textures.add(v); else if (Array.isArray(v)) v.forEach(collectTexture); };
-    this.scene.traverse(obj => {
-      if (obj.geometry) geometries.add(obj.geometry);
-      const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const m of list) {
-        if (!m) continue;
-        materials.add(m);
-        Object.values(m).forEach(collectTexture);
-        Object.values(m.uniforms || {}).forEach(u => collectTexture(u?.value));
-      }
-      obj.skeleton?.dispose?.();
-    });
-    textures.forEach(t => t.dispose());
-    materials.forEach(m => m.dispose());
-    geometries.forEach(g => g.dispose());
-    this.renderer.renderLists.dispose();
-    this.renderer.dispose();
-    this.renderer.forceContextLoss();
-    this.renderer.domElement.width = this.renderer.domElement.height = 1;
+    disposeSceneResources(this.scene, this.renderer, this.materialStates);
     this.root.clear();
     this.scene.clear();
   }

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'">
+  <title>Mascot Tuning Preview (Debug Only)</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0b0816; color: #f3e8ff; font: 12px/1.4 Segoe UI, sans-serif; }
+    #stage, #mockOverlay { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #mockOverlay { pointer-events: none; }
+    #panel { position: fixed; left: 12px; top: 12px; width: 290px; background: #140f24dd; border: 1px solid #6b46c188; border-radius: 10px; padding: 10px; backdrop-filter: blur(8px); }
+    #panel h3 { margin: 0 0 8px; font-size: 13px; color: #d8b4fe; }
+    .btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
+    button { background: #261b47; color: #f3e8ff; border: 1px solid #7c3aed66; border-radius: 5px; padding: 5px 4px; cursor: pointer; font-size: 11px; }
+    button:hover { background: #3b286d; }
+    button.wide { grid-column: span 2; background: #4c1d95; }
+    .row { display: grid; grid-template-columns: 112px 1fr 44px; align-items: center; gap: 6px; margin: 4px 0; }
+    input[type=range] { width: 100%; accent-color: #a855f7; }
+    #hud { position: fixed; right: 12px; top: 12px; background: #140f24dd; border: 1px solid #6b46c188; border-radius: 8px; padding: 8px 10px; min-width: 230px; font-family: Consolas, monospace; font-size: 11px; }
+    #jsonOut { width: 100%; height: 76px; margin-top: 6px; background: #090611; color: #c4b5fd; border: 1px solid #4c1d95; border-radius: 5px; font: 10px/1.3 Consolas, monospace; padding: 4px; resize: none; }
+    #status { color: #86efac; font-size: 11px; margin-top: 4px; min-height: 15px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "./lib/three.module.js", "three/addons/": "./lib/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="mockOverlay"></canvas>
+  <canvas id="stage"></canvas>
+  <div id="panel">
+    <h3>Mascot Tuning Preview</h3>
+    <div class="btns" id="stepButtons">
+      <button data-step="enter">Enter</button>
+      <button data-step="reach">Reach</button>
+      <button data-step="push">Push</button>
+      <button data-step="walkAway">WalkAway</button>
+      <button data-step="wait">Wait</button>
+      <button data-step="react">React</button>
+      <button data-step="exit">Exit</button>
+      <button id="pokeBtn">Poke</button>
+      <button id="runSeqBtn" class="wide">Run Sequence</button>
+      <button id="copyJsonBtn" class="wide">Copy tuning JSON</button>
+    </div>
+    <div id="sliders"></div>
+    <textarea id="jsonOut" readonly></textarea>
+    <div id="status">Loading character.glb...</div>
+  </div>
+  <div id="hud">HUD waiting...</div>
+  <script type="module" src="./preview.js"></script>
+</body>
+</html>

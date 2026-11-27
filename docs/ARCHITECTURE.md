@@ -88,16 +88,30 @@ flowchart TD
   `CoreWebView2Environment` and `%APPDATA%\RadialLauncher\WebView2` profile. The
   mascot maps only `mascot.local` to `assets/web/mascot`; other hosts are canceled.
 - `mascot.html` uses transparent HTML/CSS and restrictive CSP. Three.js 0.186.1,
-  the GLB, JSON, and five imported loader/support modules are local; there is no CDN
-  or other network dependency. Runtime clip names are validated against the GLB.
-- Animation uses elapsed time, a 60 FPS cap, pixel ratio ≤1.5, antialiasing off, and
-  no idle render loop. Dispose releases geometries, materials, textures, render lists,
-  the WebGL context, and the control; an idle stage is disposed after 60 seconds.
+  the GLB, JSON, and local ES modules (`clip-player.js`, `step-runner.js`,
+  `angry-behavior.js`, `push-behavior.js`, `render-loop.js`, `mascot-rig.js`,
+  `mascot-particles.js`, and lazy `?debug=1` `debug-capture.js`) have no CDN or
+  network dependency. `preview.html` is a standalone debug-only tuning page not
+  loaded by the app. Runtime clip names are validated against the GLB.
+- Animation uses crossfaded actions (`fadeSeconds` from `character.json`),
+  distance-coupled walk speeds/strides, exponential yaw smoothing (`~0.15s`,
+  `<20°`/frame), `action.time`-driven push impact with `60ms` hit-stop and
+  recoil, `timeScale` clamped to `[0.8, 1.25]`, integer VSync frame pacing
+  (`n = max(1, round(refreshHz / 60))`), pixel ratio ≤1.5, antialiasing off,
+  and no idle render loop. Dispose releases geometries, materials, textures,
+  render lists, the WebGL context, and the control; an idle stage is disposed
+  after 60 seconds.
 - C#→JS messages: `mascot.setup` carries `{viewport:{w,h,dpr},wheel:{cx,cy,r},button:{x,y,w,h},spinDirection}`;
-  `mascot.play` carries `{step,params:{requestId}}`; `mascot.abort` carries the abort
-  step and request id; `mascot.dispose` ends the scene. JS→C# replies include
-  `mascot.ready`, `mascot.event{name:"impact"}`, `mascot.stepDone{step,requestId}`,
-  and `mascot.error{message}`; metrics, phases, first-frame, and disposed are diagnostics.
+  `mascot.play` carries `{step,params:{requestId}}`; `mascot.poke` triggers (or
+  interrupts) the angry poke reaction; `mascot.cancelAngry` interrupts an active
+  angry reaction; `mascot.abort` carries the abort step and request id;
+  `mascot.dispose` ends the scene. JS→C# replies include `mascot.ready`,
+  `mascot.event{name}` (`footstep|impact|appear|reach|swing|celebrate|surprise|exit|bye|angry|taunt|idleChirp`),
+  `mascot.bounds{x,y,w,h,canPoke}`, `mascot.stepDone{step,requestId}`, and
+  `mascot.error{message}`; metrics, phases, first-frame, and disposed are
+  diagnostics. `MascotSoundMap` (`sounds.json`) resolves semantic event names to
+  embedded WAVs, probabilities, cooldowns, and gates `taunt` behind
+  `AppSettings.MascotEasterEggVoice`.
 - `WebViewMascotStage` implements the pure Core interface; `MascotSpinWheelAdapter`
   wraps the existing wheel animator. Input cancellation, close, and stage failures
   abort the mascot and preserve the normal spin result; mouse movement and duplicate
