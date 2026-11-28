@@ -30,6 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThre
 #[derive(Debug, Clone, Default)]
 pub struct AgentStatus {
     pub active: bool,
+    pub rollback_pending: bool,
     pub game_exe: Option<String>,
     pub profile: String,
     pub last_note: Option<String>,
@@ -104,11 +105,15 @@ pub fn spawn_detector(
                             st.game_exe = Some(exe);
                             st.profile = profile.clone();
                             st.last_note = Some(message);
+                            drop(st);
+                            refresh_service_state(&status);
                         }
                         Ok(Response::Error { msg, .. }) | Err(msg) => {
                             let mut st = status.lock().unwrap();
                             st.last_note = Some(format!("Activate failed: {msg}"));
                             debounce.force_reset();
+                            drop(st);
+                            refresh_service_state(&status);
                         }
                         _ => {}
                     }
@@ -120,10 +125,14 @@ pub fn spawn_detector(
                             st.active = false;
                             st.game_exe = None;
                             st.last_note = Some(message);
+                            drop(st);
+                            refresh_service_state(&status);
                         }
                         Ok(Response::Error { msg, .. }) | Err(msg) => {
                             let mut st = status.lock().unwrap();
                             st.last_note = Some(format!("Deactivate failed: {msg}"));
+                            drop(st);
+                            refresh_service_state(&status);
                         }
                         _ => {}
                     }
@@ -190,6 +199,28 @@ fn foreground_pid() -> Option<u32> {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
     (pid != 0).then_some(pid)
+}
+
+fn refresh_service_state(status: &Arc<Mutex<AgentStatus>>) {
+    if let Ok(Response::Status {
+        active,
+        profile,
+        game_exe,
+        rollback_pending,
+        ..
+    }) = send_request(Request::Status)
+    {
+        if let Ok(mut state) = status.lock() {
+            state.active = active;
+            state.rollback_pending = rollback_pending;
+            state.game_exe = game_exe;
+            if let Some(profile) = profile {
+                state.profile = profile;
+            }
+            state.last_note = rollback_pending
+                .then(|| "Rollback pending; run guard-cli recover".into());
+        }
+    }
 }
 
 fn snapshot_processes() -> HashMap<u32, String> {

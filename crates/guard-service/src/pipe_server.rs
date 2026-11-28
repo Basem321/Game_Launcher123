@@ -3,7 +3,7 @@
 use crate::engine::GuardEngine;
 use crate::paths::log_msg;
 use radial_core::guard::ProtectedList;
-use radial_ipc::{read_frame, write_frame, PIPE_NAME, PROTOCOL_VERSION, RequestEnvelope, Response};
+use radial_ipc::{read_frame, write_frame, PIPE_NAME, PROTOCOL_VERSION, RequestEnvelope, Response, MAX_FRAME_BYTES};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::os::windows::ffi::OsStrExt;
@@ -19,12 +19,12 @@ use windows::Win32::Security::Authorization::{
 };
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX,
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX,
 };
 use windows::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-    PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT,
+    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
     CreateEventW, OpenProcess, QueryFullProcessImageNameW, WaitForMultipleObjects, INFINITE,
@@ -125,6 +125,11 @@ fn handle_client(pipe: HANDLE, engine: &Arc<Mutex<GuardEngine>>) {
                 code: "BAD_VERSION".into(),
                 msg: format!("unsupported protocol version {}", env.v),
             }
+        } else if let Err(reason) = env.kind.validate() {
+            Response::Error {
+                code: "BAD_REQUEST".into(),
+                msg: reason.into(),
+            }
         } else {
             engine.lock().unwrap().handle(env.kind)
         };
@@ -189,11 +194,11 @@ fn create_server_pipe(sddl: &str) -> Result<HANDLE, String> {
     let handle = unsafe {
         CreateNamedPipeW(
             PCWSTR(name_w.as_ptr()),
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
-            64 * 1024,
-            64 * 1024,
+            MAX_FRAME_BYTES as u32,
+            MAX_FRAME_BYTES as u32,
             0,
             Some(&sa as *const _),
         )

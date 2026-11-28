@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
 pub const PIPE_NAME: &str = r"\\.\pipe\RadialGuard";
+pub const AGENT_PIPE_NAME: &str = r"\\.\pipe\RadialGuardAgent";
 pub const PROTOCOL_VERSION: u8 = 1;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 
@@ -54,6 +55,33 @@ pub enum Request {
     Recover,
     RecoverForceClear,
     GetMetrics,
+}
+
+impl Request {
+    /// Rejects executable paths at the wire boundary; actuator targets are executable names only.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let exe = match self {
+            Self::GameStarted { exe, .. }
+            | Self::AddUserProtected { exe }
+            | Self::AddUserThrottle { exe, .. } => Some(exe),
+            _ => None,
+        };
+        if exe.is_some_and(|name| {
+            name.trim().is_empty() || name.contains(['\\', '/', ':']) || name != name.trim()
+        }) {
+            return Err("exe must be a file name without a path");
+        }
+        let profile = match self {
+            Self::GameStarted { profile, .. } | Self::DryRun { profile } => Some(profile),
+            _ => None,
+        };
+        if profile.is_some_and(|name| {
+            name.trim().is_empty() || name.contains(['\\', '/', ':']) || name != name.trim()
+        }) {
+            return Err("profile must be a name, not a path");
+        }
+        Ok(())
+    }
 }
 
 /// Per-process network rate snapshot carried inside `Response::Metrics`.
@@ -190,5 +218,29 @@ mod tests {
         let mut cur = Cursor::new(buf);
         let decoded: Response = read_frame(&mut cur).unwrap();
         assert_eq!(decoded, resp);
+    }
+
+    #[test]
+    fn request_validation_rejects_paths_but_accepts_executable_names() {
+        assert!(Request::GameStarted {
+            pid: 42,
+            exe: "game.exe".into(),
+            profile: "balanced".into(),
+        }
+        .validate()
+        .is_ok());
+        for exe in [r"C:\Games\game.exe", r"..\game.exe", "/tmp/game.exe"] {
+            assert!(Request::AddUserThrottle {
+                exe: exe.into(),
+                kbps: 256,
+            }
+            .validate()
+            .is_err());
+        }
+        assert!(Request::DryRun {
+            profile: r"C:\profile.json".into(),
+        }
+        .validate()
+        .is_err());
     }
 }

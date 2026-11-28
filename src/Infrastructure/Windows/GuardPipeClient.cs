@@ -9,13 +9,13 @@ using System.Threading.Tasks;
 namespace RadialLauncher.Infrastructure.Windows;
 
 /// <summary>
-/// Fire-and-forget IPC client for the RadialGuard Named Pipe service.
+/// Fire-and-forget IPC client for the per-user RadialGuard agent pipe.
 /// Uses the same 4-byte LE length-prefixed JSON framing as the Rust crates/ipc.
 /// Never blocks the UI thread; errors are silently swallowed (Guard is optional).
 /// </summary>
 public static class GuardPipeClient
 {
-    private const string PipeName = "RadialGuard";
+    private const string PipeName = "RadialGuardAgent";
     private const int ConnectTimeoutMs = 500;
     private const int MaxFrameBytes = 64 * 1024;
 

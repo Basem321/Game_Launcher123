@@ -1,5 +1,8 @@
 //! Lightweight Win32 tray icon + global hotkey (`Ctrl+Alt+R`) for `guard-agent`.
 
+mod actions;
+mod rollback;
+
 use crate::detector::AgentStatus;
 use crate::library::{load_user_prefs, user_prefs_path};
 use crate::pipe_client::send_request;
@@ -21,9 +24,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW, MessageBoxW, PostQuitMessage,
     RegisterClassW, SetForegroundWindow, TrackPopupMenu, TranslateMessage, CW_USEDEFAULT,
-    IDI_SHIELD, MB_ICONINFORMATION, MB_OK, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, WINDOW_EX_STYLE, WM_APP, WM_COMMAND, WM_DESTROY, WM_HOTKEY, WM_RBUTTONUP,
-    WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    IDI_SHIELD, IDI_WARNING, MB_ICONINFORMATION, MB_OK, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
+    SetTimer, KillTimer, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WINDOW_EX_STYLE, WM_APP, WM_COMMAND,
+    WM_DESTROY, WM_HOTKEY, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -35,6 +38,8 @@ const CMD_DRY_RUN: usize = 1004;
 const CMD_OPEN_LAUNCHER: usize = 1005;
 const CMD_TELEMETRY: usize = 1007;
 const CMD_EXIT: usize = 1006;
+const CMD_RECOVER: usize = 1008;
+const TIMER_STATUS_ICON: usize = 1;
 
 type TrayCtx = (Arc<Mutex<AgentStatus>>, String);
 static TRAY_STATE: OnceLock<Mutex<Option<TrayCtx>>> = OnceLock::new();
@@ -49,6 +54,9 @@ pub fn run_tray(status: Arc<Mutex<AgentStatus>>, profile: String) -> Result<(), 
     unsafe {
         let cell = TRAY_STATE.get_or_init(|| Mutex::new(None));
         *cell.lock().unwrap() = Some((status, profile));
+        rollback::refresh_status_from_service();
+        let pending_at_start = with_tray_state(|(st, _)| st.lock().unwrap().rollback_pending)
+            .unwrap_or(false);
         let hinst: HINSTANCE = GetModuleHandleW(None)
             .map_err(|e| format!("GetModuleHandleW failed: {e}"))?
             .into();
@@ -83,13 +91,18 @@ pub fn run_tray(status: Arc<Mutex<AgentStatus>>, profile: String) -> Result<(), 
             uID: 1,
             uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
             uCallbackMessage: WM_TRAY,
-            hIcon: LoadIconW(None, IDI_SHIELD).unwrap_or_default(),
+            hIcon: LoadIconW(
+                None,
+                if pending_at_start { IDI_WARNING } else { IDI_SHIELD },
+            )
+            .unwrap_or_default(),
             ..Default::default()
         };
         let tip = to_wide("Radial Guard Agent (Ctrl+Alt+R)");
         let copy_len = tip.len().min(nid.szTip.len());
         nid.szTip[..copy_len].copy_from_slice(&tip[..copy_len]);
         let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+        let _ = SetTimer(Some(hwnd), TIMER_STATUS_ICON, 1000, None);
 
         // Global hotkey: Ctrl+Alt+R to open Radial Launcher
         let _ = RegisterHotKey(Some(hwnd), HOTKEY_OPEN_LAUNCHER, MOD_CONTROL | MOD_ALT, b'R' as u32);
@@ -101,6 +114,7 @@ pub fn run_tray(status: Arc<Mutex<AgentStatus>>, profile: String) -> Result<(), 
         }
 
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_OPEN_LAUNCHER);
+        let _ = KillTimer(Some(hwnd), TIMER_STATUS_ICON);
         let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
         if let Some(cell) = TRAY_STATE.get() {
             *cell.lock().unwrap() = None;
@@ -132,14 +146,21 @@ unsafe extern "system" fn wnd_proc(
             match wparam.0 & 0xFFFF {
                 CMD_ENABLE => toggle_guard(hwnd, true),
                 CMD_DISABLE => toggle_guard(hwnd, false),
-                CMD_DRY_RUN => show_dry_run(hwnd),
-                CMD_TELEMETRY => show_telemetry(hwnd),
+                CMD_DRY_RUN => actions::show_dry_run(hwnd),
+                CMD_TELEMETRY => actions::show_telemetry(hwnd),
+                CMD_RECOVER => rollback::retry_recovery(hwnd),
                 CMD_OPEN_LAUNCHER => open_launcher(),
                 CMD_EXIT => {
                     let _ = DestroyWindow(hwnd);
                 }
                 _ => {}
             }
+            LRESULT(0)
+        }
+        WM_TIMER => {
+            let pending = with_tray_state(|(st, _)| st.lock().unwrap().rollback_pending)
+                .unwrap_or(false);
+            rollback::update_tray_icon(hwnd, pending);
             LRESULT(0)
         }
         WM_DESTROY => {
@@ -152,13 +173,17 @@ unsafe extern "system" fn wnd_proc(
 
 unsafe fn show_context_menu(hwnd: HWND) {
     let Ok(menu) = CreatePopupMenu() else { return };
-    let (active, game_exe) = with_tray_state(|(st, _)| {
+    rollback::refresh_status_from_service();
+    let (active, game_exe, rollback_pending) = with_tray_state(|(st, _)| {
         let g = st.lock().unwrap();
-        (g.active, g.game_exe.clone())
+        (g.active, g.game_exe.clone(), g.rollback_pending)
     })
-    .unwrap_or((false, None));
+    .unwrap_or((false, None, false));
+    rollback::update_tray_icon(hwnd, rollback_pending);
 
-    let label = if active {
+    let label = if rollback_pending {
+        String::from("Radial Guard: ROLLBACK PENDING — recovery required")
+    } else if active {
         format!("Radial Guard: ACTIVE ({})", game_exe.unwrap_or_else(|| "manual".into()))
     } else {
         String::from("Radial Guard: Idle")
@@ -166,7 +191,9 @@ unsafe fn show_context_menu(hwnd: HWND) {
     let label_w = to_wide(&label);
     let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, CMD_STATUS, PCWSTR(label_w.as_ptr()));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-    if active {
+    if rollback_pending {
+        let _ = AppendMenuW(menu, MF_STRING, CMD_RECOVER, w!("Retry rollback"));
+    } else if active {
         let _ = AppendMenuW(menu, MF_STRING, CMD_DISABLE, w!("Disable Guard"));
     } else {
         let _ = AppendMenuW(menu, MF_STRING, CMD_ENABLE, w!("Enable Guard (Balanced)"));
@@ -204,74 +231,10 @@ fn toggle_guard(hwnd: HWND, enable: bool) {
                 g.game_exe = enable.then(|| String::from("manual-tray.exe"));
                 g.last_note = Some(message);
             });
+            rollback::refresh_status_from_service();
         }
         Ok(Response::Error { msg, .. }) | Err(msg) => {
             show_msg(hwnd, "Radial Guard", &msg);
-        }
-        _ => {}
-    }
-}
-
-fn show_dry_run(hwnd: HWND) {
-    let profile = with_tray_state(|(_, p)| p.clone())
-        .unwrap_or_else(|| String::from("balanced"));
-    match send_request(Request::DryRun { profile }) {
-        Ok(Response::DryRunReport {
-            would_touch,
-            skipped,
-            ..
-        }) => {
-            let mut text = format!("Would touch ({}):\n", would_touch.len());
-            for item in &would_touch {
-                text.push_str(&format!("  + {item}\n"));
-            }
-            if !skipped.is_empty() {
-                text.push_str(&format!("\nSkipped ({}):\n", skipped.len()));
-                for item in &skipped {
-                    text.push_str(&format!("  ~ {item}\n"));
-                }
-            }
-            show_msg(hwnd, "Radial Guard — Dry-Run Preview", &text);
-        }
-        Ok(Response::Error { msg, .. }) | Err(msg) => {
-            show_msg(hwnd, "Radial Guard — Error", &msg);
-        }
-        _ => {}
-    }
-}
-
-fn show_telemetry(hwnd: HWND) {
-    match send_request(Request::GetMetrics) {
-        Ok(Response::Metrics {
-            per_process_bps,
-            ping_ms,
-            diagnosis,
-            suggestion,
-        }) => {
-            let mut text = format!(
-                "Ping: {}\n",
-                ping_ms.map_or_else(|| String::from("n/a"), |p| format!("{p:.1} ms"))
-            );
-            if let Some(d) = diagnosis {
-                text.push_str(&format!("Status: {d}\n"));
-            }
-            if let Some(s) = suggestion {
-                text.push_str(&format!("Suggestion: {s}\n"));
-            }
-            text.push_str(&format!("\nTop Network Consumers ({}):\n", per_process_bps.len()));
-            for p in per_process_bps.iter().take(8) {
-                text.push_str(&format!(
-                    "  {} (pid {}): rx {:.1} / tx {:.1} kbps\n",
-                    p.exe,
-                    p.pid,
-                    p.rx_bps as f64 / 1000.0,
-                    p.tx_bps as f64 / 1000.0
-                ));
-            }
-            show_msg(hwnd, "Radial Guard — Network Telemetry", &text);
-        }
-        Ok(Response::Error { msg, .. }) | Err(msg) => {
-            show_msg(hwnd, "Radial Guard — Error", &msg);
         }
         _ => {}
     }

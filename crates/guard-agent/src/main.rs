@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 mod detector;
+mod agent_pipe_server;
 mod library;
 mod pipe_client;
 mod scorer;
@@ -35,6 +36,7 @@ fn main() {
         ..Default::default()
     }));
 
+    let _pipe_server = agent_pipe_server::spawn(Arc::clone(&stop), Arc::clone(&status));
     let handle = detector::spawn_detector(Arc::clone(&stop), Arc::clone(&status), profile.clone());
     let _ = tray::run_tray(status, profile);
 
