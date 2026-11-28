@@ -149,6 +149,19 @@ try {
     if ($bitsJob) { Remove-BitsTransfer -BitsJob $bitsJob -ErrorAction SilentlyContinue }
     Get-BitsTransfer -Name $TestJobName -ErrorAction SilentlyContinue | Remove-BitsTransfer -ErrorAction SilentlyContinue
     Remove-Item $TemporaryDownloadPath -Force -ErrorAction SilentlyContinue
+    $bitsBaseline = $baselineSvc['BITS']
+    $bitsCurrent = Get-Service BITS
+    if ($bitsBaseline.State -eq 'Stopped' -and $bitsCurrent.Status -ne 'Stopped') {
+        Stop-Service BITS -Force -ErrorAction Stop
+        (Get-Service BITS).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20))
+    } elseif ($bitsBaseline.State -eq 'Running' -and $bitsCurrent.Status -ne 'Running') {
+        Start-Service BITS -ErrorAction Stop
+        (Get-Service BITS).WaitForStatus('Running', [TimeSpan]::FromSeconds(20))
+    }
+    $bitsRestored = (Get-ServiceSnapshot)['BITS']
+    $bitsMatch = ($bitsBaseline.State -eq $bitsRestored.State) -and ($bitsBaseline.StartMode -eq $bitsRestored.StartMode) -and ($bitsBaseline.Delayed -eq $bitsRestored.Delayed)
+    Log ("BITS RESTORED: State=$($bitsRestored.State) StartMode=$($bitsRestored.StartMode) Delayed=$($bitsRestored.Delayed) Match=$bitsMatch")
+    if (-not $bitsMatch) { throw 'BITS did not return to its recorded baseline after the download test.' }
 }
 
 Log "===== STEP 7: Kill-9 Recovery Test ====="
