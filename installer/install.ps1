@@ -27,10 +27,20 @@ $existingCli = Join-Path $installDir 'guard-cli.exe'
 $existingSvc = Get-Service $svcName -ErrorAction SilentlyContinue
 if ($existingSvc) {
     if ($existingSvc.Status -eq 'Running' -and (Test-Path $existingCli)) {
-        & $existingCli off 2>$null | Out-Null
+        $offOutput = & $existingCli off 2>&1
+        $offText = $offOutput -join [Environment]::NewLine
+        if ($offText -match '(?i)access denied') { throw "STOP: guard-cli off reported Access denied: $offText" }
+        if ($LASTEXITCODE -ne 0) { throw "guard-cli off failed; installation stopped to preserve the current journal: $offText" }
     }
-    sc.exe stop $svcName 2>$null | Out-Null
+    $stopOutput = & sc.exe stop $svcName 2>&1
+    $stopText = $stopOutput -join [Environment]::NewLine
+    if ($stopText -match '(?i)access denied') { throw "STOP: sc stop reported Access denied: $stopText" }
+    if ($LASTEXITCODE -ne 0 -and (Get-Service $svcName).Status -eq 'Running') {
+        throw "sc stop failed; refusing to overwrite a running service: $stopText"
+    }
     Start-Sleep 2
+    $stopped = Get-Service $svcName
+    if ($stopped.Status -ne 'Stopped') { throw "RadialGuard did not stop (Status=$($stopped.Status)); refusing to overwrite binaries." }
 }
 
 # Copy binaries into Program Files
@@ -88,9 +98,13 @@ if (-not $existingSvc) {
     if ($LASTEXITCODE -ne 0) { throw "sc config failed: $out" }
 }
 
-sc.exe description $svcName "Pauses or throttles background network hogs while a game is running." | Out-Null
+$descriptionOut = & sc.exe description $svcName "Pauses or throttles background network hogs while a game is running." 2>&1
+if (($descriptionOut -join [Environment]::NewLine) -match '(?i)access denied') { throw "STOP: sc description reported Access denied: $descriptionOut" }
+if ($LASTEXITCODE -ne 0) { throw "sc description failed: $descriptionOut" }
 # Failure actions: restart after 2s / 2s / 5s (counter resets after 60s)
-sc.exe failure $svcName reset= 60 actions= restart/2000/restart/2000/restart/5000 | Out-Null
+$failureOut = & sc.exe failure $svcName reset= 60 actions= restart/2000/restart/2000/restart/5000 2>&1
+if (($failureOut -join [Environment]::NewLine) -match '(?i)access denied') { throw "STOP: sc failure reported Access denied: $failureOut" }
+if ($LASTEXITCODE -ne 0) { throw "sc failure configuration failed: $failureOut" }
 
 $startOut = sc.exe start $svcName 2>&1
 if ($LASTEXITCODE -ne 0) { throw "sc start failed: $startOut" }

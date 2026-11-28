@@ -2,6 +2,10 @@
 <#
 .SYNOPSIS  End-to-end M1 verification: install, idle RAM, dry-run, A/B ping vs BITS download, and kill-9 recovery.
 #>
+param(
+    [string]$TestJobName = 'RadialGuardM1Test',
+    [string]$TemporaryDownloadPath = (Join-Path $env:TEMP 'radialguard_m1_bits_test.bin')
+)
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
 $cli  = Join-Path $env:ProgramFiles 'RadialGuard\guard-cli.exe'
@@ -12,6 +16,19 @@ $doRegPath = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'
 function Log($msg) {
     $ts = Get-Date -Format 'HH:mm:ss'
     Write-Host "$ts  $msg"
+}
+
+function Invoke-GuardCli([string[]]$CliArgs) {
+    $output = & $cli @CliArgs 2>&1
+    $exitCode = $LASTEXITCODE
+    $text = $output -join [Environment]::NewLine
+    if ($text -match '(?i)access denied') {
+        throw "STOP: guard-cli reported Access denied: $text"
+    }
+    if ($exitCode -ne 0) {
+        throw "guard-cli $($CliArgs -join ' ') failed (exit $exitCode): $text"
+    }
+    return $output
 }
 
 function Get-ServiceSnapshot {
@@ -85,7 +102,7 @@ if ($proc) {
 }
 
 Log "===== STEP 3: Dry-Run ====="
-& $cli dry-run --profile balanced
+Invoke-GuardCli @('dry-run', '--profile', 'balanced')
 
 Log "===== STEP 4: Baseline Snapshot ====="
 $baselineSvc = Get-ServiceSnapshot
@@ -97,8 +114,8 @@ foreach ($k in $catalogServices) {
 Log ("BASELINE  DO Reg: DODownloadMode=$($baselineReg.DODownloadMode) DOMaxUploadBandwidth=$($baselineReg.DOMaxUploadBandwidth)")
 
 Log "===== STEP 5: On/Status/Off Cycle ====="
-& $cli on --profile balanced --pid $PID --exe test-game.exe
-& $cli status
+Invoke-GuardCli @('on', '--profile', 'balanced', '--pid', "$PID", '--exe', 'test-game.exe')
+Invoke-GuardCli @('status')
 $activeSvc = Get-ServiceSnapshot
 $activeReg = Get-DoRegSnapshot
 foreach ($k in $catalogServices) {
@@ -106,37 +123,36 @@ foreach ($k in $catalogServices) {
     if ($s) { Log ("ACTIVE    $($s.Name): State=$($s.State) StartMode=$($s.StartMode) Delayed=$($s.Delayed)") }
 }
 Log ("ACTIVE    DO Reg: DODownloadMode=$($activeReg.DODownloadMode) DOMaxUploadBandwidth=$($activeReg.DOMaxUploadBandwidth)")
-& $cli off
+Invoke-GuardCli @('off')
 
 Log "===== STEP 6: A/B Ping Test (BITS 25MB download) ====="
-$tmpFile = Join-Path $env:TEMP 'radialguard_m1_bits_test.bin'
-Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
+Remove-Item $TemporaryDownloadPath -Force -ErrorAction SilentlyContinue
 $pingIdle = Measure-PingStats '1.1.1.1' 12
 Log ("PING [IDLE / NO DOWNLOAD]   min=$($pingIdle.Min)ms avg=$($pingIdle.Avg)ms p95=$($pingIdle.P95)ms max=$($pingIdle.Max)ms loss=$($pingIdle.Loss)")
 
 # Ensure BITS is running and start an async download
 $bitsJob = $null
 try {
-    Start-Service BITS -ErrorAction SilentlyContinue
-    Import-Module BitsTransfer -ErrorAction SilentlyContinue
-    $bitsJob = Start-BitsTransfer -Source 'https://speed.cloudflare.com/__down?bytes=25000000' -Destination $tmpFile -Asynchronous -DisplayName 'RadialGuardM1Test' -ErrorAction SilentlyContinue
+    Start-Service BITS -ErrorAction Stop
+    Import-Module BitsTransfer -ErrorAction Stop
+    $bitsJob = Start-BitsTransfer -Source 'https://speed.cloudflare.com/__down?bytes=25000000' -Destination $TemporaryDownloadPath -Asynchronous -DisplayName $TestJobName -ErrorAction Stop
     Start-Sleep 2
     $pingA = Measure-PingStats '1.1.1.1' 15
     Log ("PING [A: GUARD OFF + BITS]  min=$($pingA.Min)ms avg=$($pingA.Avg)ms p95=$($pingA.P95)ms max=$($pingA.Max)ms loss=$($pingA.Loss)")
 
-    & $cli on --profile balanced --pid $PID --exe test-game.exe | Out-Null
+    Invoke-GuardCli @('on', '--profile', 'balanced', '--pid', "$PID", '--exe', 'test-game.exe') | Out-Null
     Start-Sleep 2
     $pingB = Measure-PingStats '1.1.1.1' 15
     Log ("PING [B: GUARD ON]          min=$($pingB.Min)ms avg=$($pingB.Avg)ms p95=$($pingB.P95)ms max=$($pingB.Max)ms loss=$($pingB.Loss)")
-    & $cli off | Out-Null
+    Invoke-GuardCli @('off') | Out-Null
 } finally {
     if ($bitsJob) { Remove-BitsTransfer -BitsJob $bitsJob -ErrorAction SilentlyContinue }
-    Get-BitsTransfer -Name 'RadialGuardM1Test' -ErrorAction SilentlyContinue | Remove-BitsTransfer -ErrorAction SilentlyContinue
-    Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
+    Get-BitsTransfer -Name $TestJobName -ErrorAction SilentlyContinue | Remove-BitsTransfer -ErrorAction SilentlyContinue
+    Remove-Item $TemporaryDownloadPath -Force -ErrorAction SilentlyContinue
 }
 
 Log "===== STEP 7: Kill-9 Recovery Test ====="
-& $cli on --profile balanced --pid $PID --exe test-game.exe
+Invoke-GuardCli @('on', '--profile', 'balanced', '--pid', "$PID", '--exe', 'test-game.exe')
 $svcPid = (Get-Process -Name 'guard-service').Id
 Log "Killing guard-service.exe (PID=$svcPid) with taskkill /F..."
 taskkill.exe /F /PID $svcPid
@@ -144,7 +160,7 @@ Log "Waiting 6s for SCM failure-action restart + journal rollback..."
 Start-Sleep 6
 $svcState = (Get-Service $svcName).Status
 Log "Service Status after crash: $svcState"
-& $cli status
+Invoke-GuardCli @('status')
 $restoredSvc = Get-ServiceSnapshot
 $restoredReg = Get-DoRegSnapshot
 $allMatch = $true
@@ -152,7 +168,7 @@ foreach ($k in $catalogServices) {
     $b = $baselineSvc[$k]
     $r = $restoredSvc[$k]
     if ($b -and $r) {
-        $match = ($b.StartMode -eq $r.StartMode) -and ($b.Delayed -eq $r.Delayed)
+        $match = ($b.State -eq $r.State) -and ($b.StartMode -eq $r.StartMode) -and ($b.Delayed -eq $r.Delayed)
         if (-not $match) { $allMatch = $false }
         Log ("RESTORED  $($r.Name): State=$($r.State) StartMode=$($r.StartMode) Delayed=$($r.Delayed) Match=$match")
     }
@@ -161,6 +177,8 @@ $regMatch = ($baselineReg.DODownloadMode -eq $restoredReg.DODownloadMode) -and (
 if (-not $regMatch) { $allMatch = $false }
 Log ("RESTORED  DO Reg: DODownloadMode=$($restoredReg.DODownloadMode) DOMaxUploadBandwidth=$($restoredReg.DOMaxUploadBandwidth) Match=$regMatch")
 Log ("OVERALL KILL-9 ROLLBACK MATCH: $allMatch")
+if (-not $allMatch) { throw 'Kill-9 recovery did not restore the recorded service and Delivery Optimization baselines.' }
+Log 'KILL-9 VERIFICATION PASS: service state/start type and Delivery Optimization values match baseline.'
 
 Log "===== STEP 8: Service Log Tail ====="
 $logFile = Join-Path $env:ProgramData 'RadialGuard\guard-service.log'
