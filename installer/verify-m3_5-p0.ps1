@@ -11,8 +11,7 @@ $dataFiles = @('config.json', 'catalog.json', 'profiles.json', 'journal.json', '
 $binaries = @('guard-service.exe', 'guard-cli.exe', 'guard-agent.exe')
 $doKeyPath = 'SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'
 $serviceKeyPath = 'SYSTEM\CurrentControlSet\Services\RadialGuard'
-$cli = Join-Path $installDir 'guard-cli.exe'
-$agent = Join-Path $installDir 'guard-agent.exe'
+$cli = Join-Path $installDir 'guard-cli.exe'; $agent = Join-Path $installDir 'guard-agent.exe'
 $testJobName = 'RadialGuardM35_' + [guid]::NewGuid().ToString('N')
 $downloadPath = Join-Path $env:TEMP ($testJobName + '.bin')
 function Get-ServiceOriginal([string]$name) {
@@ -50,8 +49,9 @@ function Restore-Step([string]$label, [scriptblock]$action) {
     }
 }
 function Invoke-GuardCli([string[]]$arguments) {
-    $output = & $cli @arguments 2>&1
-    $code = $LASTEXITCODE
+    $previousErrorActionPreference = $ErrorActionPreference
+    try { $ErrorActionPreference = 'Continue'; $output = & $cli @arguments 2>&1; $code = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $previousErrorActionPreference }
     $text = $output -join [Environment]::NewLine
     if ($text -match '(?i)access denied') { throw "STOP: guard-cli reported Access denied: $text" }
     return [pscustomobject]@{ ExitCode = $code; Text = $text }
@@ -67,8 +67,7 @@ foreach ($name in $binaries) {
     if (-not (Test-Path -LiteralPath (Join-Path $installDir $name))) { throw "Installed binary missing: $name" }
 }
 $backupRoot = Join-Path $env:TEMP ('RadialGuard-M35-P0-' + [guid]::NewGuid().ToString('N'))
-$backupBin = Join-Path $backupRoot 'bin'
-$backupData = Join-Path $backupRoot 'data'
+$backupBin = Join-Path $backupRoot 'bin'; $backupData = Join-Path $backupRoot 'data'
 $transcript = Join-Path $env:TEMP ('RadialGuard-M35-P0-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 $snapshotReady = $false; $restoreErrors = [System.Collections.Generic.List[string]]::new()
 New-Item -ItemType Directory -Path $backupBin, $backupData -Force | Out-Null
@@ -88,11 +87,7 @@ try {
         $path = Join-Path $dataDir $name
         $exists = Test-Path -LiteralPath $path
         if ($exists) { Copy-Item -LiteralPath $path -Destination (Join-Path $backupData $name) }
-        $dataOriginals += [pscustomobject]@{
-            Name = $name
-            Exists = $exists
-            Sddl = if ($exists) { (Get-Acl -LiteralPath $path).Sddl } else { $null }
-        }
+        $dataOriginals += [pscustomobject]@{ Name = $name; Exists = $exists; Sddl = if ($exists) { (Get-Acl -LiteralPath $path).Sddl } else { $null } }
     }
     $serviceRegBackup = Join-Path $backupRoot 'RadialGuard-service.reg'
     & reg.exe export "HKLM\$serviceKeyPath" $serviceRegBackup /y | Out-Null
@@ -267,6 +262,17 @@ finally {
             }
             foreach ($record in $dataOriginals) {
                 $path = Join-Path $dataDir $record.Name
+                if ($record.Name -eq 'guard-service.log') {
+                    if ($record.Exists) {
+                        if (-not (Test-Path -LiteralPath $path)) { throw 'guard-service.log is missing after restore.' }
+                        $savedBytes = [IO.File]::ReadAllBytes((Join-Path $backupData $record.Name))
+                        $currentBytes = [IO.File]::ReadAllBytes($path)
+                        if ($currentBytes.Length -lt $savedBytes.Length -or [Convert]::ToBase64String($currentBytes, 0, $savedBytes.Length) -ne [Convert]::ToBase64String($savedBytes)) { throw 'guard-service.log saved prefix changed.' }
+                        if ((Get-Acl $path).Sddl -ne $record.Sddl) { throw 'guard-service.log ACL mismatch.' }
+                        Write-Host 'LIVE RESTORE READBACK: guard-service.log original bytes and ACL match; service startup entries were appended.'
+                    } else { Write-Host 'LIVE RESTORE READBACK: original guard-service.log was absent; runtime log creation is expected.' }
+                    continue
+                }
                 if ((Test-Path -LiteralPath $path) -ne $record.Exists) { throw "ProgramData file existence mismatch: $($record.Name)" }
                 if ($record.Exists -and ((Get-FileHash $path).Hash -ne (Get-FileHash (Join-Path $backupData $record.Name)).Hash -or (Get-Acl $path).Sddl -ne $record.Sddl)) { throw "ProgramData file bytes or ACL mismatch: $($record.Name)" }
             }
