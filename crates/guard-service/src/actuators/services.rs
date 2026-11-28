@@ -219,14 +219,7 @@ pub fn restore_service(
 
     let needs_config = query_start_kind(svc).map(|cur| cur != original_start).unwrap_or(true);
     if needs_config {
-        let (start_type, delayed) = match original_start {
-            ServiceStartKind::Boot => (SERVICE_BOOT_START, None),
-            ServiceStartKind::System => (SERVICE_SYSTEM_START, None),
-            ServiceStartKind::Auto => (SERVICE_AUTO_START, Some(false)),
-            ServiceStartKind::DelayedAuto => (SERVICE_AUTO_START, Some(true)),
-            ServiceStartKind::Demand => (SERVICE_DEMAND_START, None),
-            ServiceStartKind::Disabled => (SERVICE_DISABLED, None),
-        };
+        let (start_type, delayed) = start_configuration(original_start);
 
         unsafe {
             ChangeServiceConfigW(
@@ -269,6 +262,18 @@ pub fn restore_service(
         }
     }
     Ok(())
+}
+
+fn start_configuration(start: ServiceStartKind) -> (SERVICE_START_TYPE, Option<bool>) {
+    match start {
+        ServiceStartKind::Boot => (SERVICE_BOOT_START, None),
+        ServiceStartKind::System => (SERVICE_SYSTEM_START, None),
+        // Restore the automatic start type without overwriting the saved delayed-start bit.
+        ServiceStartKind::Auto => (SERVICE_AUTO_START, None),
+        ServiceStartKind::DelayedAuto => (SERVICE_AUTO_START, Some(true)),
+        ServiceStartKind::Demand => (SERVICE_DEMAND_START, None),
+        ServiceStartKind::Disabled => (SERVICE_DISABLED, None),
+    }
 }
 
 fn query_start_kind(svc: SC_HANDLE) -> Result<ServiceStartKind, String> {
@@ -336,4 +341,15 @@ fn query_status(svc: SC_HANDLE) -> Result<SERVICE_STATUS_PROCESS, String> {
     }
     .map_err(|e| format!("QueryServiceStatusEx failed: {e}"))?;
     Ok(ssp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_restore_does_not_clear_the_delayed_start_flag() {
+        assert_eq!(start_configuration(ServiceStartKind::Auto).1, None);
+        assert_eq!(start_configuration(ServiceStartKind::DelayedAuto).1, Some(true));
+    }
 }
