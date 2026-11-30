@@ -127,6 +127,7 @@ fn print_response(resp: Response) -> bool {
             game_exe,
             changes,
             rollback_pending,
+            warnings,
         } => {
             println!("active           : {active}");
             println!("rollback_pending : {rollback_pending}");
@@ -139,6 +140,9 @@ fn print_response(resp: Response) -> bool {
             println!("changes ({}):", changes.len());
             for c in changes {
                 println!("  - {c}");
+            }
+            for warning in warnings {
+                println!("warning          : {warning}");
             }
             true
         }

@@ -1,5 +1,8 @@
 //! Native Win32 SCM actuator: captures exact start type + running state and restores cleanly.
 
+mod config;
+
+use config::{query_start_kind, query_status, start_configuration};
 use radial_core::guard::{JournalChange, ServiceStartKind};
 use std::collections::BTreeMap;
 use std::ffi::{c_void, OsStr};
@@ -7,18 +10,15 @@ use std::os::windows::ffi::OsStrExt;
 use std::thread;
 use std::time::{Duration, Instant};
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA, ERROR_SERVICE_NOT_ACTIVE};
+use windows::Win32::Foundation::ERROR_SERVICE_NOT_ACTIVE;
 use windows::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
-    EnumDependentServicesW, OpenSCManagerW, OpenServiceW, QueryServiceConfig2W,
-    QueryServiceConfigW, QueryServiceStatusEx, StartServiceW, ENUM_SERVICE_STATUSW,
-    QUERY_SERVICE_CONFIGW, SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE,
-    SC_STATUS_PROCESS_INFO, SERVICE_ACTIVE, SERVICE_AUTO_START, SERVICE_BOOT_START,
+    EnumDependentServicesW, OpenSCManagerW, OpenServiceW, StartServiceW, ENUM_SERVICE_STATUSW,
+    SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_ACTIVE,
     SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONTROL_STOP,
-    SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DEMAND_START, SERVICE_DISABLED,
-    SERVICE_ENUMERATE_DEPENDENTS, SERVICE_ERROR, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS,
-    SERVICE_RUNNING, SERVICE_START, SERVICE_START_TYPE, SERVICE_STATUS, SERVICE_STATUS_PROCESS,
-    SERVICE_STOP, SERVICE_STOPPED, SERVICE_SYSTEM_START,
+    SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DISABLED, SERVICE_ENUMERATE_DEPENDENTS,
+    SERVICE_ERROR, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS,
+    SERVICE_RUNNING, SERVICE_START, SERVICE_STATUS, SERVICE_STOP, SERVICE_STOPPED,
 };
 
 fn to_wide(s: &str) -> Vec<u16> {
@@ -37,6 +37,7 @@ impl Drop for ScmGuard {
 /// Queries active dependent service names for each candidate service in `names`.
 pub fn query_active_dependents(names: &[String]) -> BTreeMap<String, Vec<String>> {
     let mut out = BTreeMap::new();
+    let names: Vec<&String> = names.iter().filter(|name| !is_policy_only(name)).collect();
     let Ok(scm) = (unsafe { OpenSCManagerW(None, None, SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE) }) else {
         return out;
     };
@@ -103,6 +104,9 @@ pub struct ServiceSnapshot {
 
 /// Inspects a service without mutating it.
 pub fn inspect_service(name: &str) -> Result<ServiceSnapshot, String> {
+    if is_policy_only(name) {
+        return Err(format!("service {name} is policy-only; SCM access is forbidden"));
+    }
     let scm = unsafe { OpenSCManagerW(None, None, SC_MANAGER_CONNECT) }
         .map_err(|e| format!("OpenSCManagerW failed: {e}"))?;
     let _scm = ScmGuard(scm);
@@ -129,6 +133,9 @@ pub fn inspect_service(name: &str) -> Result<ServiceSnapshot, String> {
 
 /// Disables and stops `name` after checking dependents, returning the journal record.
 pub fn disable_and_stop(name: &str, snap: &ServiceSnapshot) -> Result<JournalChange, String> {
+    if is_policy_only(name) {
+        return Err(format!("service {name} is policy-only; SCM access is forbidden"));
+    }
     if !snap.active_dependents.is_empty() {
         return Err(format!(
             "service {name} has active dependents: {}",
@@ -200,6 +207,11 @@ pub fn restore_service(
     original_start: ServiceStartKind,
     was_running: bool,
 ) -> Result<(), String> {
+    // Prior versions could only journal DoSvc after a successful actuation. M0/M3.5
+    // confirmed SCM denies that operation, so an old failed-attempt journal is a no-op.
+    if is_policy_only(name) {
+        return Ok(());
+    }
     if original_start == ServiceStartKind::Disabled && !was_running {
         return Ok(());
     }
@@ -264,92 +276,18 @@ pub fn restore_service(
     Ok(())
 }
 
-fn start_configuration(start: ServiceStartKind) -> (SERVICE_START_TYPE, Option<bool>) {
-    match start {
-        ServiceStartKind::Boot => (SERVICE_BOOT_START, None),
-        ServiceStartKind::System => (SERVICE_SYSTEM_START, None),
-        // Restore the automatic start type without overwriting the saved delayed-start bit.
-        ServiceStartKind::Auto => (SERVICE_AUTO_START, None),
-        ServiceStartKind::DelayedAuto => (SERVICE_AUTO_START, Some(true)),
-        ServiceStartKind::Demand => (SERVICE_DEMAND_START, None),
-        ServiceStartKind::Disabled => (SERVICE_DISABLED, None),
-    }
-}
-
-fn query_start_kind(svc: SC_HANDLE) -> Result<ServiceStartKind, String> {
-    let mut needed: u32 = 0;
-    if let Err(e) = unsafe { QueryServiceConfigW(svc, None, 0, &mut needed) } {
-        if e.code() != ERROR_INSUFFICIENT_BUFFER.into() && e.code() != ERROR_MORE_DATA.into() {
-            return Err(format!("QueryServiceConfigW size failed: {e}"));
-        }
-    }
-    let mut buf = vec![0u8; needed.max(256) as usize];
-    unsafe {
-        QueryServiceConfigW(
-            svc,
-            Some(buf.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW),
-            buf.len() as u32,
-            &mut needed,
-        )
-    }
-    .map_err(|e| format!("QueryServiceConfigW failed: {e}"))?;
-
-    let cfg = unsafe { &*(buf.as_ptr() as *const QUERY_SERVICE_CONFIGW) };
-    let st: SERVICE_START_TYPE = cfg.dwStartType;
-    if st == SERVICE_AUTO_START {
-        let mut d_info = SERVICE_DELAYED_AUTO_START_INFO::default();
-        let mut d_needed: u32 = 0;
-        let ok = unsafe {
-            let slice = std::slice::from_raw_parts_mut(
-                &mut d_info as *mut _ as *mut u8,
-                std::mem::size_of::<SERVICE_DELAYED_AUTO_START_INFO>(),
-            );
-            QueryServiceConfig2W(
-                svc,
-                SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
-                Some(slice),
-                &mut d_needed,
-            )
-        };
-        if ok.is_ok() && d_info.fDelayedAutostart.as_bool() {
-            return Ok(ServiceStartKind::DelayedAuto);
-        }
-        return Ok(ServiceStartKind::Auto);
-    }
-    if st == SERVICE_DEMAND_START {
-        Ok(ServiceStartKind::Demand)
-    } else if st == SERVICE_DISABLED {
-        Ok(ServiceStartKind::Disabled)
-    } else if st == SERVICE_BOOT_START {
-        Ok(ServiceStartKind::Boot)
-    } else if st == SERVICE_SYSTEM_START {
-        Ok(ServiceStartKind::System)
-    } else {
-        Ok(ServiceStartKind::Demand)
-    }
-}
-
-fn query_status(svc: SC_HANDLE) -> Result<SERVICE_STATUS_PROCESS, String> {
-    let mut ssp = SERVICE_STATUS_PROCESS::default();
-    let mut needed: u32 = 0;
-    unsafe {
-        let slice = std::slice::from_raw_parts_mut(
-            &mut ssp as *mut _ as *mut u8,
-            std::mem::size_of::<SERVICE_STATUS_PROCESS>(),
-        );
-        QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, Some(slice), &mut needed)
-    }
-    .map_err(|e| format!("QueryServiceStatusEx failed: {e}"))?;
-    Ok(ssp)
+fn is_policy_only(name: &str) -> bool {
+    name.eq_ignore_ascii_case("DoSvc")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::is_policy_only;
 
     #[test]
-    fn auto_restore_does_not_clear_the_delayed_start_flag() {
-        assert_eq!(start_configuration(ServiceStartKind::Auto).1, None);
-        assert_eq!(start_configuration(ServiceStartKind::DelayedAuto).1, Some(true));
+    fn dosvc_is_marked_policy_only_before_any_scm_operation() {
+        assert!(is_policy_only("DoSvc"));
+        assert!(is_policy_only("dosvc"));
+        assert!(!is_policy_only("BITS"));
     }
 }

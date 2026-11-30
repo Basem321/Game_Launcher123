@@ -51,6 +51,7 @@ pub enum Request {
     Recover,
     RecoverForceClear,
     GetMetrics,
+    AgentHeartbeat,
 }
 
 impl Request {
@@ -119,6 +120,8 @@ pub enum Response {
         game_exe: Option<String>,
         changes: Vec<String>,
         rollback_pending: bool,
+        #[serde(default)]
+        warnings: Vec<String>,
     },
     DryRunReport {
         would_touch: Vec<String>,
@@ -244,6 +247,13 @@ mod tests {
         let mut cur = Cursor::new(buf);
         let decoded: Response = read_frame(&mut cur).unwrap();
         assert_eq!(decoded, resp);
+    }
+
+    #[test]
+    fn older_status_payloads_default_to_no_warnings() {
+        let old = r#"{"type":"Status","active":false,"profile":null,"game_pid":null,"game_exe":null,"changes":[],"rollback_pending":false}"#;
+        let response: Response = serde_json::from_str(old).unwrap();
+        assert!(matches!(response, Response::Status { warnings, .. } if warnings.is_empty()));
     }
 
     #[test]

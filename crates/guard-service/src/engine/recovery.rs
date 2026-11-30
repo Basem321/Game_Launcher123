@@ -108,10 +108,12 @@ mod tests {
             cfg: ServiceConfig::default(),
             catalog: Catalog::default_builtin(),
             profiles: GuardProfiles::default(),
+            profile_load_warnings: Vec::new(),
             active_journal: None,
             session_counter: 0,
             active_game_exe: Arc::new(Mutex::new(None)),
             telemetry: None,
+            agent_last_seen: None,
         };
         (engine, dir)
     }

@@ -10,7 +10,9 @@ mod telemetry;
 use engine::GuardEngine;
 use paths::log_msg;
 use std::ffi::OsString;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
@@ -48,9 +50,6 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
         let g = engine.lock().unwrap();
         (g.paths.log_file.clone(), g.active_game_exe_shared())
     };
-    let telem = telemetry::TelemetryHandle::start(log_path.clone(), active_game_exe);
-    engine.lock().unwrap().set_telemetry(telem.snapshot.clone());
-
     let status_handle = service_control_handler::register(SERVICE_NAME, move |ctl| match ctl {
         ServiceControl::Stop | ServiceControl::Shutdown => {
             unsafe { let _ = SetEvent(HANDLE(stop_raw as *mut _)); }
@@ -70,12 +69,39 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
         process_id: None,
     })?;
 
+    let telem = telemetry::TelemetryHandle::start(log_path.clone(), active_game_exe);
+    engine.lock().unwrap().set_telemetry(telem.control());
+    let watchdog_stop = Arc::new(AtomicBool::new(false));
+    let watchdog_engine = Arc::clone(&engine);
+    let watchdog_flag = Arc::clone(&watchdog_stop);
+    let watchdog_log = log_path.clone();
+    let watchdog = thread::spawn(move || {
+        while !watchdog_flag.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_secs(5));
+            if watchdog_flag.load(Ordering::Relaxed) {
+                break;
+            }
+            let errors = watchdog_engine
+                .lock()
+                .unwrap()
+                .rollback_after_agent_disconnect();
+            if !errors.is_empty() {
+                log_msg(
+                    &watchdog_log,
+                    &format!("Agent-disconnect rollback warnings: {}", errors.join("; ")),
+                );
+            }
+        }
+    });
+
     log_msg(&log_path, "RadialGuard service RUNNING");
     pipe_server::run_pipe_loop(engine.clone(), stop_event);
+    watchdog_stop.store(true, Ordering::Relaxed);
+    let _ = watchdog.join();
     telem.stop();
 
     // Ensure any active session is cleanly rolled back on service stop/shutdown.
-    let errs = engine.lock().unwrap().rollback_active();
+    let errs = engine.lock().unwrap().rollback_for_service_stop();
     if !errs.is_empty() {
         log_msg(&log_path, &format!("Stop rollback errors: {}", errs.join("; ")));
     }

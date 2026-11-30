@@ -98,6 +98,7 @@ fn refresh_agent_status(status: &Arc<Mutex<AgentStatus>>, response: &Response) {
         profile,
         game_exe,
         rollback_pending,
+        warnings,
         ..
     } = response
     {
@@ -108,8 +109,13 @@ fn refresh_agent_status(status: &Arc<Mutex<AgentStatus>>, response: &Response) {
             if let Some(profile) = profile {
                 state.profile = profile.clone();
             }
-            state.last_note =
-                rollback_pending.then(|| "Rollback pending; run guard-cli recover".into());
+            state.last_note = if *rollback_pending {
+                Some("Rollback pending; run guard-cli recover".into())
+            } else if !warnings.is_empty() {
+                Some(warnings.join("; "))
+            } else {
+                None
+            };
         }
         return;
     }
@@ -121,6 +127,7 @@ fn refresh_agent_status(status: &Arc<Mutex<AgentStatus>>, response: &Response) {
                 profile,
                 game_exe,
                 rollback_pending,
+                warnings,
                 ..
             } = snapshot
             {
@@ -130,8 +137,13 @@ fn refresh_agent_status(status: &Arc<Mutex<AgentStatus>>, response: &Response) {
                 if let Some(profile) = profile {
                     state.profile = profile;
                 }
-                state.last_note =
-                    rollback_pending.then(|| "Rollback pending; run guard-cli recover".into());
+                state.last_note = if rollback_pending {
+                    Some("Rollback pending; run guard-cli recover".into())
+                } else if !warnings.is_empty() {
+                    Some(warnings.join("; "))
+                } else {
+                    None
+                };
             }
         }
     }

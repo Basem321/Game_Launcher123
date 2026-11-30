@@ -39,7 +39,7 @@ impl Catalog {
     /// Returns the built-in default catalog matching Master Plan Section 6.2.
     pub fn default_builtin() -> Self {
         let mut entries = Vec::new();
-        for svc in ["DoSvc", "BITS", "wuauserv", "UsoSvc", "InstallService"] {
+        for svc in ["BITS", "wuauserv", "UsoSvc", "InstallService"] {
             entries.push(CatalogEntry {
                 id: format!("svc:{svc}"),
                 kind: CatalogEntryKind::Service,
@@ -51,7 +51,7 @@ impl Catalog {
             });
         }
         let do_key = r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
-        for val in ["DODownloadMode", "DOMaxUploadBandwidth"] {
+        for val in ["DODownloadMode"] {
             entries.push(CatalogEntry {
                 id: format!("reg:{val}"),
                 kind: CatalogEntryKind::RegistryPolicy,
@@ -119,5 +119,19 @@ impl Catalog {
         self.entries
             .iter()
             .filter(|e| e.kind == CatalogEntryKind::RegistryPolicy)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_catalog_excludes_dosvc_scm_and_deprecated_upload_value() {
+        let catalog = Catalog::default_builtin();
+        assert!(catalog.find(CatalogEntryKind::Service, "DoSvc").is_none());
+        assert!(catalog
+            .find(CatalogEntryKind::RegistryPolicy, "DOMaxUploadBandwidth")
+            .is_none());
     }
 }
