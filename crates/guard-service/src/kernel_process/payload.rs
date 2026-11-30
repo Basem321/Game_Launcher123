@@ -78,7 +78,7 @@ fn parse_payload(
         }
         2 => {
             let pid = field_u32(payload, &["ProcessId", "ProcessID", "PID"])?;
-            let start_time = starts.remove(&pid).unwrap_or(event_timestamp);
+            let start_time = starts.remove(&pid).unwrap_or(0);
             Some(GuardEventEnvelope::new(GuardEvent::ProcessStopped {
                 pid,
                 start_time,
@@ -177,5 +177,17 @@ mod tests {
             }
         );
         assert!(!starts.contains_key(&4242));
+    }
+
+    #[test]
+    fn process_stop_uses_zero_when_service_has_no_start_record() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/kernel_process_stop.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            parse_payload(2, &fixture, 789_000, &mut HashMap::new()).unwrap().event,
+            GuardEvent::ProcessStopped { pid: 4242, start_time: 0 }
+        );
     }
 }

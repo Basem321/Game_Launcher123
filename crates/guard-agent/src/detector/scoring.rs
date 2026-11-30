@@ -24,7 +24,7 @@ pub(super) fn update_processes(processes: &mut HashMap<u32, ProcessInfo>, event:
             });
         }
         GuardEvent::ProcessStopped { pid, start_time } => {
-            if processes.get(pid).is_some_and(|process| process.start_time == *start_time) {
+            if processes.get(pid).is_some_and(|process| *start_time == 0 || process.start_time == *start_time) {
                 processes.remove(pid);
             }
         }
@@ -88,4 +88,23 @@ fn is_anti_cheat(exe: &str) -> bool {
     ];
     let normalized = ProtectedList::normalize_name(exe);
     STEMS.iter().any(|stem| normalized.starts_with(stem))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_event_without_correlated_start_clears_the_pid_entry() {
+        let mut processes = HashMap::from([(4242, ProcessInfo {
+            image_path: r"C:\Games\Example\example.exe".into(),
+            exe_name: "example.exe".into(),
+            start_time: 123_456,
+        })]);
+        update_processes(&mut processes, &GuardEvent::ProcessStopped {
+            pid: 4242,
+            start_time: 0,
+        });
+        assert!(!processes.contains_key(&4242));
+    }
 }
