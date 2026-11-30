@@ -11,13 +11,19 @@ public class AppPaths : IAppPaths
     private static AppPaths? _default;
     public static AppPaths Default => _default ??= new AppPaths();
 
-    public string AppDataDir { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher");
+    public AppPaths(string? appDataDir = null, string? groupsRoot = null)
+    {
+        AppDataDir = appDataDir ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher");
+        GroupsRoot = groupsRoot ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Game Groups");
+    }
+
+    public string AppDataDir { get; }
 
     public string CacheDir => Path.Combine(AppDataDir, "Cache");
 
     public string LogsDir => Path.Combine(AppDataDir, "logs");
 
-    public string GroupsRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Game Groups");
+    public string GroupsRoot { get; }
 }

@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using RadialLauncher.Discovery;
+using RadialLauncher.Infrastructure.Storage;
 using Xunit.Abstractions;
 
 namespace RadialLauncher.Tests;
@@ -15,8 +17,16 @@ public class RealDiscoveryReportTests
     [Fact]
     public async Task DiscoverOnCurrentMachineAndPrintReport()
     {
-        GameDiscoveryService.Initialize();
+        string tempRoot = Path.Combine(Path.GetTempPath(), "RadialLauncherDiscoveryTests", Guid.NewGuid().ToString("N"));
+        var paths = new AppPaths(tempRoot, Path.Combine(tempRoot, "groups"));
+        string liveLibrary = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher", "library.json");
+        string liveLibraryHashBefore = HashFile(liveLibrary);
+
+        GameDiscoveryService.Initialize(forceRescan: true, paths: paths);
         var games = await GameDiscoveryService.RescanAsync(CancellationToken.None);
+        Assert.True(File.Exists(Path.Combine(tempRoot, "library.json")));
+        Assert.Equal(liveLibraryHashBefore, HashFile(liveLibrary));
 
         _output.WriteLine($"=== Game Discovery Report ===");
         _output.WriteLine($"Total Unique Discovered Games: {games.Count}");
@@ -36,5 +46,9 @@ public class RealDiscoveryReportTests
 
         Assert.NotNull(games);
     }
+
+    private static string HashFile(string path) => File.Exists(path)
+        ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))
+        : null;
 }
 

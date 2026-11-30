@@ -6,17 +6,19 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using RadialLauncher.Core.Abstractions;
+using RadialLauncher.Infrastructure.Storage;
 
 namespace RadialLauncher.Discovery;
 
 public static class GameDiscoveryService
 {
     // Path constants
-    static readonly string AppDataDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher");
-    static readonly string LibraryCachePath = Path.Combine(AppDataDir, "library.json");
-    static readonly string HiddenGamesPath = Path.Combine(AppDataDir, "hidden.json");
-    static readonly string LogDir = Path.Combine(AppDataDir, "logs");
+    static IAppPaths _paths = AppPaths.Default;
+    static string AppDataDir => _paths.AppDataDir;
+    static string LibraryCachePath => Path.Combine(AppDataDir, "library.json");
+    static string HiddenGamesPath => Path.Combine(AppDataDir, "hidden.json");
+    static string LogDir => _paths.LogsDir;
 
     // Event when library changes
     public static event Action LibraryChanged;
@@ -76,8 +78,10 @@ public static class GameDiscoveryService
     /// <summary>
     /// Initialize the discovery service: register providers, load cache, start background scan, setup watchers.
     /// </summary>
-    public static void Initialize(bool forceRescan = false)
+    public static void Initialize(bool forceRescan = false, IAppPaths paths = null)
     {
+        if (paths != null)
+            _paths = paths;
         if (_initialized && !forceRescan) return;
         _initialized = true;
 

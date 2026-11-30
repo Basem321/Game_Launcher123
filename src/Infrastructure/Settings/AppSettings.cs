@@ -1,14 +1,14 @@
 #nullable enable
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using RadialLauncher.Core.Abstractions;
+using RadialLauncher.Infrastructure.Storage;
 
 namespace RadialLauncher;
 
-public class AppSettings
+public partial class AppSettings
 {
     // Built-in default credentials (per owner request they ship with the app).
     // A value saved in %APPDATA%\RadialLauncher\settings.json or keys.json always wins over these.
@@ -137,9 +137,8 @@ public class AppSettings
         }
     }
 
-    private static readonly string SettingsFile = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "RadialLauncher", "settings.json");
+    private static string SettingsFile(IAppPaths? paths = null) =>
+        Path.Combine((paths ?? AppPaths.Default).AppDataDir, "settings.json");
 
     private static AppSettings? _instance;
     private static readonly object _lock = new();
@@ -160,17 +159,18 @@ public class AppSettings
         }
     }
 
-    public static AppSettings Load()
+    public static AppSettings Load(IAppPaths? paths = null)
     {
+        string settingsFile = SettingsFile(paths);
         try
         {
-            if (File.Exists(SettingsFile))
+            if (File.Exists(settingsFile))
             {
-                string json = File.ReadAllText(SettingsFile);
+                string json = File.ReadAllText(settingsFile);
                 var settings = JsonSerializer.Deserialize<AppSettings>(json);
                 if (settings != null)
                 {
-                    LoadKeyFile(settings);
+                    LoadKeyFile(settings, settingsFile);
                     ApplyDefaults(settings);
                     return settings;
                 }
@@ -178,7 +178,7 @@ public class AppSettings
         }
         catch { }
         var fallback = new AppSettings();
-        LoadKeyFile(fallback);
+        LoadKeyFile(fallback, settingsFile);
         ApplyDefaults(fallback);
         return fallback;
     }
@@ -200,11 +200,11 @@ public class AppSettings
             settings.SteamGridDbApiKey = DefaultSteamGridDbApiKey;
     }
 
-    private static void LoadKeyFile(AppSettings settings)
+    private static void LoadKeyFile(AppSettings settings, string settingsFile)
     {
         try
         {
-            string path = Path.Combine(Path.GetDirectoryName(SettingsFile)!, "keys.json");
+            string path = Path.Combine(Path.GetDirectoryName(settingsFile)!, "keys.json");
             if (!File.Exists(path)) return;
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             JsonElement root = document.RootElement;
@@ -268,7 +268,7 @@ public class AppSettings
     private static string NormalizeKey(string value) =>
         string.Concat(value.Where(char.IsLetterOrDigit)).ToLowerInvariant();
 
-    public bool Save()
+    public bool Save(IAppPaths? paths = null)
     {
         lock (_lock)
         {
@@ -280,7 +280,8 @@ public class AppSettings
                 if (!string.IsNullOrWhiteSpace(SteamGridDbApiKey))
                     SteamGridDbKeyConfigured = true;
 
-                string? dir = Path.GetDirectoryName(SettingsFile);
+                string settingsFile = SettingsFile(paths);
+                string? dir = Path.GetDirectoryName(settingsFile);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
 
@@ -289,7 +290,7 @@ public class AppSettings
                     WriteIndented = true,
                     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
                 });
-                File.WriteAllText(SettingsFile, json);
+                File.WriteAllText(settingsFile, json);
                 return true;
             }
             catch (Exception ex)
@@ -305,101 +306,4 @@ public class AppSettings
 
     public bool HasSteamGridDbKey => !string.IsNullOrWhiteSpace(SteamGridDbApiKey);
 
-    // ------------------------------------------------------------------
-    // DPAPI Local Encryption (CryptProtectData / CryptUnprotectData)
-    // ------------------------------------------------------------------
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DATA_BLOB
-    {
-        public int cbData;
-        public IntPtr pbData;
-    }
-
-    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern bool CryptProtectData(
-        ref DATA_BLOB pDataIn,
-        string? szDataDescr,
-        IntPtr pOptionalEntropy,
-        IntPtr pvReserved,
-        IntPtr pPromptStruct,
-        int dwFlags,
-        ref DATA_BLOB pDataOut);
-
-    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern bool CryptUnprotectData(
-        ref DATA_BLOB pDataIn,
-        IntPtr ppszDataDescr,
-        IntPtr pOptionalEntropy,
-        IntPtr pvReserved,
-        IntPtr pPromptStruct,
-        int dwFlags,
-        ref DATA_BLOB pDataOut);
-
-    [DllImport("kernel32.dll")]
-    private static extern IntPtr LocalFree(IntPtr hMem);
-
-    public static string ProtectString(string plainText)
-    {
-        if (string.IsNullOrEmpty(plainText)) return "";
-        byte[] plainBytes = Encoding.UTF8.GetBytes(plainText);
-        DATA_BLOB inBlob = new DATA_BLOB();
-        DATA_BLOB outBlob = new DATA_BLOB();
-        IntPtr inPtr = Marshal.AllocHGlobal(plainBytes.Length);
-        try
-        {
-            Marshal.Copy(plainBytes, 0, inPtr, plainBytes.Length);
-            inBlob.cbData = plainBytes.Length;
-            inBlob.pbData = inPtr;
-            if (CryptProtectData(ref inBlob, "IGDB_SECRET", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1 /* CRYPTPROTECT_UI_FORBIDDEN */, ref outBlob))
-            {
-                byte[] outBytes = new byte[outBlob.cbData];
-                Marshal.Copy(outBlob.pbData, outBytes, 0, outBlob.cbData);
-                LocalFree(outBlob.pbData);
-                return Convert.ToBase64String(outBytes);
-            }
-        }
-        catch { }
-        finally
-        {
-            Marshal.FreeHGlobal(inPtr);
-        }
-        return plainText;
-    }
-
-    public static string UnprotectString(string cipherText)
-    {
-        if (string.IsNullOrEmpty(cipherText)) return "";
-        byte[] cipherBytes;
-        try
-        {
-            cipherBytes = Convert.FromBase64String(cipherText);
-        }
-        catch
-        {
-            return cipherText;
-        }
-
-        DATA_BLOB inBlob = new DATA_BLOB();
-        DATA_BLOB outBlob = new DATA_BLOB();
-        IntPtr inPtr = Marshal.AllocHGlobal(cipherBytes.Length);
-        try
-        {
-            Marshal.Copy(cipherBytes, 0, inPtr, cipherBytes.Length);
-            inBlob.cbData = cipherBytes.Length;
-            inBlob.pbData = inPtr;
-            if (CryptUnprotectData(ref inBlob, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1 /* CRYPTPROTECT_UI_FORBIDDEN */, ref outBlob))
-            {
-                byte[] outBytes = new byte[outBlob.cbData];
-                Marshal.Copy(outBlob.pbData, outBytes, 0, outBlob.cbData);
-                LocalFree(outBlob.pbData);
-                return Encoding.UTF8.GetString(outBytes);
-            }
-        }
-        catch { }
-        finally
-        {
-            Marshal.FreeHGlobal(inPtr);
-        }
-        return cipherText;
-    }
 }
