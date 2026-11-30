@@ -104,7 +104,7 @@ public sealed class CompositionRoot : IDisposable
 
             if (generate)
             {
-                GameDiscoveryService.Initialize(forceRescan: true);
+                GameDiscoveryService.Initialize(forceRescan: true, paths: Paths);
                 GameDiscoveryService.RescanAsync(CancellationToken.None).GetAwaiter().GetResult();
                 return 0;
             }
@@ -116,7 +116,7 @@ public sealed class CompositionRoot : IDisposable
             }
 
             // Initialize Game Discovery Service (scans all 10 providers in parallel)
-            GameDiscoveryService.Initialize(rescan);
+            GameDiscoveryService.Initialize(rescan, Paths);
 
             GroupConfig group;
             if (demo || target == null)
@@ -145,10 +145,7 @@ public sealed class CompositionRoot : IDisposable
             {
                 try { await window.MascotShutdownTask; }
                 catch { }
-                if (!GameProcessMonitor.IsMonitoring)
-                {
-                    app.Shutdown();
-                }
+                app.Shutdown();
             };
             app.Run(window);
             return 0;

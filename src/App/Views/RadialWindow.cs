@@ -2107,14 +2107,13 @@ namespace RadialLauncher
             _closing = true;
             _view.BeginClose();
             Config.LogLaunch(item.Label);   // feed for Gaming Wrapped
-            GameProcessMonitor.TrackGame(item);
+            LaunchHistoryStore.Instance.RecordLaunch(item.UniqueId ?? item.Label);
             if (AppSettings.Current.GameGuardEnabled)
             {
                 string exe = item.ExePath ?? item.Path;
                 string exeName = string.IsNullOrEmpty(exe) ? (item.Label ?? "game") + ".exe"
                     : System.IO.Path.GetFileName(exe);
                 GuardPipeClient.NotifyGameStarted(
-                    (uint)Environment.ProcessId,
                     exeName);
             }
             Config.Launch(item);       // the close animation (130 ms) runs while the app starts
