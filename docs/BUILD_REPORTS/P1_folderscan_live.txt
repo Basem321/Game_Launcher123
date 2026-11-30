@@ -1,0 +1,6 @@
+P1 read-only FolderScan comparison
+Baseline: FolderScanProvider at 54cb08d^; current: working tree based on 0609bf0.
+Exact excluded-name entries: 44 before, 42 now; 2 removed, 0 added. A RadialLauncher prefix rule is active now.
+Fixtures: Windows/System32/Default/Public stay excluded; Games/Game/SteamLibrary/Gaming stay included; RadialLauncher stays excluded; synthetic RadialLauncherArchive changes from included to excluded; RadialLauncher-fixed2 stays excluded in both.
+Device scan: 5 existing scan roots and 46 examined immediate directories; exactly 1 exclusion decision changed to excluded because of the prefix rule.
+The changed leaf name is withheld to avoid including a personal folder name. No directories were created, changed, or deleted.
