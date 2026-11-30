@@ -4,6 +4,10 @@ namespace RadialLauncher.Discovery.Providers;
 
 public class SteamProvider : IGameProvider
 {
+    private readonly string _steamPathOverride;
+
+    public SteamProvider(string steamPathOverride = null) => _steamPathOverride = steamPathOverride;
+
     public string Name => "Steam";
 
     static readonly string[] FilteredNameParts =
@@ -15,7 +19,7 @@ public class SteamProvider : IGameProvider
         var games = new List<DetectedGame>();
         try
         {
-            string steamPath = GetSteamPath();
+            string steamPath = _steamPathOverride ?? GetSteamPath();
             if (string.IsNullOrEmpty(steamPath)) return Task.FromResult<IReadOnlyList<DetectedGame>>(games);
 
             var libraryPaths = GetLibraryFolders(steamPath);
@@ -122,16 +126,14 @@ public class SteamProvider : IGameProvider
         if (int.TryParse(stateFlags, out int flags) && (flags & 4) == 0) return null;
         var fullInstallDir = !string.IsNullOrEmpty(installDir)
             ? Path.Combine(steamappsDir, "common", installDir) : "";
+        if (string.IsNullOrEmpty(fullInstallDir) || !Directory.Exists(fullInstallDir)) return null;
         string exePath = "";
-        if (!string.IsNullOrEmpty(fullInstallDir) && Directory.Exists(fullInstallDir))
+        try
         {
-            try
-            {
-                var exes = Directory.GetFiles(fullInstallDir, "*.exe", SearchOption.TopDirectoryOnly);
-                if (exes.Length > 0) exePath = exes[0];
-            }
-            catch { }
+            var exes = Directory.GetFiles(fullInstallDir, "*.exe", SearchOption.TopDirectoryOnly);
+            if (exes.Length > 0) exePath = exes[0];
         }
+        catch { }
         return new DetectedGame(
             Name: NameNormalizer.CleanDisplay(name), Source: "Steam",
             LaunchTarget: $"steam://rungameid/{appId}", LaunchArgs: "",
