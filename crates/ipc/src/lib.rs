@@ -4,8 +4,12 @@
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
+mod events;
+pub use events::{GuardEvent, GuardEventEnvelope};
+
 pub const PIPE_NAME: &str = r"\\.\pipe\RadialGuard";
 pub const AGENT_PIPE_NAME: &str = r"\\.\pipe\RadialGuardAgent";
+pub const EVENTS_PIPE_NAME: &str = r"\\.\pipe\RadialGuardEvents";
 pub const PROTOCOL_VERSION: u8 = 1;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 
@@ -278,4 +282,5 @@ mod tests {
         .validate()
         .is_err());
     }
+
 }

@@ -3,11 +3,16 @@
 mod actuators;
 mod config;
 mod engine;
+mod event_hub;
+mod events_pipe;
+mod kernel_process;
 mod paths;
 mod pipe_server;
 mod telemetry;
 
 use engine::GuardEngine;
+use event_hub::EventHub;
+use kernel_process::KernelProcessSession;
 use paths::log_msg;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,6 +76,9 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
 
     let telem = telemetry::TelemetryHandle::start(log_path.clone(), active_game_exe);
     engine.lock().unwrap().set_telemetry(telem.control());
+    let event_hub = EventHub::default();
+    let kernel_process = KernelProcessSession::start(log_path.clone(), event_hub.clone());
+    let _events_pipe = events_pipe::spawn(engine.clone(), event_hub);
     let watchdog_stop = Arc::new(AtomicBool::new(false));
     let watchdog_engine = Arc::clone(&engine);
     let watchdog_flag = Arc::clone(&watchdog_stop);
@@ -99,6 +107,7 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     watchdog_stop.store(true, Ordering::Relaxed);
     let _ = watchdog.join();
     telem.stop();
+    kernel_process.stop();
 
     // Ensure any active session is cleanly rolled back on service stop/shutdown.
     let errs = engine.lock().unwrap().rollback_for_service_stop();

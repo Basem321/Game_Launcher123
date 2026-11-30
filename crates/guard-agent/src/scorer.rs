@@ -82,67 +82,86 @@ impl GameDebounce {
         Self { phase: Phase::Idle }
     }
 
-    /// Advances state given the currently detected game candidate (if any) at `now`.
-    pub fn step(&mut self, candidate: Option<(u32, String)>, now: Instant) -> DebounceAction {
-        match (&self.phase, candidate) {
-            (Phase::Idle, None) => DebounceAction::None,
+    /// Records an event-derived candidate without polling process state.
+    pub fn observe(&mut self, candidate: Option<(u32, String)>, now: Instant) {
+        match (self.phase.clone(), candidate) {
+            (Phase::Idle, None) => {}
             (Phase::Idle, Some((pid, exe))) => {
                 self.phase = Phase::PendingStart {
                     pid,
                     exe,
                     since: now,
                 };
-                DebounceAction::None
             }
-            (Phase::PendingStart { since, .. }, None) => {
-                let _ = since;
+            (Phase::PendingStart { .. }, None) => {
                 self.phase = Phase::Idle;
-                DebounceAction::None
             }
-            (Phase::PendingStart { pid: old_pid, exe: old_exe, since }, Some((pid, exe))) => {
-                if *old_pid != pid {
+            (Phase::PendingStart { pid: old_pid, .. }, Some((pid, exe))) => {
+                if old_pid != pid {
                     self.phase = Phase::PendingStart {
                         pid,
                         exe,
                         since: now,
                     };
-                    DebounceAction::None
-                } else if now.duration_since(*since) >= START_DEBOUNCE {
-                    let act_exe = old_exe.clone();
-                    self.phase = Phase::Active { pid };
-                    DebounceAction::Activate { pid, exe: act_exe }
-                } else {
-                    DebounceAction::None
                 }
             }
             (Phase::Active { pid, .. }, None) => {
                 self.phase = Phase::PendingStop {
-                    pid: *pid,
+                    pid,
                     since: now,
                 };
-                DebounceAction::None
             }
             (Phase::Active { pid: active_pid }, Some((pid, _))) => {
-                if *active_pid != pid {
+                if active_pid != pid {
                     self.phase = Phase::Active { pid };
                 }
-                DebounceAction::None
             }
-            (Phase::PendingStop { pid, since, .. }, None) => {
-                let stop_pid = *pid;
-                if now.duration_since(*since) >= STOP_DEBOUNCE {
-                    self.phase = Phase::Idle;
-                    DebounceAction::Deactivate { pid: stop_pid }
-                } else {
-                    DebounceAction::None
-                }
-            }
+            (Phase::PendingStop { .. }, None) => {}
             (Phase::PendingStop { .. }, Some((pid, _))) => {
                 // Game came back within 30s — keep Guard active without toggling off!
                 self.phase = Phase::Active { pid };
-                DebounceAction::None
             }
         }
+    }
+
+    /// Completes a pending transition at its one-shot deadline.
+    pub fn advance(&mut self, now: Instant) -> DebounceAction {
+        match &self.phase {
+            Phase::PendingStart { pid, exe, since }
+                if now.duration_since(*since) >= START_DEBOUNCE =>
+            {
+                let action = DebounceAction::Activate {
+                    pid: *pid,
+                    exe: exe.clone(),
+                };
+                self.phase = Phase::Active { pid: *pid };
+                action
+            }
+            Phase::PendingStop { pid, since }
+                if now.duration_since(*since) >= STOP_DEBOUNCE =>
+            {
+                let action = DebounceAction::Deactivate { pid: *pid };
+                self.phase = Phase::Idle;
+                action
+            }
+            _ => DebounceAction::None,
+        }
+    }
+
+    /// Returns the next pending deadline so the event loop can block instead of polling.
+    pub fn next_deadline(&self) -> Option<Instant> {
+        match self.phase {
+            Phase::PendingStart { since, .. } => Some(since + START_DEBOUNCE),
+            Phase::PendingStop { since, .. } => Some(since + STOP_DEBOUNCE),
+            Phase::Idle | Phase::Active { .. } => None,
+        }
+    }
+
+    /// Compatibility helper for callers that receive a new candidate with each event.
+    #[cfg(test)]
+    pub fn step(&mut self, candidate: Option<(u32, String)>, now: Instant) -> DebounceAction {
+        self.observe(candidate, now);
+        self.advance(now)
     }
 
     #[cfg(test)]
@@ -231,5 +250,27 @@ mod tests {
             DebounceAction::Deactivate { pid: 101 }
         );
         assert!(!db.is_active());
+    }
+
+    #[test]
+    fn event_driven_debounce_waits_for_start_and_stop_deadlines() {
+        let mut db = GameDebounce::new();
+        let t0 = Instant::now();
+        db.observe(Some((77, "game.exe".into())), t0);
+        assert_eq!(db.next_deadline(), Some(t0 + START_DEBOUNCE));
+        assert_eq!(db.advance(t0 + START_DEBOUNCE - Duration::from_millis(1)), DebounceAction::None);
+        assert_eq!(
+            db.advance(t0 + START_DEBOUNCE),
+            DebounceAction::Activate { pid: 77, exe: "game.exe".into() }
+        );
+
+        let stopped_at = t0 + START_DEBOUNCE + Duration::from_secs(2);
+        db.observe(None, stopped_at);
+        assert_eq!(db.next_deadline(), Some(stopped_at + STOP_DEBOUNCE));
+        assert_eq!(db.advance(stopped_at + STOP_DEBOUNCE - Duration::from_millis(1)), DebounceAction::None);
+        assert_eq!(
+            db.advance(stopped_at + STOP_DEBOUNCE),
+            DebounceAction::Deactivate { pid: 77 }
+        );
     }
 }

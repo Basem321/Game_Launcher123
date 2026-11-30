@@ -42,6 +42,6 @@ fn main() {
     let _ = tray::run_tray(status, profile);
 
     stop.store(true, Ordering::Relaxed);
-    let _ = handle.join();
+    handle.stop();
     let _ = heartbeat.join();
 }
