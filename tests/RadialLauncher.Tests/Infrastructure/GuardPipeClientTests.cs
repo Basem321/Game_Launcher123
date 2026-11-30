@@ -36,4 +36,27 @@ public sealed class GuardPipeClientTests
             new[] { "exe_hint", "profile", "type", "v" },
             root.EnumerateObject().Select(property => property.Name).OrderBy(name => name).ToArray());
     }
+
+    [Fact]
+    public void GameGuardSettingDefaultsToOff()
+    {
+        Assert.False(new global::RadialLauncher.AppSettings().GameGuardEnabled);
+    }
+
+    [Fact]
+    public void MissingAgentPipeIsSwallowedByBestEffortSender()
+    {
+        var method = typeof(GuardPipeClient).GetMethod(
+            "SendBestEffort",
+            BindingFlags.NonPublic | BindingFlags.Static,
+            binder: null,
+            types: new[] { typeof(byte[]), typeof(string) },
+            modifiers: null)!;
+        string missingPipeName = $"RadialGuardAgent.Test.{Guid.NewGuid():N}";
+
+        var exception = Record.Exception(() =>
+            method.Invoke(null, new object[] { Array.Empty<byte>(), missingPipeName }));
+
+        Assert.Null(exception);
+    }
 }

@@ -36,10 +36,13 @@ public static class GuardPipeClient
         });
 
     private static void SendBestEffort(byte[] json)
+        => SendBestEffort(json, PipeName);
+
+    private static void SendBestEffort(byte[] json, string pipeName)
     {
         try
         {
-            using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut);
+            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut);
             pipe.Connect(ConnectTimeoutMs);
             if (json.Length > MaxFrameBytes) return;
             byte[] lenBytes = BitConverter.GetBytes((uint)json.Length);
