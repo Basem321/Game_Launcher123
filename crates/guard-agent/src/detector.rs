@@ -92,10 +92,9 @@ pub fn spawn_detector(
             }
             match debounce.step(candidate.clone(), Instant::now()) {
                 DebounceAction::None => {}
-                DebounceAction::Activate { pid, exe } => {
+                DebounceAction::Activate { exe, .. } => {
                     let req = Request::GameStarted {
-                        pid,
-                        exe: exe.clone(),
+                        exe_hint: exe.clone(),
                         profile: profile.clone(),
                     };
                     match send_request(req) {
@@ -118,8 +117,8 @@ pub fn spawn_detector(
                         _ => {}
                     }
                 }
-                DebounceAction::Deactivate { pid } => {
-                    match send_request(Request::GameStopped { pid }) {
+                DebounceAction::Deactivate { .. } => {
+                    match send_request(Request::Off) {
                         Ok(Response::Ack { message }) => {
                             let mut st = status.lock().unwrap();
                             st.active = false;

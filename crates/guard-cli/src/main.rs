@@ -51,7 +51,6 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
     match cmd {
         "on" => {
             let mut profile = String::from("balanced");
-            let mut pid = process::id();
             let mut exe = String::from("manual-cli.exe");
             let mut i = 0;
             while i < rest.len() {
@@ -60,15 +59,7 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
                         i += 1;
                         profile = rest.get(i).ok_or("--profile requires a value")?.clone();
                     }
-                    "--pid" => {
-                        i += 1;
-                        pid = rest
-                            .get(i)
-                            .ok_or("--pid requires a value")?
-                            .parse::<u32>()
-                            .map_err(|_| "invalid --pid integer")?;
-                    }
-                    "--exe" => {
+                    "--exe" | "--exe-hint" => {
                         i += 1;
                         exe = rest.get(i).ok_or("--exe requires a value")?.clone();
                     }
@@ -76,7 +67,10 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
                 }
                 i += 1;
             }
-            Ok(Request::GameStarted { pid, exe, profile })
+            Ok(Request::GameStarted {
+                exe_hint: exe,
+                profile,
+            })
         }
         "off" => Ok(Request::Off),
         "status" => Ok(Request::Status),
@@ -206,7 +200,7 @@ fn print_response(resp: Response) -> bool {
 
 fn print_usage() {
     eprintln!("Usage:");
-    eprintln!("  guard-cli on [--profile balanced|aggressive] [--pid <u32>] [--exe <name.exe>]");
+    eprintln!("  guard-cli on [--profile balanced|aggressive] [--exe-hint <name.exe>]");
     eprintln!("  guard-cli off");
     eprintln!("  guard-cli status");
     eprintln!("  guard-cli metrics");

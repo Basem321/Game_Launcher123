@@ -3,7 +3,7 @@
 use crate::engine::GuardEngine;
 use crate::paths::log_msg;
 use radial_core::guard::ProtectedList;
-use radial_ipc::{read_frame, write_frame, PIPE_NAME, PROTOCOL_VERSION, RequestEnvelope, Response, MAX_FRAME_BYTES};
+use radial_ipc::{read_request_frame, write_frame, PIPE_NAME, PROTOCOL_VERSION, Response, MAX_FRAME_BYTES};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::os::windows::ffi::OsStrExt;
@@ -119,7 +119,22 @@ fn handle_client(pipe: HANDLE, engine: &Arc<Mutex<GuardEngine>>) {
         return;
     }
 
-    while let Ok(env) = read_frame::<_, RequestEnvelope>(&mut *file) {
+    loop {
+        let env = match read_request_frame(&mut *file) {
+            Ok(env) => env,
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::UnexpectedEof {
+                    let _ = write_frame(
+                        &mut *file,
+                        &Response::Error {
+                            code: "BAD_REQUEST".into(),
+                            msg: error.to_string(),
+                        },
+                    );
+                }
+                break;
+            }
+        };
         let resp = if env.v != PROTOCOL_VERSION {
             Response::Error {
                 code: "BAD_VERSION".into(),

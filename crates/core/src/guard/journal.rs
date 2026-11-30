@@ -17,7 +17,8 @@ pub enum ServiceStartKind {
 /// Active game metadata stored in the journal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameRef {
-    pub pid: u32,
+    #[serde(default)]
+    pub pid: Option<u32>,
     pub exe: String,
 }
 
@@ -118,7 +119,7 @@ mod tests {
             "2026-11-27T12:00:00Z".into(),
             "balanced".into(),
             GameRef {
-                pid: 4120,
+                pid: Some(4120),
                 exe: "game.exe".into(),
             },
         );
@@ -159,7 +160,7 @@ mod tests {
             "2026-11-27T12:00:00Z".into(),
             "balanced".into(),
             GameRef {
-                pid: 4120,
+                pid: Some(4120),
                 exe: "game.exe".into(),
             },
         );

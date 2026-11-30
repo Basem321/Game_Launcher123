@@ -89,7 +89,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $dataDir 'journal.json'),($journal|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
     $recover=Invoke-GuardCli @('recover');if($recover.ExitCode -eq 0 -or $recover.Text -notmatch 'ROLLBACK_PENDING'){throw "Expected recover to retain synthetic journal: $($recover.Text)"}
     $status=Invoke-GuardCli @('status');if($status.ExitCode -ne 0 -or $status.Text -notmatch '(?i)rollback_pending\s*:\s*true'){throw 'Status did not show rollback_pending=true.'}
-    $new=Invoke-GuardCli @('on','--profile','balanced','--pid','0','--exe','synthetic-probe.exe');if($new.ExitCode -eq 0 -or $new.Text -notmatch 'ROLLBACK_PENDING'){throw 'New session was not blocked.'}
+    $new=Invoke-GuardCli @('on','--profile','balanced','--exe-hint','synthetic-probe.exe');if($new.ExitCode -eq 0 -or $new.Text -notmatch 'ROLLBACK_PENDING'){throw 'New session was not blocked.'}
     Write-Signal 'ready.json' ([pscustomobject]@{Status='pending';AgentPath=$agent;StatusOutput=$status.Text;Snapshot=$backupRoot})
     Write-Host 'Waiting for tray confirmation marker from the unelevated session.'
     [void](Wait-Signal 'amber.json' 300)

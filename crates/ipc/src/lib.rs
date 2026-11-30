@@ -10,7 +10,7 @@ pub const PROTOCOL_VERSION: u8 = 1;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 
 /// Versioned request envelope matching Master Plan Section 6.5.
-/// Clients may only pass `profile`, `pid`, `exe`, and `kbps` — never service names or paths.
+/// Clients may only pass an executable hint, profile, executable name, and throttle rate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequestEnvelope {
     pub v: u8,
@@ -33,12 +33,8 @@ impl RequestEnvelope {
 #[serde(tag = "type")]
 pub enum Request {
     GameStarted {
-        pid: u32,
-        exe: String,
+        exe_hint: String,
         profile: String,
-    },
-    GameStopped {
-        pid: u32,
     },
     Off,
     Status,
@@ -61,7 +57,7 @@ impl Request {
     /// Rejects executable paths at the wire boundary; actuator targets are executable names only.
     pub fn validate(&self) -> Result<(), &'static str> {
         let exe = match self {
-            Self::GameStarted { exe, .. }
+            Self::GameStarted { exe_hint: exe, .. }
             | Self::AddUserProtected { exe }
             | Self::AddUserThrottle { exe, .. } => Some(exe),
             _ => None,
@@ -82,6 +78,22 @@ impl Request {
         }
         Ok(())
     }
+}
+
+/// Reads a client request while rejecting any client-supplied process ID field.
+pub fn read_request_frame<R: Read>(reader: &mut R) -> io::Result<RequestEnvelope> {
+    let value: serde_json::Value = read_frame(reader)?;
+    if value
+        .as_object()
+        .is_some_and(|object| object.contains_key("pid"))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "client-supplied pid is forbidden",
+        ));
+    }
+    serde_json::from_value(value)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// Per-process network rate snapshot carried inside `Response::Metrics`.
@@ -175,17 +187,31 @@ mod tests {
 
     #[test]
     fn wire_json_matches_master_plan_example() {
-        let raw = r#"{"v":1,"type":"GameStarted","pid":4120,"exe":"game.exe","profile":"balanced"}"#;
+        let raw = r#"{"v":1,"type":"GameStarted","exe_hint":"game.exe","profile":"balanced"}"#;
         let parsed: RequestEnvelope = serde_json::from_str(raw).unwrap();
         assert_eq!(parsed.v, 1);
         assert_eq!(
             parsed.kind,
             Request::GameStarted {
-                pid: 4120,
-                exe: "game.exe".into(),
+                exe_hint: "game.exe".into(),
                 profile: "balanced".into()
             }
         );
+    }
+
+    #[test]
+    fn request_frame_rejects_client_supplied_pid() {
+        let value = serde_json::json!({
+            "v": 1,
+            "type": "GameStarted",
+            "pid": 4120,
+            "exe_hint": "game.exe",
+            "profile": "balanced"
+        });
+        let mut cursor = Cursor::new(encode_frame(&value).unwrap());
+        let error = read_request_frame(&mut cursor).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("client-supplied pid"));
     }
 
     #[test]
@@ -223,8 +249,7 @@ mod tests {
     #[test]
     fn request_validation_rejects_paths_but_accepts_executable_names() {
         assert!(Request::GameStarted {
-            pid: 42,
-            exe: "game.exe".into(),
+            exe_hint: "game.exe".into(),
             profile: "balanced".into(),
         }
         .validate()

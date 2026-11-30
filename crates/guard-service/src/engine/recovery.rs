@@ -8,7 +8,7 @@ use std::io::{self, Write};
 
 pub(super) fn recover(engine: &mut GuardEngine) -> Response {
     if engine.active_journal.is_some() {
-        return engine.on_game_stopped(None);
+        return engine.on_game_stopped();
     }
     if !engine.paths.journal_file.exists() {
         return Response::Ack {
@@ -122,7 +122,7 @@ mod tests {
             "2026-11-27T00:00:00Z".into(),
             "balanced".into(),
             GameRef {
-                pid: 0,
+                pid: Some(0),
                 exe: "synthetic-test.exe".into(),
             },
         );
@@ -158,8 +158,7 @@ mod tests {
         ));
         assert!(matches!(
             engine.handle(radial_ipc::Request::GameStarted {
-                pid: 123,
-                exe: "synthetic-test.exe".into(),
+                exe_hint: "synthetic-test.exe".into(),
                 profile: "balanced".into(),
             }),
             Response::Error { code, .. } if code == "ROLLBACK_PENDING"

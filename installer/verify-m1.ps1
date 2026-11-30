@@ -114,7 +114,7 @@ foreach ($k in $catalogServices) {
 Log ("BASELINE  DO Reg: DODownloadMode=$($baselineReg.DODownloadMode) DOMaxUploadBandwidth=$($baselineReg.DOMaxUploadBandwidth)")
 
 Log "===== STEP 5: On/Status/Off Cycle ====="
-Invoke-GuardCli @('on', '--profile', 'balanced', '--pid', "$PID", '--exe', 'test-game.exe')
+Invoke-GuardCli @('on', '--profile', 'balanced', '--exe-hint', 'test-game.exe')
 Invoke-GuardCli @('status')
 $activeSvc = Get-ServiceSnapshot
 $activeReg = Get-DoRegSnapshot
@@ -140,7 +140,7 @@ try {
     $pingA = Measure-PingStats '1.1.1.1' 15
     Log ("PING [A: GUARD OFF + BITS]  min=$($pingA.Min)ms avg=$($pingA.Avg)ms p95=$($pingA.P95)ms max=$($pingA.Max)ms loss=$($pingA.Loss)")
 
-    Invoke-GuardCli @('on', '--profile', 'balanced', '--pid', "$PID", '--exe', 'test-game.exe') | Out-Null
+    Invoke-GuardCli @('on', '--profile', 'balanced', '--exe-hint', 'test-game.exe') | Out-Null
     Start-Sleep 2
     $pingB = Measure-PingStats '1.1.1.1' 15
     Log ("PING [B: GUARD ON]          min=$($pingB.Min)ms avg=$($pingB.Avg)ms p95=$($pingB.P95)ms max=$($pingB.Max)ms loss=$($pingB.Loss)")
@@ -165,7 +165,7 @@ try {
 }
 
 Log "===== STEP 7: Kill-9 Recovery Test ====="
-Invoke-GuardCli @('on', '--profile', 'balanced', '--pid', "$PID", '--exe', 'test-game.exe')
+Invoke-GuardCli @('on', '--profile', 'balanced', '--exe-hint', 'test-game.exe')
 $svcPid = (Get-Process -Name 'guard-service').Id
 Log "Killing guard-service.exe (PID=$svcPid) with taskkill /F..."
 taskkill.exe /F /PID $svcPid

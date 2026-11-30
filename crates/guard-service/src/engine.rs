@@ -83,9 +83,10 @@ impl GuardEngine {
     /// Dispatches one validated IPC `Request` and returns a `Response`.
     pub fn handle(&mut self, req: Request) -> Response {
         match req {
-            Request::GameStarted { pid, exe, profile } => self.on_game_started(pid, exe, profile),
-            Request::GameStopped { pid } => self.on_game_stopped(Some(pid)),
-            Request::Off => self.on_game_stopped(None),
+            Request::GameStarted { exe_hint, profile } => {
+                self.on_game_started(exe_hint, profile)
+            }
+            Request::Off => self.on_game_stopped(),
             Request::Status => self.status_response(),
             Request::DryRun { profile } => self.dry_run(&profile),
             Request::AddUserProtected { exe } => self.add_user_protected(exe),
@@ -114,16 +115,16 @@ impl GuardEngine {
         }
     }
 
-    fn on_game_started(&mut self, pid: u32, exe: String, profile: String) -> Response {
+    fn on_game_started(&mut self, exe_hint: String, profile: String) -> Response {
         if let Some(j) = &self.active_journal {
-            if j.game.pid == pid {
+            if j.game.exe.eq_ignore_ascii_case(&exe_hint) {
                 return Response::Ack {
-                    message: format!("already active for PID {pid}"),
+                    message: format!("already active for {}", j.game.exe),
                 };
             }
             return Response::Error {
                 code: "ALREADY_ACTIVE".into(),
-                msg: format!("Guard active for PID {} ({})", j.game.pid, j.game.exe),
+                msg: format!("Guard active for {}", j.game.exe),
             };
         }
 
@@ -138,7 +139,7 @@ impl GuardEngine {
         }
 
         let procs = process::snapshot_processes().unwrap_or_default();
-        let runtime_ctx = self.build_runtime_ctx(Some((pid, &exe)), &procs);
+        let runtime_ctx = self.build_runtime_ctx(Some((None, &exe_hint)), &procs);
         let plan = match PolicyEngine::plan(&self.catalog, &self.profiles, &profile, &runtime_ctx) {
             Ok(p) => p,
             Err(e) => {
@@ -154,7 +155,10 @@ impl GuardEngine {
             new_session_id(self.session_counter),
             utc_now_iso(),
             profile.clone(),
-            GameRef { pid, exe: exe.clone() },
+            GameRef {
+                pid: None,
+                exe: exe_hint.clone(),
+            },
         );
         if let Err(e) = self.persist_journal(&journal) {
             return Response::Error {
@@ -242,21 +246,14 @@ impl GuardEngine {
         self.active_journal = Some(journal);
         log_msg(
             &self.paths.log_file,
-            &format!("GUARD ON: profile={profile} pid={pid} changes={applied} notes={}", notes.len()),
+            &format!("GUARD ON: profile={profile} exe_hint={exe_hint} changes={applied} notes={}", notes.len()),
         );
         Response::Ack {
             message: format!("Guard active ({applied} changes, {} notes)", notes.len()),
         }
     }
 
-    fn on_game_stopped(&mut self, pid: Option<u32>) -> Response {
-        if let (Some(want_pid), Some(j)) = (pid, &self.active_journal) {
-            if want_pid != 0 && j.game.pid != want_pid {
-                return Response::Ack {
-                    message: format!("ignored GameStopped({want_pid}); active PID is {}", j.game.pid),
-                };
-            }
-        }
+    fn on_game_stopped(&mut self) -> Response {
         if self.active_journal.is_none() {
             self.recover_open_journal();
             return Response::Ack {
@@ -320,7 +317,7 @@ impl GuardEngine {
             Some(j) => Response::Status {
                 active: true,
                 profile: Some(j.profile.clone()),
-                game_pid: Some(j.game.pid),
+                game_pid: j.game.pid,
                 game_exe: Some(j.game.exe.clone()),
                 changes: j.changes.iter().map(summarize_change).collect(),
                 rollback_pending: false,
@@ -407,7 +404,7 @@ impl GuardEngine {
         }
     }
 
-    fn build_runtime_ctx(&self, game: Option<(u32, &str)>, procs: &[process::ProcEntry]) -> RuntimeContext {
+    fn build_runtime_ctx(&self, game: Option<(Option<u32>, &str)>, procs: &[process::ProcEntry]) -> RuntimeContext {
         let mut svc_names = Vec::new();
         for e in &self.catalog.entries {
             if e.kind == CatalogEntryKind::Service {
@@ -416,7 +413,11 @@ impl GuardEngine {
         }
         let service_dependents = services::query_active_dependents(&svc_names);
         let (game_pid, game_exe, game_tree_pids) = match game {
-            Some((pid, exe)) => (Some(pid), Some(exe.to_string()), process::collect_process_tree(pid, procs)),
+            Some((pid, exe)) => (
+                pid,
+                Some(exe.to_string()),
+                pid.map_or_else(Vec::new, |pid| process::collect_process_tree(pid, procs)),
+            ),
             None => (None, None, Vec::new()),
         };
         RuntimeContext {

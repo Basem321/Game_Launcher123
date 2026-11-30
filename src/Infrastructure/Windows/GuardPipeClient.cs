@@ -20,33 +20,27 @@ public static class GuardPipeClient
     private const int MaxFrameBytes = 64 * 1024;
 
     /// <summary>Notifies Guard that a game was launched.</summary>
-    public static void NotifyGameStarted(uint pid, string exeName, string profile = "balanced")
+    public static void NotifyGameStarted(string exeHint, string profile = "balanced")
     {
-        var payload = new
+        _ = Task.Run(() => SendBestEffort(CreateGameStartedPayload(exeHint, profile)));
+    }
+
+    /// <summary>Creates the launcher-to-agent GameStarted wire payload.</summary>
+    private static byte[] CreateGameStartedPayload(string exeHint, string profile) =>
+        JsonSerializer.SerializeToUtf8Bytes(new
         {
             v = 1,
             type = "GameStarted",
-            pid,
-            exe = exeName,
+            exe_hint = exeHint,
             profile
-        };
-        _ = Task.Run(() => SendBestEffort(payload));
-    }
+        });
 
-    /// <summary>Notifies Guard that the tracked game stopped.</summary>
-    public static void NotifyGameStopped(uint pid)
-    {
-        var payload = new { v = 1, type = "GameStopped", pid };
-        _ = Task.Run(() => SendBestEffort(payload));
-    }
-
-    private static void SendBestEffort(object request)
+    private static void SendBestEffort(byte[] json)
     {
         try
         {
             using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut);
             pipe.Connect(ConnectTimeoutMs);
-            byte[] json = JsonSerializer.SerializeToUtf8Bytes(request);
             if (json.Length > MaxFrameBytes) return;
             byte[] lenBytes = BitConverter.GetBytes((uint)json.Length);
             pipe.Write(lenBytes, 0, 4);

@@ -154,7 +154,7 @@ try {
     $status = Invoke-GuardCli @('status')
     Write-Host "GUARD-CLI STATUS: $($status.Text)"
     if ($status.ExitCode -ne 0 -or $status.Text -notmatch '(?i)rollback_pending\s*:\s*true') { throw 'guard-cli status did not report rollback_pending=true.' }
-    $newSession = Invoke-GuardCli @('on', '--profile', 'balanced', '--pid', '0', '--exe', 'synthetic-probe.exe')
+    $newSession = Invoke-GuardCli @('on', '--profile', 'balanced', '--exe-hint', 'synthetic-probe.exe')
     Write-Host "NEW SESSION EXIT=$($newSession.ExitCode) OUTPUT=$($newSession.Text)"
     if ($newSession.ExitCode -eq 0 -or $newSession.Text -notmatch 'ROLLBACK_PENDING') { throw 'New session was not rejected while rollback remained pending.' }
     Write-Host "TRAY CHECK: In a separate NON-ELEVATED PowerShell run: & `"$agent`""

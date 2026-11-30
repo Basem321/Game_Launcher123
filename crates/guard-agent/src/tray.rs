@@ -216,8 +216,7 @@ fn toggle_guard(hwnd: HWND, enable: bool) {
         .unwrap_or_else(|| String::from("balanced"));
     let req = if enable {
         Request::GameStarted {
-            pid: std::process::id(),
-            exe: String::from("manual-tray.exe"),
+            exe_hint: String::from("manual-tray.exe"),
             profile: profile.clone(),
         }
     } else {

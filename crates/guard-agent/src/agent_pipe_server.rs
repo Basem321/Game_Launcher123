@@ -3,7 +3,7 @@
 use crate::detector::AgentStatus;
 use crate::pipe_client::send_request;
 use radial_ipc::{
-    read_frame, write_frame, Request, RequestEnvelope, Response, AGENT_PIPE_NAME, MAX_FRAME_BYTES,
+    read_request_frame, write_frame, Request, Response, AGENT_PIPE_NAME, MAX_FRAME_BYTES,
     PROTOCOL_VERSION,
 };
 use std::ffi::OsStr;
@@ -63,7 +63,7 @@ fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>) {
     let mut file = std::mem::ManuallyDrop::new(unsafe {
         File::from_raw_handle(pipe.0 as std::os::windows::io::RawHandle)
     });
-    let response = match read_frame::<_, RequestEnvelope>(&mut *file) {
+    let response = match read_request_frame(&mut *file) {
         Ok(envelope) if envelope.v != PROTOCOL_VERSION => Response::Error {
             code: "BAD_VERSION".into(),
             msg: format!("unsupported protocol version {}", envelope.v),
