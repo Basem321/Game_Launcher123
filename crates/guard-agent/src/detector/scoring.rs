@@ -28,7 +28,7 @@ pub(super) fn update_processes(processes: &mut HashMap<u32, ProcessInfo>, event:
                 processes.remove(pid);
             }
         }
-        GuardEvent::Subscribe => {}
+        GuardEvent::Subscribe | GuardEvent::SetGuardEnabled { .. } => {}
     }
 }
 

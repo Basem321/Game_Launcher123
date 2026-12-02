@@ -12,7 +12,7 @@ mod telemetry;
 
 use engine::GuardEngine;
 use event_hub::EventHub;
-use kernel_process::KernelProcessSession;
+use kernel_process::KernelProcessHandle;
 use paths::log_msg;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -77,8 +77,8 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     let telem = telemetry::TelemetryHandle::start(log_path.clone(), active_game_exe);
     engine.lock().unwrap().set_telemetry(telem.control());
     let event_hub = EventHub::default();
-    let kernel_process = KernelProcessSession::start(log_path.clone(), event_hub.clone());
-    let _events_pipe = events_pipe::spawn(engine.clone(), event_hub);
+    let kernel_process = KernelProcessHandle::start(log_path.clone(), event_hub.clone());
+    let _events_pipe = events_pipe::spawn(engine.clone(), event_hub, kernel_process.control());
     let watchdog_stop = Arc::new(AtomicBool::new(false));
     let watchdog_engine = Arc::clone(&engine);
     let watchdog_flag = Arc::clone(&watchdog_stop);

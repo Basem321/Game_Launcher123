@@ -17,6 +17,19 @@ struct DetectedGameEntry {
     exe_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct LibraryV2Wrapper {
+    #[serde(default)]
+    games: Vec<DetectedGameEntry>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct LauncherGuardToggle {
+    #[serde(default)]
+    game_guard_enabled: bool,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct UserGuardPrefs {
@@ -59,9 +72,16 @@ impl KnownGames {
     }
 
     pub fn from_library_json(raw: &str) -> Self {
-        let Ok(entries) = serde_json::from_str::<Vec<DetectedGameEntry>>(raw) else {
-            return Self::default();
+        let entries = if raw.trim_start().starts_with('{') {
+            serde_json::from_str::<LibraryV2Wrapper>(raw)
+                .map(|w| w.games)
+                .unwrap_or_default()
+        } else {
+            serde_json::from_str::<Vec<DetectedGameEntry>>(raw).unwrap_or_default()
         };
+        if entries.is_empty() {
+            return Self::default();
+        }
         let mut out = Self::default();
         for entry in entries {
             for p in [entry.exe_path.as_deref(), entry.launch_target.as_deref()]
@@ -124,6 +144,16 @@ pub fn user_prefs_path() -> Option<PathBuf> {
     launcher_data_dir().map(|p| p.join("guard.json"))
 }
 
+pub fn is_game_guard_enabled() -> bool {
+    let Some(dir) = launcher_data_dir() else {
+        return false;
+    };
+    fs::read_to_string(dir.join("settings.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<LauncherGuardToggle>(&raw).ok())
+        .is_some_and(|cfg| cfg.game_guard_enabled)
+}
+
 fn extract_exe_name(path_or_uri: &str) -> Option<String> {
     let trimmed = path_or_uri.trim();
     if trimmed.is_empty() || trimmed.contains("://") {
@@ -142,8 +172,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_csharp_library_json_and_ignores_uris() {
-        let json = r#"[
+    fn parses_csharp_library_json_v2_and_v1_and_ignores_uris() {
+        let v1_json = r#"[
             {
                 "Name": "Game One",
                 "Source": "Steam",
@@ -152,10 +182,27 @@ mod tests {
                 "ExePath": "C:\\Games\\Game One\\GameOne.exe"
             }
         ]"#;
-        let games = KnownGames::from_library_json(json);
+        let games = KnownGames::from_library_json(v1_json);
         assert!(games.is_discovered_exe("GameOne.exe", None));
         assert!(games.is_discovered_exe("CrashHandler64.exe", Some("C:/Games/Game One/CrashHandler64.exe")));
         assert!(!games.is_discovered_exe("chrome.exe", None));
+
+        let v2_json = r#"{
+            "schema": 2,
+            "generatedAt": "2026-12-02T00:00:00Z",
+            "games": [
+                {
+                    "Name": "Game Two",
+                    "Source": "FolderScan",
+                    "LaunchTarget": "C:\\Games\\Game Two\\GameTwo.exe",
+                    "InstallDir": "C:\\Games\\Game Two",
+                    "ExePath": "C:\\Games\\Game Two\\GameTwo.exe"
+                }
+            ]
+        }"#;
+        let games_v2 = KnownGames::from_library_json(v2_json);
+        assert!(games_v2.is_discovered_exe("GameTwo.exe", None));
+        assert!(games_v2.is_discovered_exe("Other.exe", Some("C:/Games/Game Two/Other.exe")));
     }
 
     #[test]

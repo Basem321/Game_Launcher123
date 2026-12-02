@@ -2,6 +2,7 @@
 
 use crate::engine::GuardEngine;
 use crate::event_hub::EventHub;
+use crate::kernel_process::KernelProcessControl;
 use crate::paths::log_msg;
 use radial_core::guard::ProtectedList;
 use radial_ipc::{read_frame, write_frame, GuardEvent, GuardEventEnvelope, EVENTS_PIPE_NAME, MAX_FRAME_BYTES, PROTOCOL_VERSION};
@@ -35,11 +36,12 @@ use windows::Win32::System::Threading::{
 pub(crate) fn spawn(
     engine: Arc<Mutex<GuardEngine>>,
     events: EventHub,
+    kp_control: KernelProcessControl,
 ) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || run(engine, events))
+    std::thread::spawn(move || run(engine, events, kp_control))
 }
 
-fn run(engine: Arc<Mutex<GuardEngine>>, events: EventHub) {
+fn run(engine: Arc<Mutex<GuardEngine>>, events: EventHub, kp_control: KernelProcessControl) {
     let (sid, install_dir, log_path) = {
         let state = engine.lock().unwrap();
         (
@@ -64,7 +66,7 @@ fn run(engine: Arc<Mutex<GuardEngine>>, events: EventHub) {
             Err(_) => false,
         };
         if connected {
-            serve_client(pipe, &install_dir, &log_path, &events);
+            serve_client(pipe, &install_dir, &log_path, &events, &kp_control);
             unsafe { let _ = DisconnectNamedPipe(pipe); }
         }
         unsafe { let _ = CloseHandle(pipe); }
@@ -76,6 +78,7 @@ fn serve_client(
     install_dir: &str,
     log_path: &std::path::Path,
     events: &EventHub,
+    kp_control: &KernelProcessControl,
 ) {
     let mut client_pid = 0u32;
     if unsafe { GetNamedPipeClientProcessId(pipe, &mut client_pid) }.is_err()
@@ -93,13 +96,27 @@ fn serve_client(
             return;
         }
     };
-    if handshake.v != PROTOCOL_VERSION || handshake.event != GuardEvent::Subscribe {
-        log_msg(log_path, "Rejected invalid event pipe subscription");
+    if handshake.v != PROTOCOL_VERSION {
+        log_msg(log_path, "Rejected invalid event pipe protocol version");
         return;
+    }
+    match handshake.event {
+        GuardEvent::SetGuardEnabled { enabled } => {
+            kp_control.set_guard_enabled(enabled);
+            return;
+        }
+        GuardEvent::Subscribe => {
+            kp_control.set_guard_enabled(true);
+        }
+        _ => {
+            log_msg(log_path, "Rejected invalid event pipe subscription");
+            return;
+        }
     }
 
     let (subscription_id, receiver) = events.subscribe();
-    pump_events(pipe, &mut file, &receiver, events, subscription_id);
+    kp_control.set_subscribers(events.subscriber_count());
+    pump_events(pipe, &mut file, &receiver, events, subscription_id, kp_control);
 }
 
 fn pump_events(
@@ -108,6 +125,7 @@ fn pump_events(
     receiver: &Receiver<GuardEventEnvelope>,
     events: &EventHub,
     subscription_id: u64,
+    kp_control: &KernelProcessControl,
 ) {
     loop {
         match receiver.recv_timeout(Duration::from_millis(250)) {
@@ -121,6 +139,7 @@ fn pump_events(
         }
     }
     events.unsubscribe(subscription_id);
+    kp_control.set_subscribers(events.subscriber_count());
 }
 
 fn build_sddl(user_sid: &Option<String>) -> String {

@@ -1,4 +1,5 @@
-mod payload;
-mod session;
+pub(crate) mod lifecycle;
+pub(crate) mod payload;
+pub(crate) mod session;
 
-pub(crate) use session::KernelProcessSession;
+pub(crate) use lifecycle::{KernelProcessControl, KernelProcessHandle};

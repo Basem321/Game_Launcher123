@@ -21,6 +21,10 @@ impl EventHub {
         self.subscribers.lock().unwrap().retain(|(existing, _)| *existing != id);
     }
 
+    pub(crate) fn subscriber_count(&self) -> usize {
+        self.subscribers.lock().unwrap().len()
+    }
+
     pub(crate) fn publish(&self, event: GuardEventEnvelope) {
         self.subscribers
             .lock()

@@ -6,6 +6,9 @@ use crate::PROTOCOL_VERSION;
 #[serde(tag = "type")]
 pub enum GuardEvent {
     Subscribe,
+    SetGuardEnabled {
+        enabled: bool,
+    },
     ProcessStarted {
         pid: u32,
         image_path: String,

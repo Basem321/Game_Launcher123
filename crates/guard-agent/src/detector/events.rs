@@ -1,3 +1,4 @@
+use crate::library::is_game_guard_enabled;
 use radial_ipc::{read_frame, write_frame, GuardEvent, GuardEventEnvelope, EVENTS_PIPE_NAME, PROTOCOL_VERSION};
 use std::fs::OpenOptions;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +15,10 @@ pub(super) fn spawn_subscriber(
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         while !stop.load(Ordering::Relaxed) {
+            if !is_game_guard_enabled() {
+                thread::sleep(Duration::from_millis(1000));
+                continue;
+            }
             let Ok(mut pipe) = OpenOptions::new().read(true).write(true).open(EVENTS_PIPE_NAME) else {
                 thread::sleep(Duration::from_millis(500));
                 continue;
@@ -22,7 +27,7 @@ pub(super) fn spawn_subscriber(
                 continue;
             }
             loop {
-                if stop.load(Ordering::Relaxed) {
+                if stop.load(Ordering::Relaxed) || !is_game_guard_enabled() {
                     return;
                 }
                 match read_frame::<_, GuardEventEnvelope>(&mut pipe) {
