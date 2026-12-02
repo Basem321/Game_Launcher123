@@ -12,7 +12,7 @@ public static class Program
     public static int Main(string[] args)
     {
         if (args.Length > 0 && string.Equals(args[0], "--discovery-snapshot", StringComparison.Ordinal))
-            return DiscoverySnapshotRunner.Run(args);
+            return args.Length == 1 ? DiscoverySnapshotRunner.Run() : 2;
         return CompositionRoot.Current.Run(args);
     }
 }

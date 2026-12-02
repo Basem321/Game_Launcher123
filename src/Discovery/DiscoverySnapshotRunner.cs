@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -12,9 +11,8 @@ namespace RadialLauncher.Discovery;
 /// <summary>Runs the existing providers without initializing cache, logs, watchers, or UI.</summary>
 public static class DiscoverySnapshotRunner
 {
-    public static int Run(string[] args)
+    public static int Run()
     {
-        if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1])) return 2;
         try
         {
             var providers = new IGameProvider[]
@@ -27,7 +25,7 @@ public static class DiscoverySnapshotRunner
                 .GetAwaiter().GetResult();
             var games = GameDiscoveryService.MergeAndDedup(results.Select(result => result.ToArray()).ToArray());
             var json = JsonSerializer.Serialize(games, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(Path.GetFullPath(args[1]), json);
+            Console.Out.WriteLine(json);
             return 0;
         }
         catch
