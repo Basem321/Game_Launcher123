@@ -37,10 +37,9 @@ pub struct KnownGames {
 impl KnownGames {
     /// Loads `%APPDATA%\RadialLauncher\library.json` and `guard.json` without mutating them.
     pub fn load_default() -> Self {
-        let Some(app_data) = std::env::var_os("APPDATA").map(PathBuf::from) else {
+        let Some(dir) = launcher_data_dir() else {
             return Self::default();
         };
-        let dir = app_data.join("RadialLauncher");
         let mut out = Self::from_library_file(&dir.join("library.json"));
         let prefs = load_user_prefs(&dir.join("guard.json"));
         for exe in prefs.manual_exes {
@@ -110,10 +109,19 @@ pub fn load_user_prefs(path: &Path) -> UserGuardPrefs {
         .unwrap_or_default()
 }
 
-pub fn user_prefs_path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA")
+pub fn launcher_data_dir() -> Option<PathBuf> {
+    std::env::var_os("RADIAL_LAUNCHER_DATA_DIR")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .map(|p| p.join("RadialLauncher").join("guard.json"))
+        .or_else(|| {
+            std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .map(|p| p.join("RadialLauncher"))
+        })
+}
+
+pub fn user_prefs_path() -> Option<PathBuf> {
+    launcher_data_dir().map(|p| p.join("guard.json"))
 }
 
 fn extract_exe_name(path_or_uri: &str) -> Option<String> {
@@ -137,16 +145,35 @@ mod tests {
     fn parses_csharp_library_json_and_ignores_uris() {
         let json = r#"[
             {
-                "Name": "Muck",
+                "Name": "Game One",
                 "Source": "Steam",
-                "LaunchTarget": "steam://rungameid/1625450",
-                "InstallDir": "C:\\Games\\Muck",
-                "ExePath": "C:\\Games\\Muck\\Muck.exe"
+                "LaunchTarget": "steam://rungameid/100001",
+                "InstallDir": "C:\\Games\\Game One",
+                "ExePath": "C:\\Games\\Game One\\GameOne.exe"
             }
         ]"#;
         let games = KnownGames::from_library_json(json);
-        assert!(games.is_discovered_exe("Muck.exe", None));
-        assert!(games.is_discovered_exe("UnityCrashHandler64.exe", Some("C:/Games/Muck/UnityCrashHandler64.exe")));
+        assert!(games.is_discovered_exe("GameOne.exe", None));
+        assert!(games.is_discovered_exe("CrashHandler64.exe", Some("C:/Games/Game One/CrashHandler64.exe")));
         assert!(!games.is_discovered_exe("chrome.exe", None));
+    }
+
+    #[test]
+    fn launcher_data_dir_respects_env_override() {
+        let prev = std::env::var_os("RADIAL_LAUNCHER_DATA_DIR");
+        std::env::remove_var("RADIAL_LAUNCHER_DATA_DIR");
+        let default_dir = launcher_data_dir().unwrap();
+        assert!(default_dir.ends_with("RadialLauncher"));
+
+        let custom = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit/custom-launcher");
+        std::env::set_var("RADIAL_LAUNCHER_DATA_DIR", &custom);
+        assert_eq!(launcher_data_dir().unwrap(), custom);
+
+        if let Some(val) = prev {
+            std::env::set_var("RADIAL_LAUNCHER_DATA_DIR", val);
+        } else {
+            std::env::remove_var("RADIAL_LAUNCHER_DATA_DIR");
+        }
     }
 }

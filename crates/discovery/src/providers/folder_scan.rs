@@ -171,10 +171,12 @@ mod tests {
 
     #[test]
     fn desktop_game_container_scans_children_instead_of_the_container() {
-        let scratch = std::env::temp_dir().join(format!(
-            "radial-folder-scan-{}",
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit")
+            .join(format!(
+                "radial-folder-scan-{}",
+                SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            ));
         let container = scratch.join("Games");
         let title = container.join("ExampleTitle");
         fs::create_dir_all(&title).unwrap();

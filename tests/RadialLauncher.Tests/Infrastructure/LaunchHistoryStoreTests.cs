@@ -11,7 +11,7 @@ public class LaunchHistoryStoreTests : IDisposable
 
     public LaunchHistoryStoreTests()
     {
-        _tempFile = Path.Combine(Path.GetTempPath(), "launch_history_test_" + Guid.NewGuid().ToString("N") + ".json");
+        _tempFile = TestSandbox.CreateFile("launch-history", "launch_history_test.json");
     }
 
     public void Dispose()

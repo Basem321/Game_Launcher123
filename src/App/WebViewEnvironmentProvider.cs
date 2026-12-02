@@ -48,8 +48,8 @@ internal static class WebViewEnvironmentProvider
     {
         string userDataFolder = Path.Combine(
             _disableWebGLForSpike
-                ? Path.Combine(Path.GetTempPath(), $"RadialLauncher-mascot-spike-{Environment.ProcessId}")
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher"),
+                ? Path.Combine(RadialLauncher.Infrastructure.Storage.AppPaths.ResolveAppDataDir(), "WebView2Spike", $"pid-{Environment.ProcessId}")
+                : RadialLauncher.Infrastructure.Storage.AppPaths.ResolveAppDataDir(),
             "WebView2");
         Directory.CreateDirectory(userDataFolder);
 

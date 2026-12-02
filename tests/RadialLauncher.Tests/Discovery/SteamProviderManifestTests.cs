@@ -11,12 +11,12 @@ public sealed class SteamProviderManifestTests
     [Fact]
     public async Task IgnoresInstalledManifestWhenInstallDirectoryIsMissing()
     {
-        string root = Path.Combine(Path.GetTempPath(), "RadialLauncherSteamTests", Guid.NewGuid().ToString("N"));
+        string root = TestSandbox.CreateDir("steam-manifest");
         string steamapps = Path.Combine(root, "steamapps");
         Directory.CreateDirectory(steamapps);
-        File.WriteAllText(Path.Combine(steamapps, "appmanifest_1625450.acf"),
-            "\"AppState\" { \"appid\" \"1625450\" \"name\" \"Muck\" " +
-            "\"installdir\" \"Muck\" \"StateFlags\" \"4\" }");
+        File.WriteAllText(Path.Combine(steamapps, "appmanifest_990001.acf"),
+            "\"AppState\" { \"appid\" \"990001\" \"name\" \"Game One\" " +
+            "\"installdir\" \"GameOne\" \"StateFlags\" \"4\" }");
 
         try
         {

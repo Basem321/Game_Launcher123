@@ -41,8 +41,8 @@ public static class MediaLookupDiagnostics
 {
     private static readonly ConcurrentDictionary<string, MediaLookupTrace> Traces = new(StringComparer.OrdinalIgnoreCase);
     private static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "RadialLauncher", "logs", "media_lookup.log");
+        RadialLauncher.Infrastructure.Storage.AppPaths.ResolveAppDataDir(),
+        "logs", "media_lookup.log");
 
     public static MediaLookupTrace Begin(string name, IReadOnlyList<NameCandidate> candidates)
     {

@@ -1,24 +1,65 @@
 {
   "cases": [
     {
-      "input": "ELDEN RING (Seamless Co-op)",
+      "input": "Game One (Seamless Co-op)",
       "max": 6,
       "expected": [
-        { "name": "ELDEN RING (Seamless Co-op)", "reduced": false, "kind": "full" },
-        { "name": "ELDEN RING", "reduced": false, "kind": "without parentheses" },
-        { "name": "Seamless Co-op", "reduced": false, "kind": "parenthetical content" },
-        { "name": "ELDEN", "reduced": true, "kind": "filtered consecutive window" },
-        { "name": "RING", "reduced": true, "kind": "filtered consecutive window" }
+        {
+          "Name": "Game One (Seamless Co-op)",
+          "Reduced": false,
+          "Kind": "full"
+        },
+        {
+          "Name": "Game One",
+          "Reduced": false,
+          "Kind": "without parentheses"
+        },
+        {
+          "Name": "Seamless Co-op",
+          "Reduced": false,
+          "Kind": "parenthetical content"
+        },
+        {
+          "Name": "One ( )",
+          "Reduced": true,
+          "Kind": "filtered consecutive window"
+        },
+        {
+          "Name": "Game",
+          "Reduced": true,
+          "Kind": "filtered consecutive window"
+        }
       ]
     },
     {
-      "input": "Sekiro: Seamless Mod",
+      "input": "Game Two: Seamless Mod",
       "max": 6,
       "expected": [
-        { "name": "Sekiro: Seamless Mod", "reduced": false, "kind": "full" },
-        { "name": "Sekiro", "reduced": false, "kind": "separator part" },
-        { "name": "Seamless Mod", "reduced": false, "kind": "separator part" },
-        { "name": "Sekiro", "reduced": true, "kind": "noise-filtered" }
+        {
+          "Name": "Game Two: Seamless Mod",
+          "Reduced": false,
+          "Kind": "full"
+        },
+        {
+          "Name": "Game Two",
+          "Reduced": false,
+          "Kind": "separator part"
+        },
+        {
+          "Name": "Seamless Mod",
+          "Reduced": false,
+          "Kind": "separator part"
+        },
+        {
+          "Name": "Game",
+          "Reduced": true,
+          "Kind": "filtered consecutive window"
+        },
+        {
+          "Name": "Two",
+          "Reduced": true,
+          "Kind": "filtered consecutive window"
+        }
       ]
     }
   ]

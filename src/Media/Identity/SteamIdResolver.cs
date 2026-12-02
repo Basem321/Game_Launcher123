@@ -18,8 +18,8 @@ public static class SteamIdResolver
     private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(8) };
     private static readonly object _fileLock = new();
 
-    private static readonly string AppDataDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher");
+    private static readonly string AppDataDir =
+        RadialLauncher.Infrastructure.Storage.AppPaths.ResolveAppDataDir();
     private static readonly string OverridesPath = Path.Combine(AppDataDir, "overrides.json");
     private static readonly string CachePath = Path.Combine(AppDataDir, "steam_resolution_cache.json");
 

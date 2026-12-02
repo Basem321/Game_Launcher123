@@ -23,9 +23,7 @@ public class PinnedStore
 
     public PinnedStore(string? filePath = null)
     {
-        _filePath = filePath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "RadialLauncher", "pins.json");
+        _filePath = filePath ?? Path.Combine(AppPaths.ResolveAppDataDir(), "pins.json");
         _pinned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 

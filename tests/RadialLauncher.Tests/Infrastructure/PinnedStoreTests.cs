@@ -11,7 +11,7 @@ public class PinnedStoreTests : IDisposable
 
     public PinnedStoreTests()
     {
-        _tempFile = Path.Combine(Path.GetTempPath(), "pins_test_" + Guid.NewGuid().ToString("N") + ".json");
+        _tempFile = TestSandbox.CreateFile("pins", "pins_test.json");
     }
 
     public void Dispose()

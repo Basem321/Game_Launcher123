@@ -93,7 +93,9 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("radial-guard-recover-{nonce}"));
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit")
+            .join(format!("radial-guard-recover-{nonce}"));
         fs::create_dir_all(&dir).unwrap();
         let paths = GuardPaths {
             data_dir: dir.clone(),

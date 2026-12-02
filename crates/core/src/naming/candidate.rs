@@ -265,4 +265,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn parenthetical_and_delimiter_candidates_match_csharp_order() {
+        let actual = NameCandidateGenerator::generate(Some("Game One (Seamless Co-op)"), 6);
+        assert_eq!(actual.len(), 5);
+        assert_eq!(actual[1].name, "Game One");
+        assert_eq!(actual[1].kind, "without parentheses");
+        assert_eq!(actual[2].name, "Seamless Co-op");
+        assert_eq!(actual[2].kind, "parenthetical content");
+    }
+
 }

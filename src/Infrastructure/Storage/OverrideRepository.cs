@@ -23,9 +23,7 @@ public class OverrideRepository : IOverrideRepository
 
     public OverrideRepository(string? storePath = null)
     {
-        _storePath = storePath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "RadialLauncher", "overrides.json");
+        _storePath = storePath ?? Path.Combine(AppPaths.ResolveAppDataDir(), "overrides.json");
     }
 
     private void EnsureLoaded()

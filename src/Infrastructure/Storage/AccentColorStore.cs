@@ -35,9 +35,7 @@ namespace RadialLauncher.Infrastructure.Storage
 
         public AccentColorStore(string? filePath = null)
         {
-            _filePath = filePath ?? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "RadialLauncher", "accent_cache.json");
+            _filePath = filePath ?? Path.Combine(AppPaths.ResolveAppDataDir(), "accent_cache.json");
             _cache = new ConcurrentDictionary<string, AccentCacheEntry>(StringComparer.OrdinalIgnoreCase);
         }
 

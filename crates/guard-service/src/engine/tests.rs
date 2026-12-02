@@ -7,7 +7,9 @@ use super::*;
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let data_dir = std::env::temp_dir().join(format!("radial-guard-engine-{nonce}"));
+        let data_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit")
+            .join(format!("radial-guard-engine-{nonce}"));
         fs::create_dir_all(&data_dir).unwrap();
         let journal_file = data_dir.join("journal.json");
         fs::write(&journal_file, b"not valid json").unwrap();
@@ -55,7 +57,9 @@ use super::*;
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("radial-guard-status-{nonce}"));
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit")
+            .join(format!("radial-guard-status-{nonce}"));
         fs::create_dir_all(&dir).unwrap();
         let engine = GuardEngine {
             paths: GuardPaths {

@@ -12,7 +12,7 @@ namespace RadialLauncher.Tests.Infrastructure
 
         public AccentColorStoreTests()
         {
-            _tempFile = Path.Combine(Path.GetTempPath(), $"accent_test_{Guid.NewGuid():N}.json");
+            _tempFile = TestSandbox.CreateFile("accent", "accent_test.json");
         }
 
         public void Dispose()

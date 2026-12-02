@@ -10,7 +10,7 @@ public class JsonConfigTests
     [Fact]
     public void FromJsonFile_ParsesItemsAndFranchiseArraysCorrectly()
     {
-        string tempJson = Path.Combine(Path.GetTempPath(), $"radial_test_{Guid.NewGuid():N}.json");
+        string tempJson = TestSandbox.CreateFile("json-config", "radial_test.json");
         try
         {
             string json = """
@@ -64,7 +64,7 @@ public class JsonConfigTests
     [Fact]
     public void FromJsonFile_HandlesEmptyArraysGracefully()
     {
-        string tempJson = Path.Combine(Path.GetTempPath(), $"radial_empty_{Guid.NewGuid():N}.json");
+        string tempJson = TestSandbox.CreateFile("json-config", "radial_empty.json");
         try
         {
             string json = """
@@ -89,7 +89,7 @@ public class JsonConfigTests
     [Fact]
     public void FromJsonFile_PreservesGambleCenterOption()
     {
-        string tempJson = Path.Combine(Path.GetTempPath(), $"radial_gamble_{Guid.NewGuid():N}.json");
+        string tempJson = TestSandbox.CreateFile("json-config", "radial_gamble.json");
         try
         {
             string json = """

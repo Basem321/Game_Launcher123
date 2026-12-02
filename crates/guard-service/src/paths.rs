@@ -22,12 +22,22 @@ pub struct GuardPaths {
 }
 
 impl GuardPaths {
-    /// Resolves paths under `%ProgramData%\RadialGuard` (never user profile paths).
+    /// Resolves paths under `%ProgramData%\RadialGuard` (or `RADIAL_GUARD_DATA_DIR` when set).
     pub fn from_program_data() -> Self {
-        let base = std::env::var_os("ProgramData")
+        let data_dir = std::env::var_os("RADIAL_GUARD_DATA_DIR")
+            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        let data_dir = base.join("RadialGuard");
+            .unwrap_or_else(|| {
+                let base = std::env::var_os("ProgramData")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+                base.join("RadialGuard")
+            });
+        Self::from_data_dir(data_dir)
+    }
+
+    /// Builds standard guard paths rooted at `data_dir`.
+    pub fn from_data_dir(data_dir: PathBuf) -> Self {
         Self {
             config_file: data_dir.join("config.json"),
             catalog_file: data_dir.join("catalog.json"),
@@ -106,11 +116,9 @@ mod tests {
 
     #[test]
     fn atomic_fsync_replaces_existing_file_without_removing_it_first() {
-        let dir = std::env::temp_dir().join(format!(
-            "radial-guard-fsync-{}-{}",
-            std::process::id(),
-            new_session_id(1)
-        ));
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit")
+            .join(format!("radial-guard-fsync-{}-{}", std::process::id(), new_session_id(1)));
         let dest = dir.join("journal.json");
 
         write_atomic_fsync(&dest, b"first").unwrap();
@@ -120,5 +128,25 @@ mod tests {
         assert!(!dest.with_extension("json.tmp").exists());
 
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn guard_paths_respect_env_override_and_default_when_unset() {
+        let prev = std::env::var_os("RADIAL_GUARD_DATA_DIR");
+        std::env::remove_var("RADIAL_GUARD_DATA_DIR");
+        let default_paths = GuardPaths::from_program_data();
+        assert!(default_paths.data_dir.ends_with("RadialGuard"));
+
+        let custom = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit/custom-guard");
+        std::env::set_var("RADIAL_GUARD_DATA_DIR", &custom);
+        let override_paths = GuardPaths::from_program_data();
+        assert_eq!(override_paths.data_dir, custom);
+
+        if let Some(val) = prev {
+            std::env::set_var("RADIAL_GUARD_DATA_DIR", val);
+        } else {
+            std::env::remove_var("RADIAL_GUARD_DATA_DIR");
+        }
     }
 }

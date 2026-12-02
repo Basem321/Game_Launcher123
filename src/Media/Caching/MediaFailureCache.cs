@@ -31,8 +31,8 @@ public static class MediaFailureCache
         new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "RadialLauncher", "cache_failures.json");
+        RadialLauncher.Infrastructure.Storage.AppPaths.ResolveAppDataDir(),
+        "cache_failures.json");
 
     public static TimeSpan TtlFor(MediaFailureKind kind) => kind switch
     {

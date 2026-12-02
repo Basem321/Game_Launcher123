@@ -40,9 +40,7 @@ public class LaunchHistoryStore
 
     public LaunchHistoryStore(string? filePath = null)
     {
-        _filePath = filePath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "RadialLauncher", "launch_history.json");
+        _filePath = filePath ?? Path.Combine(AppPaths.ResolveAppDataDir(), "launch_history.json");
         _entries = new ConcurrentDictionary<string, LaunchHistoryEntry>(StringComparer.OrdinalIgnoreCase);
     }
 

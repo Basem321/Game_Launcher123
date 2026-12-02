@@ -11,10 +11,18 @@ public class AppPaths : IAppPaths
     private static AppPaths? _default;
     public static AppPaths Default => _default ??= new AppPaths();
 
+    public static string ResolveAppDataDir(string? appDataDir = null)
+    {
+        if (!string.IsNullOrWhiteSpace(appDataDir)) return appDataDir;
+        string? env = Environment.GetEnvironmentVariable("RADIAL_LAUNCHER_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(env)) return env.Trim();
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher");
+    }
+
     public AppPaths(string? appDataDir = null, string? groupsRoot = null)
     {
-        AppDataDir = appDataDir ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher");
+        AppDataDir = ResolveAppDataDir(appDataDir);
         GroupsRoot = groupsRoot ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Game Groups");
     }

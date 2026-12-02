@@ -44,6 +44,17 @@ public sealed class P5FixtureParityTests
     }
 
     [Fact]
+    public void NameCandidateRegression_ParentheticalAndDelimiterOrderingIsPreserved()
+    {
+        var list = NameCandidateGenerator.Generate("Game One (Seamless Co-op)", 6);
+        Assert.Equal(5, list.Count);
+        Assert.Equal("Game One", list[1].Name);
+        Assert.Equal("without parentheses", list[1].Kind);
+        Assert.Equal("Seamless Co-op", list[2].Name);
+        Assert.Equal("parenthetical content", list[2].Kind);
+    }
+
+    [Fact]
     public void TitleSanityFixture_MatchesCSharp()
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(FixturePath("title_sanity.json")));

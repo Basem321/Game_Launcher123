@@ -13,8 +13,8 @@ namespace RadialLauncher;
 
 public static class MediaReportService
 {
-    private static readonly string AppDataDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher");
+    private static readonly string AppDataDirectory =
+        RadialLauncher.Infrastructure.Storage.AppPaths.ResolveAppDataDir();
 
     public static async Task<string> RunForLocalLibraryAsync(CancellationToken ct = default)
     {

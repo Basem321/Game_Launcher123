@@ -15,8 +15,8 @@ namespace RadialLauncher
         private static readonly HttpClient _http = new HttpClient();
 
         public static readonly string CacheDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "RadialLauncher", "Cache");
+            RadialLauncher.Infrastructure.Storage.AppPaths.ResolveAppDataDir(),
+            "Cache");
             
         public static readonly string ImagesDir = Path.Combine(CacheDir, "images");
         private static readonly string CacheFile = Path.Combine(CacheDir, "cache.json");

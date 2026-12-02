@@ -6,9 +6,11 @@ public class ManualProvider : IGameProvider
 {
     public string Name => "Manual";
 
-    static readonly string ManualGamesPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "RadialLauncher", "games.json");
+    static string ManualGamesPath => Path.Combine(
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RADIAL_LAUNCHER_DATA_DIR"))
+            ? Environment.GetEnvironmentVariable("RADIAL_LAUNCHER_DATA_DIR")!.Trim()
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher"),
+        "games.json");
 
     public Task<IReadOnlyList<DetectedGame>> DiscoverAsync(CancellationToken ct)
     {

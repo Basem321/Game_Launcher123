@@ -17,16 +17,18 @@ public class RealDiscoveryReportTests
     [Fact]
     public async Task DiscoverOnCurrentMachineAndPrintReport()
     {
-        string tempRoot = Path.Combine(Path.GetTempPath(), "RadialLauncherDiscoveryTests", Guid.NewGuid().ToString("N"));
+        string tempRoot = TestSandbox.CreateDir("discovery");
         var paths = new AppPaths(tempRoot, Path.Combine(tempRoot, "groups"));
         string liveLibrary = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RadialLauncher", "library.json");
         string liveLibraryHashBefore = HashFile(liveLibrary);
 
-        GameDiscoveryService.Initialize(forceRescan: true, paths: paths);
-        var games = await GameDiscoveryService.RescanAsync(CancellationToken.None);
-        Assert.True(File.Exists(Path.Combine(tempRoot, "library.json")));
-        Assert.Equal(liveLibraryHashBefore, HashFile(liveLibrary));
+        try
+        {
+            GameDiscoveryService.Initialize(forceRescan: true, paths: paths);
+            var games = await GameDiscoveryService.RescanAsync(CancellationToken.None);
+            Assert.True(File.Exists(Path.Combine(tempRoot, "library.json")));
+            Assert.Equal(liveLibraryHashBefore, HashFile(liveLibrary));
 
         _output.WriteLine($"=== Game Discovery Report ===");
         _output.WriteLine($"Total Unique Discovered Games: {games.Count}");
@@ -44,7 +46,12 @@ public class RealDiscoveryReportTests
             }
         }
 
-        Assert.NotNull(games);
+            Assert.NotNull(games);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
     }
 
     private static string HashFile(string path) => File.Exists(path)
