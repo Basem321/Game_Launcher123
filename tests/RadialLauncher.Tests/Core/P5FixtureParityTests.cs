@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -84,6 +85,10 @@ public sealed class P5FixtureParityTests
     [Fact]
     public void WriteP5ExpectedFixtures_WhenOptedIn()
     {
+        using var expected = JsonDocument.Parse("{\"cases\":[{\"expected\":{\"enabled\":true}}]}");
+        using var actual = JsonDocument.Parse("{\"cases\":[{\"expected\":{\"enabled\":false}}]}");
+        Assert.Equal(new[] { "cases[0].expected.enabled" }, FindDifferentFields(expected.RootElement, actual.RootElement));
+
         if (!string.Equals(Environment.GetEnvironmentVariable("RADIAL_WRITE_P5_FIXTURES"), "1", StringComparison.Ordinal)) return;
         Rewrite("name_candidates.json", root => new
         {
@@ -144,7 +149,61 @@ public sealed class P5FixtureParityTests
     {
         string path = FixturePath(name);
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        File.WriteAllText(path, JsonSerializer.Serialize(make(doc.RootElement), new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
+        string generated = JsonSerializer.Serialize(make(doc.RootElement), new JsonSerializerOptions { WriteIndented = true });
+        using var generatedDoc = JsonDocument.Parse(generated);
+        var differentFields = FindDifferentFields(doc.RootElement, generatedDoc.RootElement);
+        if (differentFields.Count == 0) return;
+
+        Console.WriteLine($"Fixture mismatch: file={name}; fields={string.Join(", ", differentFields)}");
+        if (!string.Equals(Environment.GetEnvironmentVariable("RADIAL_REGEN_FIXTURES"), "1", StringComparison.Ordinal))
+            throw new InvalidOperationException("Fixture regeneration refused; set RADIAL_REGEN_FIXTURES=1 explicitly.");
+
+        File.WriteAllText(path, generated + Environment.NewLine);
+    }
+
+    private static IReadOnlyList<string> FindDifferentFields(JsonElement expected, JsonElement actual)
+    {
+        var fields = new List<string>();
+        AddDifferentFields(expected, actual, "", fields);
+        return fields;
+    }
+
+    private static void AddDifferentFields(JsonElement expected, JsonElement actual, string prefix, List<string> fields)
+    {
+        if (expected.ValueKind != actual.ValueKind)
+        {
+            fields.Add(string.IsNullOrEmpty(prefix) ? "root" : prefix);
+            return;
+        }
+
+        if (expected.ValueKind == JsonValueKind.Object)
+        {
+            var expectedProperties = expected.EnumerateObject().ToDictionary(property => property.Name, property => property.Value, StringComparer.Ordinal);
+            var actualProperties = actual.EnumerateObject().ToDictionary(property => property.Name, property => property.Value, StringComparer.Ordinal);
+            foreach (string name in expectedProperties.Keys.Concat(actualProperties.Keys).Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal))
+            {
+                string field = string.IsNullOrEmpty(prefix) ? name : $"{prefix}.{name}";
+                if (!expectedProperties.TryGetValue(name, out var expectedValue) || !actualProperties.TryGetValue(name, out var actualValue))
+                    fields.Add(field);
+                else
+                    AddDifferentFields(expectedValue, actualValue, field, fields);
+            }
+            return;
+        }
+
+        if (expected.ValueKind == JsonValueKind.Array)
+        {
+            if (expected.GetArrayLength() != actual.GetArrayLength()) fields.Add($"{prefix}.length");
+            int count = Math.Min(expected.GetArrayLength(), actual.GetArrayLength());
+            for (int index = 0; index < count; index++)
+                AddDifferentFields(expected[index], actual[index], $"{prefix}[{index}]", fields);
+            return;
+        }
+
+        bool equal = expected.ValueKind == JsonValueKind.String
+            ? string.Equals(expected.GetString(), actual.GetString(), StringComparison.Ordinal)
+            : string.Equals(expected.GetRawText(), actual.GetRawText(), StringComparison.Ordinal);
+        if (!equal) fields.Add(string.IsNullOrEmpty(prefix) ? "root" : prefix);
     }
 
     private static string FixturePath(string name)
