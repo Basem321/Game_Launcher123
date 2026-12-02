@@ -26,18 +26,42 @@ pub(super) fn spawn_subscriber(
                     return;
                 }
                 match read_frame::<_, GuardEventEnvelope>(&mut pipe) {
-                    Ok(message) if message.v == PROTOCOL_VERSION => match message.event {
-                        GuardEvent::ProcessStarted { .. } | GuardEvent::ProcessStopped { .. } => {
-                            if sender.send(DetectorSignal::Process(message)).is_err() {
-                                return;
-                            }
+                    Ok(message) if message.v == PROTOCOL_VERSION => {
+                        if is_process_lifecycle_event(&message.event)
+                            && sender.send(DetectorSignal::Process(message)).is_err()
+                        {
+                            return;
                         }
-                        GuardEvent::Subscribe => {}
-                    },
+                    }
                     _ => break,
                 }
             }
             thread::sleep(Duration::from_millis(250));
         }
     })
+}
+
+fn is_process_lifecycle_event(event: &GuardEvent) -> bool {
+    matches!(event, GuardEvent::ProcessStarted { .. } | GuardEvent::ProcessStopped { .. })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_process_lifecycle_event;
+    use radial_ipc::GuardEvent;
+
+    #[test]
+    fn subscriber_forwards_only_lifecycle_events() {
+        let started = GuardEvent::ProcessStarted {
+            pid: 42,
+            image_path: String::new(),
+            exe_name: String::new(),
+            start_time: 1,
+        };
+        let stopped = GuardEvent::ProcessStopped { pid: 42, start_time: 1 };
+
+        assert!(is_process_lifecycle_event(&started));
+        assert!(is_process_lifecycle_event(&stopped));
+        assert!(!is_process_lifecycle_event(&GuardEvent::Subscribe));
+    }
 }
