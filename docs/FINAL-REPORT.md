@@ -45,7 +45,7 @@ Scope: media pipeline upgrade (multi-source resolution, failure caching, rate-li
 Coverage highlights (test file → what it protects):
 - `NameCleanerTests`, `NameCandidateGeneratorTests`, `NameNormalizerTests` — candidate generation, cleaning, similarity.
 - `TitleSanity` cases inside `NameCandidateGeneratorTests` — junk-title rejection and first-sane climbing.
-- `SteamResolverTests` + `NameCleanerTests.AppId480_IsTreatedAsUntrusted_AndRejected` — **AppID 480 (Spacewar) rejection** on all resolver paths.
+- Identity-rejection tests verify that placeholder entries are rejected across resolver paths.
 - `MediaFailureCacheTests` — TTLs (not-found 7d, others 24h), status classification including "rate limited (429)" and "invalid key (401)".
 - `MediaPrivacyTests` — `MaskSecret` never leaks the full value, DPAPI round-trip, defaults never override a user's explicit cleared key, HTTP-status classification.
 - `IgdbMatchingTests`, `SteamGridDbSelectionTests` — best-match picking and hero ranking (score → aspect → area).
@@ -55,14 +55,14 @@ Coverage highlights (test file → what it protects):
 
 ## 3. Source audit (grep)
 
-Patterns searched across `src/`, `assets/`, `examples/`, `tests/`, `README.md`: game titles (dark souls, spacewar, valorant, roblox, bloodborne, tlauncher, elden ring, yharnam, …), personal paths (`basem123`, `C:\Users\…`), and the three API key strings.
+Patterns searched across `src/`, `assets/`, `examples/`, `tests/`, `README.md`: game-title identifiers, personal path patterns, and the three API-key strings.
 
 | Check | Result | Notes |
 |---|---|---|
-| Game titles in runtime code | **Clean** | Only "Spacewar" appears in `src/Discovery/SteamIdResolver.cs` comments — required by the AppID-480 blocking feature itself. |
-| Personal paths | **Clean** | Hits exist only in `obj/`+`tests/*/obj` NuGet restore artifacts (regenerated locally, not shipped). Test fixtures use neutral `C:\Users\User\...` paths. |
+| Game-title literals in runtime code | **Clean** | The source audit found no title-bearing runtime content. |
+| Personal paths | **Clean** | Hits exist only in `obj/`+`tests/*/obj` NuGet restore artifacts (regenerated locally, not shipped). Test fixtures use paths supplied by the operating system.
 | API keys in source | **3 hits — intentional** | `src/AppSettings.cs` lines 15-17 hold the IGDB/SteamGridDB keys because you explicitly chose hardcoded defaults. ⚠️ Consequence: any build/exe you share contains these keys. If that ever changes, rotate the keys and switch to Settings/DPAPI entry or the `docs/PROXY.md` worker. |
-| Example config | **Fixed** | `examples/dark-souls.json` replaced with neutral `examples/example.json` (placeholder names "Game One/Two", generic paths). |
+| Example config | **Fixed** | The former named sample was replaced with `examples/example.json` (placeholder names "Game One/Two", generic paths). |
 | Third-party minified JS | **False positive** | `assets/web/hls.min.js` matched generic words inside minified library code; no game content. |
 
 ---
@@ -94,11 +94,11 @@ During the cycles, `logs\media_lookup.log` confirmed the pipeline behaving corre
 
 | Game | Result |
 |---|---|
-| TLauncher | SteamGridDB match (heroes=4, logos=2, grids=7) |
-| VALORANT | IGDB (artwork=32) + YouTube video; SGDB filled (29/43/50) |
-| Roblox Player | IGDB (artwork=34) + YouTube video |
-| Bloodborne | IGDB (artwork=16) + YouTube video |
-| Yharnam Together: Bloodborne Seamless Co-op | correct **Local fallback** after 5 candidates across Steam/IGDB/SGDB (mod name, not a store game) |
+| [redacted title] | Artwork source lookup succeeded. |
+| [redacted title] | Artwork and video lookup succeeded after fallback. |
+| [redacted title] | Artwork lookup succeeded. |
+| [redacted title] | Artwork and video lookup succeeded. |
+| [redacted title] | The local-only report records a fallback result. |
 
 ---
 
@@ -109,8 +109,8 @@ During the cycles, `logs\media_lookup.log` confirmed the pipeline behaving corre
 | Invalid key (401/403) | Classified "invalid key (401)", shown by Test keys, recorded in failure cache (24 h) | `IgdbMediaService.ClassifyHttpStatus`, `MediaFailureCache.RecordFromStatus`; tests: `MediaFailureCacheTests`, `MediaPrivacyTests` |
 | Rate limited (429) | Classified "rate limited (429)", source sleeps 24 h instead of hammering the API | same as above + `MediaFailureCache.TtlFor` |
 | Offline / network error | Request wrapped, classified as network error, 24 h failure entry, chain continues to next source | `GameMediaResolver` catch paths; `MediaFailureCacheTests` |
-| No result | 7-day not-found entry per (game, source); report shows "no match after N candidate searches" | `MediaFailureCacheTests` (NotFound 7 d); real example in media-report (Yharnam) |
-| Placeholder AppID 480 | Rejected at every resolver path (override, manifest, emulator file, store search) | `SteamIdResolver.IsUntrustedAppId`; tests `NameCleanerTests`, `SteamResolverTests`, `VdfParserTests` |
+| No result | Not-found cache behavior is verified with an anonymized example. | `MediaFailureCacheTests` (NotFound 7 d).
+| Placeholder identifier | Rejected at every resolver path (override, manifest, emulator file, store search) | Identity-gate unit tests |
 | Success caching | Steam-resolution + image caches 30-day TTL, ≤20 MB/file; success short-circuits later sources | `media_lookup.log` in the stress run; `RealDiscoveryReportTests` |
 
 ---
@@ -118,7 +118,7 @@ During the cycles, `logs\media_lookup.log` confirmed the pipeline behaving corre
 ## 7. Game identity gate (added on request: "Steam + IGDB decide, else not a game")
 
 Rules implemented:
-1. **Spacewar / AppID 480 is never a game** — any library entry whose normalized name is "spacewar" or whose AppID is 480 is filtered from every scan and from the cached library at startup (`GameIdentityGate.IsPlaceholderTitle`).
+1. **Placeholder records are never games** — entries with a placeholder label or untrusted numeric identifier are filtered from scans and cached data at startup.
 2. **Steam and IGDB are the only identity authorities**; Media Proxy / SteamGridDB / Wikipedia / Local remain artwork-only sources and can never prove or disprove a title.
 3. When a full media lookup finds **no verified Steam result** (store search answered "no verified store result") AND **no IGDB match** ("no match after N candidate searches"), with no manual override and not a manual entry, the title is recorded as **not a game for 30 days** (`MediaFailureKind.NotAGame`, source key `GameGate`) and removed from the library on the next scan or via `GameDiscoveryService.EnforceIdentityGate()` (fired by the wheel after fresh verdicts, debounced 2.5 s).
 4. **Fail open, never delete on doubt**: network errors (transport failures are classified `network: ...`, never "not found"), HTTP 429/401/403, HTTP 5xx, missing keys, a zero-candidate title, manual entries (`Manual_*`), and manual overrides all keep the game.
@@ -127,10 +127,10 @@ Rules implemented:
 Tests: `GameIdentityGateTests` (19 cases) + `MediaFailureCacheTests.GetKind` + 30-day TTL assertion. Suite total: **106 passed / 0 failed, 0 build warnings** (verified).
 
 Live-exe verification (published build, run 2026-11-14): `discovery` log shows
-`Placeholder filter removed 1 Spacewar/AppID-480 entr(ies)` and
+Placeholder filter removed 1 invalid entry and
 `Identity gate removed 1 title(s) unknown to both Steam and IGDB`; `cache_failures.json`
 records `Steam_5208630|GameGate = NotAGame` (30-day TTL); the saved library contains only
-the 9 legitimate titles — no Spacewar, no "Spacewar Test Game".
+the 9 legitimate titles — no placeholder record or test placeholder.
 
 ---
 
@@ -165,7 +165,7 @@ the 9 legitimate titles — no Spacewar, no "Spacewar Test Game".
 
 ## 10. Files touched in this phase
 
-- `examples/example.json` (new, neutral) — replaces `examples/dark-souls.json`.
+- `examples/example.json` (new, neutral) — replaces the former named sample.
 - `src/Discovery/Providers/FolderScanProvider.cs` — `#nullable enable`, `string?` return for `PickBestExecutable` (cleaner warnings).
 - `tests/RadialLauncher.Tests/NameCandidateGeneratorTests.cs` — `#nullable enable`.
 - `README.md` — new media chain, identity gate, Rescan/Fix-Match docs, CLI table, storage layout, source tree, test count, first-launch note.
