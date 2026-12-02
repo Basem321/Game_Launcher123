@@ -76,7 +76,7 @@ try {
 finally {
     if ($newBinaryInstalled -and $backupCreated) {
         if ((Get-Service -Name $serviceName).Status -eq 'Running') {
-            Stop-Service -Name $serviceName
+            sc.exe stop $serviceName | Out-Null
             (Get-Service -Name $serviceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
         }
         Copy-Item -LiteralPath $backupPath -Destination $serviceBinary -Force

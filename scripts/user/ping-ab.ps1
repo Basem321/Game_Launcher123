@@ -11,14 +11,23 @@ $ErrorActionPreference = 'Stop'
 
 $rtts = [System.Collections.Generic.List[double]]::new()
 $lost = 0
-for ($i = 0; $i -lt $Count; $i++) {
-    $res = Test-Connection -TargetName $Target -Count 1 -TimeoutSeconds 2 -ErrorAction SilentlyContinue
-    if ($null -ne $res -and $null -ne $res.Latency) {
-        $rtts.Add([double]$res.Latency)
-    } else {
-        $lost++
+$pinger = [System.Net.NetworkInformation.Ping]::new()
+try {
+    for ($i = 0; $i -lt $Count; $i++) {
+        try {
+            $reply = $pinger.Send($Target, 2000)
+            if ($reply.Status -eq [System.Net.NetworkInformation.IPStatus]::Success) {
+                $rtts.Add([double]$reply.RoundtripTime)
+            } else {
+                $lost++
+            }
+        } catch {
+            $lost++
+        }
+        Start-Sleep -Milliseconds 150
     }
-    Start-Sleep -Milliseconds 150
+} finally {
+    $pinger.Dispose()
 }
 
 $n = $Count
