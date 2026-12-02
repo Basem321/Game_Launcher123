@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Radial Launcher + Game Guard — Design Preview (P7a)</title>
+  <link rel="stylesheet" href="./theme.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: radial-gradient(circle at 30% 45%, #23283a 0%, var(--bg-base) 55%, var(--bg-deep) 100%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .preview-bar {
+      position: fixed; top: 12px; left: 16px; z-index: 40;
+      display: flex; gap: 8px; flex-wrap: wrap;
+      background: var(--surface-dialog); border: 1px solid var(--border-subtle);
+      border-radius: 999px; padding: 6px 10px;
+    }
+    .preview-bar button, .pill-btn {
+      min-height: 40px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+      background: var(--surface-pill); color: var(--text-primary);
+      border: 1px solid var(--accent-border); font-size: 13px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+    }
+    .preview-bar button:hover, .pill-btn:hover { background: var(--accent-hover); border-color: var(--accent-bright); }
+    .preview-bar button.active { background: var(--accent); border-color: var(--accent-bright); color: #fff; }
+    button:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
+
+    .top-right {
+      position: fixed; top: 20px; right: 24px; z-index: 30;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--guard-ready); box-shadow: 0 0 8px var(--guard-ready); }
+    .dot.warn { background: var(--guard-warn); box-shadow: 0 0 8px var(--guard-warn); }
+    .dot.off { background: var(--guard-off); box-shadow: none; }
+    .close-btn {
+      width: 40px; height: 40px; border-radius: 50%; border: 1.2px solid var(--accent-border);
+      background: var(--surface-pill); color: #fff; font-weight: 700; cursor: pointer;
+    }
+    .close-btn:hover { background: var(--accent-hover); }
+
+    .stage {
+      min-height: 100vh; padding: 72px 48px 36px;
+      display: grid; grid-template-columns: 1.05fr 0.95fr; align-items: center; gap: 36px;
+      background: var(--overlay-readability);
+    }
+    @media (max-width: 1050px) { .stage { grid-template-columns: 1fr; } }
+
+    .wheel-col { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+    .wheel-wrap { position: relative; width: 460px; height: 460px; max-width: 90vw; max-height: 90vw; }
+    svg.wheel { width: 100%; height: 100%; filter: drop-shadow(0 18px 38px rgba(0, 0, 0, 0.72)); }
+    .slice { fill: var(--wheel-slice-out); stroke: var(--wheel-slice-stroke); stroke-width: 1.4; cursor: pointer; transition: transform 180ms ease, fill 180ms ease; transform-origin: 230px 230px; }
+    .slice:hover, .slice.selected { fill: rgba(168, 85, 247, 0.28); stroke: var(--accent-bright); stroke-width: 2; }
+    .hub { fill: url(#hubGrad); stroke: var(--accent-bright); stroke-width: 1.8; }
+    .star { fill: var(--star-cream); }
+    .dots { display: flex; gap: 8px; }
+    .page-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.28); }
+    .page-dot.active { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+    .hint { font-size: 12px; color: var(--text-secondary); letter-spacing: 0.2px; }
+
+    .card {
+      background: var(--surface-card); border: 1.5px solid var(--accent-border);
+      border-radius: 20px; padding: 24px;
+      box-shadow: 0 16px 45px rgba(0,0,0,0.75), 0 0 32px var(--accent-glow);
+    }
+    .badge {
+      display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      border: 1px solid var(--accent-border); color: var(--text-secondary); background: rgba(255,255,255,0.06);
+      margin-bottom: 10px;
+    }
+    .hero-title { font-family: Georgia, serif; font-size: 32px; color: var(--text-title); margin-bottom: 12px; }
+    .trailer-box {
+      height: 190px; border-radius: 14px; border: 1.5px solid var(--accent-border);
+      background: radial-gradient(circle at center, #1b132c 0%, var(--bg-deep) 100%);
+      display: flex; align-items: center; justify-content: center; color: var(--text-muted); margin-bottom: 14px;
+    }
+    .desc { font-size: 13.5px; color: var(--text-muted); line-height: 1.5; margin-bottom: 18px; }
+    .play-btn {
+      min-height: 44px; padding: 0 24px; border-radius: 12px; border: none; cursor: pointer;
+      background: var(--accent); color: #fff; font-size: 14px; font-weight: 700;
+      box-shadow: 0 0 22px var(--accent-glow);
+    }
+
+    .panel { display: none; max-width: 760px; margin: 0 auto; width: 100%; }
+    .panel.visible { display: block; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-subtle); gap: 12px; }
+    .row:last-child { border-bottom: none; }
+    .muted { color: var(--text-muted); font-size: 12.5px; }
+    .chip { padding: 3px 10px; border-radius: 999px; font-size: 12px; background: var(--surface-panel); border: 1px solid var(--border-subtle); }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border-subtle); }
+    th { color: var(--text-secondary); }
+  </style>
+</head>
+<body>
+  <div class="preview-bar" role="tablist" aria-label="Preview screens">
+    <button class="active" data-view="launcher">Launcher + Pill</button>
+    <button data-view="settings">Guard Settings</button>
+    <button data-view="dryrun">Dry-Run Dialog</button>
+    <button data-view="telemetry">Telemetry</button>
+  </div>
+
+  <div class="top-right">
+    <button class="pill-btn" id="guardPill" title="Toggle preview state">
+      <span class="dot" id="guardDot"></span>
+      <span id="guardLabel">Guard ready</span>
+    </button>
+    <button class="close-btn" aria-label="Close">✕</button>
+  </div>
+
+  <main class="stage" id="view-launcher">
+    <section class="wheel-col">
+      <div class="wheel-wrap">
+        <svg class="wheel" viewBox="0 0 460 460" id="wheelSvg">
+          <defs>
+            <radialGradient id="hubGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#191c25" />
+              <stop offset="100%" stop-color="#10131b" />
+            </radialGradient>
+          </defs>
+        </svg>
+      </div>
+      <div class="dots"><span class="page-dot active"></span><span class="page-dot"></span></div>
+      <div class="hint">Tab = collections · Scroll = pages · S = spin · Right-click = pin · Esc</div>
+      <button class="pill-btn">🎲 Surprise Me</button>
+    </section>
+
+    <section class="card">
+      <span class="badge">Action RPG · Steam</span>
+      <h1 class="hero-title" id="heroTitle">Game One</h1>
+      <div class="trailer-box">Trailer / Artwork Area (16:9 · no blur)</div>
+      <p class="desc">Hero card preview using extracted C# colors (`#0E0B14` surface, `#A855F7` accent, `#F7E6C4` serif title) for P7a visual review.</p>
+      <button class="play-btn">▶ Play</button>
+    </section>
+  </main>
+
+  <section class="stage" id="view-settings" style="display:none; grid-template-columns:1fr;">
+    <div class="card panel visible">
+      <h2 class="hero-title" style="font-size:22px;">SETTINGS — GAME GUARD</h2>
+      <div class="row">
+        <div><strong>Enable Game Guard</strong><div class="muted">Default: Off. Starts protection only when a game launches.</div></div>
+        <input type="checkbox" aria-label="Enable Game Guard" style="width:22px;height:22px;" />
+      </div>
+      <div class="row">
+        <div><strong>Guard Profile</strong><div class="muted">Stored in %APPDATA%\RadialLauncher\guard.json</div></div>
+        <select style="min-height:40px;background:var(--surface-panel);color:var(--text-primary);border:1px solid var(--accent-border);border-radius:8px;padding:0 10px;">
+          <option>balanced (recommended)</option>
+          <option>aggressive</option>
+        </select>
+      </div>
+      <div class="row">
+        <div><strong>Protected List (Read-only Deny List + User)</strong><div class="muted">Anti-cheats, active game tree, voice chat, VPNs</div></div>
+        <button class="pill-btn">+ Add Protected</button>
+      </div>
+      <div class="row">
+        <div><strong>Last Session Rollback</strong><div class="muted">0 errors · All services &amp; DO policy restored</div></div>
+        <span class="chip">Clean</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="stage" id="view-dryrun" style="display:none; grid-template-columns:1fr;">
+    <div class="card panel visible">
+      <h2 class="hero-title" style="font-size:22px;">Game Guard — Dry-Run Preview</h2>
+      <p class="desc">Before first activation, review every catalog target that will be paused or throttled:</p>
+      <div class="row"><span>BITS, wuauserv, UsoSvc</span><span class="chip">Pause &amp; Restore</span></div>
+      <div class="row"><span>Delivery Optimization (DODownloadMode=0)</span><span class="chip">Registry Policy</span></div>
+      <div class="row"><span>OneDrive.exe, Dropbox.exe</span><span class="chip">Suspend &amp; Resume</span></div>
+      <div class="row"><span>Launcher helpers (256 kbps)</span><span class="chip">NetQoS ActiveStore</span></div>
+      <div style="margin-top:18px;display:flex;gap:12px;justify-content:flex-end;">
+        <button class="pill-btn">Cancel</button>
+        <button class="play-btn">Confirm &amp; Enable</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="stage" id="view-telemetry" style="display:none; grid-template-columns:1fr;">
+    <div class="card panel visible">
+      <div class="row" style="border:none;padding-top:0;">
+        <h2 class="hero-title" style="font-size:22px;margin:0;">Network Telemetry &amp; Bufferbloat</h2>
+        <button class="pill-btn">Run Bufferbloat Test</button>
+      </div>
+      <svg viewBox="0 0 680 120" style="width:100%;height:120px;background:var(--surface-panel);border-radius:12px;border:1px solid var(--border-subtle);">
+        <polyline fill="none" stroke="#a855f7" stroke-width="2.5" points="10,85 90,82 170,84 250,35 330,28 410,78 490,82 570,80 670,81" />
+      </svg>
+      <table>
+        <thead><tr><th>Process</th><th>RX</th><th>TX</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td>updater.exe (pid 4102)</td><td>3,620 kbps</td><td>18 kbps</td><td><button class="pill-btn" style="min-height:32px;font-size:12px;">Throttle 256 kbps</button></td></tr>
+          <tr><td>game.exe (protected)</td><td>142 kbps</td><td>64 kbps</td><td><span class="muted">Never touched</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <script>
+    const svg = document.getElementById('wheelSvg');
+    const names = ['Game One','Game Two','Game Three','Game Four','Game Five','Game Six','Game Seven','Game Eight'];
+    const cx = 230, cy = 230, rIn = 68, rOut = 206, gap = 2.2;
+    const polar = (r, deg) => [cx + r * Math.cos((deg - 90) * Math.PI / 180), cy + r * Math.sin((deg - 90) * Math.PI / 180)];
+    names.forEach((name, i) => {
+      const a0 = i * 45 + gap / 2, a1 = (i + 1) * 45 - gap / 2;
+      const [x1, y1] = polar(rIn, a0), [x2, y2] = polar(rOut, a0);
+      const [x3, y3] = polar(rOut, a1), [x4, y4] = polar(rIn, a1);
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', `M${x1},${y1} L${x2},${y2} A${rOut},${rOut} 0 0,1 ${x3},${y3} L${x4},${y4} A${rIn},${rIn} 0 0,0 ${x1},${y1} Z`);
+      path.setAttribute('class', 'slice' + (i === 0 ? ' selected' : ''));
+      path.addEventListener('click', () => {
+        document.querySelectorAll('.slice').forEach(s => s.classList.remove('selected'));
+        path.classList.add('selected');
+        document.getElementById('heroTitle').textContent = name;
+      });
+      svg.appendChild(path);
+    });
+    const hub = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    hub.setAttribute('cx', cx); hub.setAttribute('cy', cy); hub.setAttribute('r', 58); hub.setAttribute('class', 'hub');
+    svg.appendChild(hub);
+    const star = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    star.setAttribute('class', 'star');
+    star.setAttribute('points', '230,208 236,224 252,230 236,236 230,252 224,236 208,230 224,224');
+    svg.appendChild(star);
+
+    document.querySelectorAll('.preview-bar button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.preview-bar button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        ['launcher','settings','dryrun','telemetry'].forEach(v => {
+          document.getElementById('view-' + v).style.display = (v === btn.dataset.view) ? 'grid' : 'none';
+        });
+      });
+    });
+
+    const states = [
+      { cls: 'dot', text: 'Guard ready' },
+      { cls: 'dot warn', text: 'Guard: Rollback pending' },
+      { cls: 'dot off', text: 'Guard off' }
+    ];
+    let stIdx = 0;
+    document.getElementById('guardPill').addEventListener('click', () => {
+      stIdx = (stIdx + 1) % states.length;
+      document.getElementById('guardDot').className = states[stIdx].cls;
+      document.getElementById('guardLabel').textContent = states[stIdx].text;
+    });
+  </script>
+</body>
+</html>
