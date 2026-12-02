@@ -134,6 +134,27 @@ fn record_play_session(unique_id: String, duration_minutes: f64, utc_now: String
     store.save(&path).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn get_p8_ui_state(
+    pinned_ids: Vec<String>,
+    first_run_seen: bool,
+    slice_image: Option<String>,
+) -> serde_json::Value {
+    let f = get_features();
+    let all = discover_and_deduplicate();
+    let ordered_ids: Vec<String> = p8_features::apply_pinned_first(&all, &pinned_ids, f.pin_collections)
+        .into_iter()
+        .map(|g| g.unique_id.clone())
+        .collect();
+    serde_json::json!({
+        "orderedIds": ordered_ids,
+        "sliceImage": p8_features::resolve_slice_image(slice_image.as_deref(), f.images_per_slice),
+        "showWelcome": p8_features::should_show_welcome(first_run_seen, f.welcome_first_run),
+        "chromeOpacity": p8_features::cinematic_chrome_opacity(f.cinematic_mode),
+        "mascotExtras": p8_features::active_mascot_extras(&f)
+    })
+}
+
 fn main() {
     let features = FeaturesConfig::load_from(&FeaturesConfig::default_path());
     let _single_instance = if features.tray_single_instance {
@@ -169,7 +190,8 @@ fn main() {
             export_settings,
             import_settings,
             poll_gamepad,
-            record_play_session
+            record_play_session,
+            get_p8_ui_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running Radial Launcher Tauri UI");

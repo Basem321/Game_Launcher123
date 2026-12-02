@@ -119,6 +119,55 @@ pub fn poll_xinput_buttons(enabled: bool) -> Option<u16> {
     (res == 0).then_some(state.Gamepad.wButtons.0)
 }
 
+pub fn apply_pinned_first<'a>(
+    games: &'a [DetectedGame],
+    pinned_ids: &[String],
+    enabled: bool,
+) -> Vec<&'a DetectedGame> {
+    if !enabled || pinned_ids.is_empty() {
+        return games.iter().collect();
+    }
+    let mut out: Vec<&'a DetectedGame> = games
+        .iter()
+        .filter(|g| pinned_ids.contains(&g.unique_id))
+        .collect();
+    out.extend(games.iter().filter(|g| !pinned_ids.contains(&g.unique_id)));
+    out
+}
+
+pub fn resolve_slice_image<'a>(image_path: Option<&'a str>, enabled: bool) -> Option<&'a str> {
+    if !enabled {
+        return None;
+    }
+    image_path.filter(|s| !s.trim().is_empty())
+}
+
+pub fn should_show_welcome(already_seen: bool, enabled: bool) -> bool {
+    enabled && !already_seen
+}
+
+pub fn cinematic_chrome_opacity(enabled: bool) -> f32 {
+    if enabled {
+        0.25
+    } else {
+        1.0
+    }
+}
+
+pub fn active_mascot_extras(features: &FeaturesConfig) -> Vec<&'static str> {
+    let mut extras = Vec::new();
+    if features.mascot_poke {
+        extras.push("poke");
+    }
+    if features.mascot_jetpack {
+        extras.push("jetpack");
+    }
+    if features.mascot_steam_vapor {
+        extras.push("steam_vapor");
+    }
+    extras
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,5 +209,48 @@ mod tests {
         let loaded = import_settings_file(&file, true).unwrap();
         assert!(loaded.cinematic_mode);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn all_batch1_batch2_and_mascot_flags_preserve_baseline_when_disabled() {
+        let g1 = DetectedGame {
+            name: "Game One".into(),
+            source: "Steam".into(),
+            launch_target: String::new(),
+            launch_args: String::new(),
+            install_dir: String::new(),
+            exe_path: String::new(),
+            steam_app_id: String::new(),
+            unique_id: "id-1".into(),
+            raw_name: None,
+        };
+        let g2 = DetectedGame {
+            name: "Game Two".into(),
+            unique_id: "id-2".into(),
+            ..g1.clone()
+        };
+        let games = vec![g1, g2];
+        let pinned = vec!["id-2".to_string()];
+
+        assert_eq!(apply_pinned_first(&games, &pinned, false)[0].unique_id, "id-1");
+        assert_eq!(apply_pinned_first(&games, &pinned, true)[0].unique_id, "id-2");
+
+        assert!(resolve_slice_image(Some("art.png"), false).is_none());
+        assert_eq!(resolve_slice_image(Some("art.png"), true), Some("art.png"));
+
+        assert!(!should_show_welcome(false, false));
+        assert!(should_show_welcome(false, true));
+        assert!(!should_show_welcome(true, true));
+
+        assert!((cinematic_chrome_opacity(false) - 1.0).abs() < f32::EPSILON);
+        assert!((cinematic_chrome_opacity(true) - 0.25).abs() < f32::EPSILON);
+
+        let mut f = FeaturesConfig::default();
+        assert!(active_mascot_extras(&f).is_empty());
+        assert!(load_theme_override(Path::new("nonexistent.json"), false).is_none());
+        f.mascot_poke = true;
+        f.mascot_jetpack = true;
+        f.mascot_steam_vapor = true;
+        assert_eq!(active_mascot_extras(&f), vec!["poke", "jetpack", "steam_vapor"]);
     }
 }
