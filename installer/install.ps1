@@ -18,6 +18,7 @@ $dataDir    = Join-Path $env:ProgramData  'RadialGuard'
 $svcSrc     = Join-Path $SourceDir 'guard-service.exe'
 $cliSrc     = Join-Path $SourceDir 'guard-cli.exe'
 $agentSrc   = Join-Path $SourceDir 'guard-agent.exe'
+$uiSrc      = Join-Path $SourceDir 'launcher-ui.exe'
 
 if (-not (Test-Path $svcSrc)) { throw "Missing $svcSrc (build with: cargo build --workspace --release)" }
 if (-not (Test-Path $cliSrc)) { throw "Missing $cliSrc (build with: cargo build --workspace --release)" }
@@ -49,6 +50,9 @@ Copy-Item $svcSrc (Join-Path $installDir 'guard-service.exe') -Force
 Copy-Item $cliSrc (Join-Path $installDir 'guard-cli.exe') -Force
 if (Test-Path $agentSrc) {
     Copy-Item $agentSrc (Join-Path $installDir 'guard-agent.exe') -Force
+}
+if (Test-Path $uiSrc) {
+    Copy-Item $uiSrc (Join-Path $installDir 'launcher-ui.exe') -Force
 }
 
 # Create %ProgramData%\RadialGuard with admin/SYSTEM-only write ACL

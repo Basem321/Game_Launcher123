@@ -17,6 +17,20 @@ if ($svc) {
     if ($svc.Status -eq 'Running' -and (Test-Path $cliExe)) {
         Write-Host 'Rolling back any active Guard changes...'
         & $cliExe off 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "Refusing uninstall: guard-cli off failed with exit code $LASTEXITCODE; preserving journal."
+            exit 1
+        }
+    }
+    $journalPath = Join-Path $dataDir 'journal.json'
+    if (Test-Path $journalPath) {
+        try {
+            $fs = [System.IO.File]::Open($journalPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+            $fs.Close()
+        } catch {
+            Write-Error "Refusing uninstall: $journalPath is still open or locked."
+            exit 1
+        }
     }
     if ($svc.Status -ne 'Stopped') {
         sc.exe stop $svcName | Out-Null
