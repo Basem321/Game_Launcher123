@@ -1,19 +1,68 @@
 {
-  "status": "NOT DONE",
-  "device_snapshot_commands": {
-    "csharp_exit_code": 0,
-    "rust_exit_code": 0,
-    "games_launched": false,
-    "game_process_handles_opened": false
-  },
-  "comparison": null,
-  "reason": "The attempted read-only device snapshots included a protected application entry. To honor the no-touch restriction, neither snapshot was compared or copied into this report.",
-  "temporary_snapshots": {
-    "directory": "%TEMP%",
-    "files": [
-      "radial-p5-csharp-979a0fbc6b0c424c84f34222b68b5443.json",
-      "radial-p5-rust-979a0fbc6b0c424c84f34222b68b5443.json"
-    ],
-    "cleanup": "Removal was attempted, but automatic approval review rejected deletion outside the workspace. These generated files remain pending manual cleanup."
-  }
+    "status":  "COMPLETE",
+    "counts":  {
+                   "csharp_total":  13,
+                   "rust_total":  12,
+                   "matched":  9,
+                   "only_csharp":  4,
+                   "only_rust":  3,
+                   "lnk_csharp_total":  1,
+                   "lnk_rust_total":  1,
+                   "lnk_matched":  1,
+                   "lnk_only_csharp":  0,
+                   "lnk_only_rust":  0,
+                   "csharp_by_provider":  {
+                                              "FolderScan":  6,
+                                              "Registry":  3,
+                                              "Steam":  4
+                                          },
+                   "rust_by_provider":  {
+                                            "FolderScan":  3,
+                                            "Registry":  5,
+                                            "Steam":  4
+                                        },
+                   "field_differences":  {
+                                             "exe-present":  0,
+                                             "provider":  0,
+                                             "app_id":  0,
+                                             "install-present":  0
+                                         }
+               },
+    "differences":  [
+                        {
+                            "provider":  "FolderScan",
+                            "field":  "only-csharp",
+                            "name_sha256_12":  "EA392A43FEC6"
+                        },
+                        {
+                            "provider":  "FolderScan",
+                            "field":  "only-csharp",
+                            "name_sha256_12":  "3217BA1CD7C3"
+                        },
+                        {
+                            "provider":  "FolderScan",
+                            "field":  "only-csharp",
+                            "name_sha256_12":  "1E772489C042"
+                        },
+                        {
+                            "provider":  "FolderScan",
+                            "field":  "only-csharp",
+                            "name_sha256_12":  "8450E82C7DA0"
+                        },
+                        {
+                            "provider":  "FolderScan",
+                            "field":  "only-rust",
+                            "name_sha256_12":  "CD7AC4C61FD8"
+                        },
+                        {
+                            "provider":  "Registry",
+                            "field":  "only-rust",
+                            "name_sha256_12":  "FFB7AF64313E"
+                        },
+                        {
+                            "provider":  "Registry",
+                            "field":  "only-rust",
+                            "name_sha256_12":  "76F6912E5832"
+                        }
+                    ]
 }
