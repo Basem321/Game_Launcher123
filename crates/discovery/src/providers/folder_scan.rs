@@ -59,6 +59,10 @@ impl FolderScanProvider {
         let Ok(entries) = std::fs::read_dir(folder) else { return };
         for entry in entries.filter_map(Result::ok) {
             let path = entry.path();
+            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk")) {
+                self.scan_lnk(&path, games, seen);
+                continue;
+            }
             if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("url")) { continue; }
             let Some(name) = path.file_stem().and_then(|value| value.to_str()) else { continue };
             if is_excluded_shortcut(name) { continue; }
@@ -73,6 +77,23 @@ impl FolderScanProvider {
             found.raw_name = Some(name.to_owned());
             games.push(found);
         }
+    }
+
+    fn scan_lnk(&self, path: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
+        let Some(name) = path.file_stem().and_then(|value| value.to_str()) else { return };
+        if is_excluded_shortcut(name) { return; }
+        let clean = NameCleaner::clean(name);
+        let clean = if clean.trim().is_empty() { name } else { &clean };
+        let uid = format!("LNK_{}", NameNormalizer::normalize(clean));
+        if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) { return; }
+        let target = super::lnk::target(path);
+        let (exe, install) = target.as_ref().filter(|target| target.is_file() && target.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")))
+            .map(|target| (path_string(target), target.parent().map(path_string).unwrap_or_default()))
+            .unwrap_or_default();
+        seen.push(uid.clone());
+        let mut found = game(clean, "FolderScan", &path_string(path), &install, &exe, "", &uid);
+        found.raw_name = Some(name.to_owned());
+        games.push(found);
     }
 }
 
@@ -102,7 +123,14 @@ fn is_excluded(name: &str) -> bool {
 }
 
 fn is_excluded_shortcut(name: &str) -> bool {
-    name.ends_with(" Studio") || ["Steam", "Epic Games Launcher", "Discord", "Riot Client", "Battle.net", "EA", "Ubisoft Connect", "GOG GALAXY"]
+    name.to_ascii_lowercase().ends_with(" studio") || [
+        "Antigravity", "Antigravity IDE", "Visual Studio", "Visual Studio Code", "Visual Studio 2022",
+        "Cursor", "Flowgorithm", "NetMod", "Google Chrome", "Microsoft Edge", "Personal - Edge",
+        "Telegram", "Discord", "Internet Download Manager", "OBS Studio", "OpenCode", "Firefox",
+        "Opera", "Brave", "Spotify", "VLC media player", "7-Zip", "WinRAR", "Notepad++", "Paint",
+        "Calculator", "Snipping Tool", "PowerShell", "Terminal", "Command Prompt", "Steam",
+        "Epic Games Launcher", "Riot Client", "Battle.net", "EA", "Ubisoft Connect", "GOG GALAXY",
+    ]
         .iter().any(|value| value.eq_ignore_ascii_case(name))
 }
 

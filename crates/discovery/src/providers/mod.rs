@@ -1,6 +1,7 @@
 //! Read-only provider implementations; these never launch applications or mutate manifests.
 
 mod common;
+mod lnk;
 mod steam;
 mod epic;
 mod gog;
