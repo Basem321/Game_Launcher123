@@ -1,0 +1,19 @@
+{
+  "status": "NOT DONE",
+  "device_snapshot_commands": {
+    "csharp_exit_code": 0,
+    "rust_exit_code": 0,
+    "games_launched": false,
+    "game_process_handles_opened": false
+  },
+  "comparison": null,
+  "reason": "The attempted read-only device snapshots included a protected application entry. To honor the no-touch restriction, neither snapshot was compared or copied into this report.",
+  "temporary_snapshots": {
+    "directory": "%TEMP%",
+    "files": [
+      "radial-p5-csharp-979a0fbc6b0c424c84f34222b68b5443.json",
+      "radial-p5-rust-979a0fbc6b0c424c84f34222b68b5443.json"
+    ],
+    "cleanup": "Removal was attempted, but automatic approval review rejected deletion outside the workspace. These generated files remain pending manual cleanup."
+  }
+}
