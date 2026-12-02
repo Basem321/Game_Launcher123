@@ -31,10 +31,8 @@ namespace RadialLauncher
         private static IWavePlayer? _output;
         private static MixingSampleProvider? _mixer;
 
-        private static CachedSound? _hover;
-        private static CachedSound? _click;
-        private static byte[]? _hoverRawWav;
-        private static byte[]? _clickRawWav;
+        private static readonly Dictionary<string, CachedSound> _cache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, byte[]> _rawWavCache = new(StringComparer.OrdinalIgnoreCase);
 
         private static long _lastHoverTick = long.MinValue;
         private static volatile bool _videoFullscreen;
@@ -52,8 +50,11 @@ namespace RadialLauncher
                     .Where(n => n.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
                     .Select(n =>
                     {
-                        int idx = n.IndexOf("sounds.", StringComparison.OrdinalIgnoreCase);
-                        string key = idx >= 0 ? n.Substring(idx + "sounds.".Length) : n;
+                        int robotIdx = n.IndexOf("Robot_sounds.", StringComparison.OrdinalIgnoreCase);
+                        int soundsIdx = n.IndexOf("sounds.", StringComparison.OrdinalIgnoreCase);
+                        string key = robotIdx >= 0
+                            ? n.Substring(robotIdx + "Robot_sounds.".Length)
+                            : (soundsIdx >= 0 ? n.Substring(soundsIdx + "sounds.".Length) : n);
                         return (name: n, key: key);
                     })
                     .OrderBy(p => p.key, StringComparer.OrdinalIgnoreCase)
@@ -105,6 +106,15 @@ namespace RadialLauncher
             Play(ClickKey, Math.Min(1.0, Volume * 1.35));
         }
 
+        public static void PlayRobot(string soundName, double volumeScale = 1.0)
+        {
+            if (_videoFullscreen || string.IsNullOrWhiteSpace(soundName)) return;
+            string key = soundName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
+                ? soundName
+                : soundName + ".wav";
+            Play(key, Math.Clamp(Volume * volumeScale, 0.0, 1.0));
+        }
+
         private static double Volume
         {
             get
@@ -152,7 +162,7 @@ namespace RadialLauncher
                     var safe = new SafeSampleProvider(cached);
                     var vol = new VolumeSampleProvider(safe)
                     {
-                        Volume = (float)Math.Clamp(volume, 0f, 1f)
+                        Volume = (float)Math.Clamp(volume, 0.0, 1.0)
                     };
 
                     lock (_mixerLock)
@@ -177,7 +187,8 @@ namespace RadialLauncher
         {
             try
             {
-                byte[]? bytes = key == HoverKey ? _hoverRawWav : (key == ClickKey ? _clickRawWav : null);
+                byte[]? bytes;
+                lock (_initLock) _rawWavCache.TryGetValue(key, out bytes);
                 if (bytes == null || bytes.Length == 0) return;
                 using var ms = new MemoryStream(bytes);
                 using var player = new SoundPlayer(ms);
@@ -188,13 +199,9 @@ namespace RadialLauncher
 
         private static CachedSound? GetOrLoad(string key)
         {
-            if (key == HoverKey && _hover != null) return _hover;
-            if (key == ClickKey && _click != null) return _click;
-
             lock (_initLock)
             {
-                if (key == HoverKey && _hover != null) return _hover;
-                if (key == ClickKey && _click != null) return _click;
+                if (_cache.TryGetValue(key, out CachedSound? cached)) return cached;
 
                 var entry = _pack.FirstOrDefault(p => string.Equals(p.key, key, StringComparison.OrdinalIgnoreCase));
                 if (entry.name == null)
@@ -213,14 +220,11 @@ namespace RadialLauncher
                 stream.CopyTo(ms);
                 byte[] wavBytes = ms.ToArray();
 
-                if (key == HoverKey) _hoverRawWav = wavBytes;
-                else if (key == ClickKey) _clickRawWav = wavBytes;
-
+                _rawWavCache[key] = wavBytes;
                 var sound = new CachedSound(wavBytes);
                 Log("load", key, $"loaded {wavBytes.Length}B, samples={sound.Samples.Length}, peak={sound.PeakAmplitude:F3}");
 
-                if (key == HoverKey) _hover = sound;
-                else if (key == ClickKey) _click = sound;
+                _cache[key] = sound;
                 return sound;
             }
         }
@@ -425,8 +429,8 @@ namespace RadialLauncher
             try
             {
                 string logDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "RadialLauncher", "logs");
+                    RadialLauncher.Infrastructure.Storage.AppPaths.ResolveAppDataDir(),
+                    "logs");
                 if (!Directory.Exists(logDir)) Directory.CreateDirectory(logDir);
                 string logFile = Path.Combine(logDir, "sound.log");
                 File.AppendAllText(logFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}\t{line}\n");

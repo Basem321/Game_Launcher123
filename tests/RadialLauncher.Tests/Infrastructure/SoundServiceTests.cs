@@ -36,18 +36,24 @@ public class SoundServiceTests
     [Fact]
     public void SoundService_Throttle_SuppressesRapidTicks()
     {
-        // First hover sets last hover tick
-        SoundService.Hover();
-
         var type = typeof(SoundService);
         var lastHoverTickField = type.GetField("_lastHoverTick", BindingFlags.NonPublic | BindingFlags.Static)!;
-        long tick1 = (long)lastHoverTickField.GetValue(null)!;
+        long previous = (long)lastHoverTickField.GetValue(null)!;
+        long tick = Environment.TickCount64;
 
-        // Calling immediately within 60ms should be throttled
-        SoundService.Hover();
-        long tick2 = (long)lastHoverTickField.GetValue(null)!;
+        try
+        {
+            // Seed the throttle timestamp so audio loading/device setup cannot affect the timing.
+            lastHoverTickField.SetValue(null, tick);
+            SoundService.Hover();
+            long after = (long)lastHoverTickField.GetValue(null)!;
 
-        Assert.Equal(tick1, tick2);
+            Assert.Equal(tick, after);
+        }
+        finally
+        {
+            lastHoverTickField.SetValue(null, previous);
+        }
     }
 
     [Fact]

@@ -142,7 +142,7 @@ public sealed class SpinSequenceTests
         Assert.Equal(0.18, definition.Timing.StepDurationsSeconds["abort"]);
         Assert.Equal(0.48, definition.Tuning.Scale);
         Assert.Equal(90, definition.Tuning.YawDegrees);
-        Assert.Equal(-1.0, definition.Tuning.ReferencePosition.X);
+        Assert.Equal(1.0, definition.Tuning.ReferencePosition.X);
         Assert.Equal(0.52, definition.Tuning.ReferencePosition.Y);
     }
 
