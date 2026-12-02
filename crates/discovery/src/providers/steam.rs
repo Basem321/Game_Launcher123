@@ -1,0 +1,87 @@
+use super::common::{game, path_string, top_level_exe};
+use super::GameProvider;
+use crate::registry::{read_hkcu_string, read_hklm_string};
+use radial_core::parsing::{VdfParser, VdfValue};
+use radial_core::models::DetectedGame;
+use std::path::{Path, PathBuf};
+
+pub struct SteamProvider;
+
+impl SteamProvider {
+    fn steam_path() -> Option<PathBuf> {
+        [
+            read_hkcu_string(r"Software\Valve\Steam", "SteamPath"),
+            read_hklm_string(r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+        ].into_iter().flatten().map(PathBuf::from).find(|path| path.is_dir())
+    }
+
+    fn library_paths(steam_path: &Path) -> Vec<PathBuf> {
+        let mut paths = vec![steam_path.to_path_buf()];
+        let file = steam_path.join("steamapps").join("libraryfolders.vdf");
+        let Ok(text) = std::fs::read_to_string(file) else { return paths };
+        let root = VdfParser::parse(&text);
+        let libraries = root.get_section("libraryfolders").unwrap_or(&root);
+        for (_, value) in libraries.entries.values() {
+            let candidate = match value {
+                VdfValue::Str(path) => Some(path.as_str()),
+                VdfValue::Section(section) => section.get_str("path"),
+            };
+            if let Some(path) = candidate.map(PathBuf::from).filter(|path| path.is_dir()) {
+                if !paths.iter().any(|existing| existing.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy())) { paths.push(path); }
+            }
+        }
+        paths
+    }
+
+    fn parse_manifest(file: &Path, steamapps: &Path) -> Option<DetectedGame> {
+        let text = std::fs::read_to_string(file).ok()?;
+        let root = VdfParser::parse(&text);
+        let state = root.get_section("AppState").unwrap_or(&root);
+        let app_id = state.get_str("appid")?;
+        let name = state.get_str("name")?;
+        if ["Soundtrack", "Dedicated Server", "SDK", "Steamworks Common", "Steam Linux Runtime", "Proton ", "Steamworks Shared", "Redistribut"]
+            .iter().any(|part| name.to_ascii_lowercase().contains(&part.to_ascii_lowercase())) { return None; }
+        if state.get_str("stateflags").and_then(|flags| flags.parse::<u32>().ok()).is_some_and(|flags| flags & 4 == 0) { return None; }
+        let install_dir = steamapps.join("common").join(state.get_str("installdir")?);
+        if !install_dir.is_dir() { return None; }
+        let exe = top_level_exe(&install_dir).map(|path| path_string(&path)).unwrap_or_default();
+        let install = path_string(&install_dir);
+        Some(game(name, "Steam", &format!("steam://rungameid/{app_id}"), &install, &exe, app_id, &format!("Steam_{app_id}")))
+    }
+}
+
+impl GameProvider for SteamProvider {
+    fn name(&self) -> &'static str { "Steam" }
+    fn discover(&self) -> Vec<DetectedGame> {
+        let Some(steam) = Self::steam_path() else { return Vec::new() };
+        Self::library_paths(&steam).into_iter().flat_map(|library| {
+            let steamapps = library.join("steamapps");
+            std::fs::read_dir(steamapps).into_iter().flatten().filter_map(Result::ok)
+                .map(|entry| entry.path()).filter(|path| path.file_name().and_then(|v| v.to_str()).is_some_and(|n| n.starts_with("appmanifest_") && n.ends_with(".acf")))
+                .filter_map(|path| Self::parse_manifest(&path, &library.join("steamapps"))).collect::<Vec<_>>()
+        }).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use radial_core::parsing::VdfParser;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)] struct Fixture { cases: Vec<Case> }
+    #[derive(Deserialize)] struct Case { acf: String, expected: Expected }
+    #[derive(Deserialize)] struct Expected { appid: String, name: String, installdir: Option<String>, #[serde(rename="stateFlags")] state_flags: String }
+
+    #[test]
+    fn acf_fixtures_match_csharp_manifest_fields() {
+        let fixture: Fixture = serde_json::from_str(include_str!("../../../../tests/fixtures/acf.json")).unwrap();
+        for case in fixture.cases {
+            let root = VdfParser::parse(&case.acf);
+            let state = root.get_section("AppState").unwrap();
+            assert_eq!(state.get_str("appid"), Some(case.expected.appid.as_str()));
+            assert_eq!(state.get_str("name"), Some(case.expected.name.as_str()));
+            assert_eq!(state.get_str("installdir"), case.expected.installdir.as_deref());
+            assert_eq!(state.get_str("stateflags"), Some(case.expected.state_flags.as_str()));
+        }
+    }
+}

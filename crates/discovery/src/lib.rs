@@ -2,3 +2,17 @@
 
 pub mod dedup;
 pub mod registry;
+pub mod providers;
+
+use radial_core::models::DetectedGame;
+
+pub fn discover_all() -> Vec<Vec<DetectedGame>> {
+    providers::default_providers()
+        .into_iter()
+        .map(|provider| provider.discover())
+        .collect()
+}
+
+pub fn discover_and_deduplicate() -> Vec<DetectedGame> {
+    dedup::merge_and_dedup(&discover_all())
+}

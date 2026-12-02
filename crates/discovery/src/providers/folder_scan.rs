@@ -1,0 +1,109 @@
+use super::common::{child_dirs, fixed_drive_roots, game, path_string};
+use super::GameProvider;
+use radial_core::models::DetectedGame;
+use radial_core::naming::{NameCleaner, NameNormalizer, TitleSanity};
+use std::path::{Path, PathBuf};
+
+pub struct FolderScanProvider;
+
+impl GameProvider for FolderScanProvider {
+    fn name(&self) -> &'static str { "FolderScan" }
+    fn discover(&self) -> Vec<DetectedGame> {
+        let mut containers = Vec::new();
+        if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+            containers.extend([profile.join("Games"), profile.join("Saved Games"), profile.join("Documents").join("My Games")]);
+            containers.push(profile.join("Desktop"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) { containers.push(local.join("Games")); }
+        if let Some(public) = std::env::var_os("PUBLIC").map(PathBuf::from) { containers.push(public.join("Desktop")); }
+        for root in fixed_drive_roots() {
+            if let Ok(entries) = std::fs::read_dir(root) {
+                containers.extend(entries.filter_map(Result::ok).map(|entry| entry.path())
+                    .filter(|path| path.is_dir() && is_game_container(path.file_name().and_then(|v| v.to_str()).unwrap_or(""))));
+            }
+        }
+        let mut games = Vec::new();
+        let mut seen = Vec::new();
+        for container in containers {
+            self.scan_shortcuts(&container, &mut games, &mut seen);
+            for dir in child_dirs(&container) {
+                self.scan_game_dir(&dir, &mut games, &mut seen);
+            }
+        }
+        games
+    }
+}
+
+impl FolderScanProvider {
+    fn scan_game_dir(&self, dir: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
+        let Some(raw) = dir.file_name().and_then(|value| value.to_str()) else { return };
+        if is_excluded(raw) { return; }
+        let mut candidates = child_exes(dir, 2);
+        candidates.retain(|path| !super::common::is_helper_exe(path));
+        if candidates.is_empty() { return; }
+        let exe = candidates.iter().find(|path| {
+            let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("");
+            normalize(raw).contains(&normalize(stem)) || normalize(stem).contains(&normalize(raw))
+        }).cloned().or_else(|| candidates.first().cloned()).unwrap();
+        let clean = if TitleSanity::is_sane_name(Some(raw)) { NameCleaner::clean(raw) } else { raw.to_owned() };
+        if clean.trim().is_empty() { return; }
+        let uid = format!("FS_{}", NameNormalizer::normalize(&clean));
+        if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) { return; }
+        seen.push(uid.clone());
+        let mut found = game(&clean, "FolderScan", &path_string(&exe), &path_string(dir), &path_string(&exe), "", &uid);
+        found.raw_name = Some(raw.to_owned());
+        games.push(found);
+    }
+
+    fn scan_shortcuts(&self, folder: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(folder) else { return };
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("url")) { continue; }
+            let Some(name) = path.file_stem().and_then(|value| value.to_str()) else { continue };
+            if is_excluded_shortcut(name) { continue; }
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Some(target) = text.lines().find_map(|line| line.trim().strip_prefix("URL=").or_else(|| line.trim().strip_prefix("url="))) else { continue };
+            let clean = NameCleaner::clean(name);
+            let app_id = target.strip_prefix("steam://rungameid/").unwrap_or("").trim_end_matches('/');
+            let uid = if app_id.is_empty() { format!("URL_{}", NameNormalizer::normalize(&clean)) } else { format!("Steam_{app_id}") };
+            if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) { continue; }
+            seen.push(uid.clone());
+            let mut found = game(&clean, "FolderScan", target, "", "", app_id, &uid);
+            found.raw_name = Some(name.to_owned());
+            games.push(found);
+        }
+    }
+}
+
+fn child_exes(root: &Path, depth: usize) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if path.is_file() && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) { found.push(path); }
+            else if depth > 0 && path.is_dir() && !is_excluded(path.file_name().and_then(|v| v.to_str()).unwrap_or("")) {
+                found.extend(child_exes(&path, depth - 1));
+            }
+        }
+    }
+    found
+}
+
+fn is_game_container(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "game" || lower == "games" || lower.contains("games") || lower.contains("gaming") || lower == "steamlibrary"
+}
+
+fn is_excluded(name: &str) -> bool {
+    name.is_empty() || name.starts_with('$') || name.starts_with('.') || name.to_ascii_lowercase().starts_with("radiallauncher")
+        || ["Windows", "System32", "ProgramData", "node_modules", "bin", "obj", "build", "dist", "Temp", "Recovery"]
+            .iter().any(|value| value.eq_ignore_ascii_case(name))
+}
+
+fn is_excluded_shortcut(name: &str) -> bool {
+    name.ends_with(" Studio") || ["Steam", "Epic Games Launcher", "Discord", "Riot Client", "Battle.net", "EA", "Ubisoft Connect", "GOG GALAXY"]
+        .iter().any(|value| value.eq_ignore_ascii_case(name))
+}
+
+fn normalize(value: &str) -> String { value.chars().filter(|ch| ch.is_alphanumeric()).flat_map(char::to_lowercase).collect() }

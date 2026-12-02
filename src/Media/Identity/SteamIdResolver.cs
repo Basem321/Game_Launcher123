@@ -33,6 +33,25 @@ public static class SteamIdResolver
     public static bool IsUntrustedAppId(string? appId) =>
         string.Equals(appId?.Trim(), UntrustedPlaceholderAppId, StringComparison.Ordinal);
 
+    public static IReadOnlyList<string> EmulatorConfigFileNames { get; } = Array.AsReadOnly(new[]
+    {
+        "steam_appid.txt", "steam_emu.ini", "ColdClientLoader.ini", "cream_api.ini", "configs.app.ini"
+    });
+
+    public static bool IsEmulatorConfigFileName(string? fileName) =>
+        fileName != null && EmulatorConfigFileNames.Contains(fileName, StringComparer.OrdinalIgnoreCase);
+
+    public static int? ReadEmulatorAppId(string fileName, string content)
+    {
+        if (fileName.Equals("steam_appid.txt", StringComparison.OrdinalIgnoreCase))
+        {
+            var match = Regex.Match(content.Trim(), @"^\d+");
+            return match.Success && int.TryParse(match.Value, out int id) ? id : null;
+        }
+        var iniMatch = IniAppIdPattern.Match(content);
+        return iniMatch.Success && int.TryParse(iniMatch.Groups[2].Value, out int iniId) ? iniId : null;
+    }
+
     private static ConcurrentDictionary<string, CachedResolution> _cache = new(StringComparer.OrdinalIgnoreCase);
     private static bool _initialized;
 
@@ -324,13 +343,11 @@ public static class SteamIdResolver
             dirsToCheck.Add(Path.Combine(game.InstallDir, "steam_settings"));
         }
 
-        string[] targetFiles = { "steam_appid.txt", "steam_emu.ini", "ColdClientLoader.ini", "cream_api.ini", "configs.app.ini" };
-
         foreach (var dir in dirsToCheck.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!Directory.Exists(dir)) continue;
 
-            foreach (var tf in targetFiles)
+            foreach (var tf in EmulatorConfigFileNames)
             {
                 ct.ThrowIfCancellationRequested();
                 string fullPath = Path.Combine(dir, tf);
@@ -356,23 +373,8 @@ public static class SteamIdResolver
 
     private static int? ReadAppIdFromFile(string path, string filename)
     {
-        try
-        {
-            string content = File.ReadAllText(path);
-
-            if (filename.Equals("steam_appid.txt", StringComparison.OrdinalIgnoreCase))
-            {
-                var match = Regex.Match(content.Trim(), @"^\d+");
-                if (match.Success && int.TryParse(match.Value, out int id)) return id;
-            }
-            else
-            {
-                var match = IniAppIdPattern.Match(content);
-                if (match.Success && int.TryParse(match.Groups[2].Value, out int id)) return id;
-            }
-        }
-        catch { }
-        return null;
+        try { return ReadEmulatorAppId(filename, File.ReadAllText(path)); }
+        catch { return null; }
     }
 
     private static async Task<ResolutionResult?> TryMatchViaSteamSearchAsync(string cleanedName, CancellationToken ct)

@@ -169,4 +169,22 @@ mod tests {
         assert!(!is_common_folder(r"c:\users\other\desktop"));
         assert!(!is_common_folder(r"c:\custom\program files"));
     }
+
+    #[derive(serde::Deserialize)]
+    struct DedupFixture { cases: Vec<DedupCase> }
+    #[derive(serde::Deserialize)]
+    struct DedupCase {
+        groups: Vec<Vec<radial_core::models::DetectedGame>>,
+        #[serde(rename = "expectedUniqueIds")]
+        expected_unique_ids: Vec<String>,
+    }
+
+    #[test]
+    fn dedup_fixtures_match_csharp_source_priority_results() {
+        let fixture: DedupFixture = serde_json::from_str(include_str!("../../../tests/fixtures/dedup.json")).unwrap();
+        for case in fixture.cases {
+            let actual = super::merge_and_dedup(&case.groups).into_iter().map(|game| game.unique_id).collect::<Vec<_>>();
+            assert_eq!(actual, case.expected_unique_ids);
+        }
+    }
 }

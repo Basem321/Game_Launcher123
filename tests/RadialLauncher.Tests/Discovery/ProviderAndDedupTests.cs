@@ -1,11 +1,31 @@
 using RadialLauncher;
 using RadialLauncher.Discovery;
+using RadialLauncher.Discovery.Providers;
+using System.Text.Json;
 using Xunit;
 
 namespace RadialLauncher.Tests;
 
 public class ProviderAndDedupTests
 {
+    [Fact]
+    public void BattleNetProductMappingLoadsFromSharedDataFile()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "assets", "data", "battlenet_products.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var products = document.RootElement;
+        Assert.Equal(16, products.EnumerateObject().Count());
+        Assert.Equal("World of Warcraft", products.GetProperty("wow").GetString());
+        Assert.Equal("Overwatch 2", products.GetProperty("pro").GetString());
+
+        var mappings = typeof(BattleNetProvider).GetField("KnownProducts",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)
+            as IReadOnlyDictionary<string, string>;
+        Assert.NotNull(mappings);
+        Assert.Equal(products.EnumerateObject().Count(), mappings!.Count);
+        Assert.Equal("Diablo IV", mappings["FEN"]);
+    }
+
     [Fact]
     public void UrlShortcutsInSameFolder_AreNotDedupedTogether()
     {
