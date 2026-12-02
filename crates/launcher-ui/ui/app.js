@@ -4,6 +4,12 @@
   let mediaCache = {};
   let page = 0;
   let selected = 0;
+  let lastHovered = -1;
+  let soundEnabled = true;
+  let hoverSound = "hover";
+  let mascotEnabled = true;
+  let easterEggEnabled = false;
+  let modalMode = null;
 
   const slicesEl = document.getElementById("wheelSlices");
   const pageBtn = document.getElementById("pageBtn");
@@ -12,6 +18,21 @@
   const descEl = document.getElementById("gameDesc");
   const heroImg = document.getElementById("heroImg");
   const heroFallback = document.getElementById("heroFallback");
+  const mascotFrame = document.getElementById("mascotFrame");
+  const modalOverlay = document.getElementById("modalOverlay");
+
+  function sfx(event) {
+    if (!soundEnabled) return;
+    window.RadialBridge.invoke("play_sound", { event, easterEggEnabled }).catch(() => {});
+  }
+
+  function mascotCall(fnName, arg) {
+    if (!mascotEnabled) return;
+    try {
+      const w = mascotFrame.contentWindow;
+      if (w && typeof w[fnName] === "function") w[fnName](arg);
+    } catch {}
+  }
 
   function polar(cx, cy, r, deg) {
     const rad = ((deg - 90) * Math.PI) / 180;
@@ -85,11 +106,18 @@
       txt.setAttribute("class", "slice-label");
       txt.setAttribute("x", lx.toFixed(1));
       txt.setAttribute("y", ly.toFixed(1));
-      const short = (list[i].Name || "").slice(0, 14);
-      txt.textContent = short;
+      txt.textContent = (list[i].Name || "").slice(0, 14);
       g.appendChild(path);
       g.appendChild(txt);
-      g.addEventListener("click", () => { selected = i; renderWheel(); renderDetails(); });
+      g.addEventListener("mouseenter", () => {
+        if (lastHovered !== i) { lastHovered = i; sfx(hoverSound); }
+      });
+      g.addEventListener("click", () => {
+        sfx("click");
+        selected = i;
+        renderWheel();
+        renderDetails();
+      });
       slicesEl.appendChild(g);
     }
   }
@@ -97,6 +125,8 @@
   async function launchSelected() {
     const game = pageGames()[selected];
     if (!game) return;
+    sfx("launch");
+    sfx("bye");
     const btn = document.getElementById("playBtn");
     btn.textContent = "Launching...";
     try {
@@ -114,6 +144,7 @@
   }
 
   function nextPage() {
+    sfx("click");
     const totalPages = Math.max(1, Math.ceil(games.length / PAGE_SIZE));
     page = (page + 1) % totalPages;
     selected = 0;
@@ -124,6 +155,7 @@
   function stepSelection(delta) {
     const len = pageGames().length;
     if (!len) return;
+    sfx(hoverSound);
     selected = (selected + delta + len) % len;
     renderWheel();
     renderDetails();
@@ -132,14 +164,70 @@
   async function surpriseMe() {
     const len = pageGames().length;
     if (!len) return;
+    sfx("surprise");
     const target = Math.floor(Math.random() * len);
-    await window.RadialBridge.invoke("spin_wheel", { sliceCount: len, targetSlice: target, mascotReady: false });
+    await window.RadialBridge.invoke("spin_wheel", { sliceCount: len, targetSlice: target, mascotReady: mascotEnabled });
+    mascotCall("playMascotSpin", { targetSlice: target });
     selected = target;
     renderWheel();
     renderDetails();
   }
 
+  function openSettingsModal() {
+    modalMode = "settings";
+    document.getElementById("modalTitle").textContent = "Settings";
+    document.getElementById("modalBody").innerHTML = `
+      <label><input type="checkbox" id="optSound" ${soundEnabled ? "checked" : ""}/> Enable Sound Effects</label>
+      <label>Hover Sound:
+        <select id="optHover" style="background:#191d26;color:#fff;padding:4px;border-radius:6px;">
+          <option value="hover" ${hoverSound==="hover"?"selected":""}>Default Hover</option>
+          <option value="hover_1" ${hoverSound==="hover_1"?"selected":""}>Soft Tick</option>
+          <option value="hover_2" ${hoverSound==="hover_2"?"selected":""}>Glass Chime</option>
+          <option value="hover_3" ${hoverSound==="hover_3"?"selected":""}>Star Whoosh</option>
+          <option value="hover_4" ${hoverSound==="hover_4"?"selected":""}>Deep Pulse</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="optMascot" ${mascotEnabled ? "checked" : ""}/> Enable Robot Mascot</label>
+      <label><input type="checkbox" id="optEaster" ${easterEggEnabled ? "checked" : ""}/> Robot Voice Easter Eggs</label>`;
+    modalOverlay.style.display = "grid";
+  }
+
+  function openFixMatchModal() {
+    const g = pageGames()[selected];
+    if (!g) return;
+    modalMode = "fix";
+    document.getElementById("modalTitle").textContent = `Fix Match — ${g.Name}`;
+    document.getElementById("modalBody").innerHTML = `
+      <label>Custom Title:<input id="fixTitle" value="${g.Name}" style="width:100%;padding:6px;background:#191d26;color:#fff;border:1px solid rgba(255,255,255,0.12);border-radius:6px;"/></label>
+      <label>Steam App ID (optional):<input id="fixAppId" value="${g.SteamAppId || ""}" style="width:100%;padding:6px;background:#191d26;color:#fff;border:1px solid rgba(255,255,255,0.12);border-radius:6px;"/></label>`;
+    modalOverlay.style.display = "grid";
+  }
+
+  document.getElementById("modalCloseBtn").addEventListener("click", () => { modalOverlay.style.display = "none"; });
+  document.getElementById("modalSaveBtn").addEventListener("click", async () => {
+    if (modalMode === "settings") {
+      soundEnabled = document.getElementById("optSound").checked;
+      hoverSound = document.getElementById("optHover").value;
+      mascotEnabled = document.getElementById("optMascot").checked;
+      easterEggEnabled = document.getElementById("optEaster").checked;
+      mascotFrame.style.display = mascotEnabled ? "block" : "none";
+    } else if (modalMode === "fix") {
+      const g = pageGames()[selected];
+      const title = document.getElementById("fixTitle").value.trim();
+      const steamAppId = document.getElementById("fixAppId").value.trim();
+      if (g && title) {
+        await window.RadialBridge.invoke("save_game_override", { uniqueId: g.UniqueId, title, steamAppId });
+        g.Name = title;
+        renderWheel();
+        renderDetails();
+      }
+    }
+    sfx("click");
+    modalOverlay.style.display = "none";
+  });
+
   async function openTab(tab) {
+    sfx("click");
     document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     const launcherView = document.getElementById("tab-launcher");
     const panelView = document.getElementById("tab-panel");
@@ -151,8 +239,7 @@
     launcherView.style.display = "none";
     panelView.style.display = "block";
     const out = document.getElementById("panelOutput");
-    const pTitle = document.getElementById("panelTitle");
-    pTitle.textContent = tab === "guard" ? "Guard Status" : tab === "dryrun" ? "Guard Dry-Run (balanced)" : "Guard Telemetry";
+    document.getElementById("panelTitle").textContent = tab === "guard" ? "Guard Status" : tab === "dryrun" ? "Guard Dry-Run (balanced)" : "Guard Telemetry";
     out.textContent = "Querying guard-agent...";
     try {
       const cmd = tab === "guard" ? "guard_status" : tab === "dryrun" ? "guard_dry_run" : "guard_metrics";
@@ -167,19 +254,27 @@
   document.getElementById("playBtn").addEventListener("click", launchSelected);
   document.getElementById("spinBtn").addEventListener("click", surpriseMe);
   document.getElementById("pageBtn").addEventListener("click", nextPage);
+  document.getElementById("settingsBtn").addEventListener("click", openSettingsModal);
+  document.getElementById("fixBtn").addEventListener("click", openFixMatchModal);
   document.getElementById("infoBtn").addEventListener("click", () => {
+    sfx("click");
     const g = pageGames()[selected];
     if (g) descEl.textContent = `Target: ${g.LaunchTarget || g.ExePath} | ID: ${g.UniqueId}`;
   });
   document.getElementById("minBtn").addEventListener("click", () => window.RadialBridge.invoke("window_control", { action: "minimize" }));
-  document.getElementById("closeBtn").addEventListener("click", () => window.RadialBridge.invoke("window_control", { action: "close" }));
+  document.getElementById("closeBtn").addEventListener("click", () => { sfx("exit"); window.RadialBridge.invoke("window_control", { action: "close" }); });
   document.querySelectorAll(".nav-tab").forEach((b) => b.addEventListener("click", () => openTab(b.dataset.tab)));
   document.getElementById("wheelSvg").addEventListener("wheel", (e) => { e.preventDefault(); stepSelection(e.deltaY > 0 ? 1 : -1); });
   window.addEventListener("keydown", (e) => {
+    if (modalOverlay.style.display !== "none") {
+      if (e.key === "Escape") modalOverlay.style.display = "none";
+      return;
+    }
     if (e.key === "ArrowRight" || e.key === "ArrowDown") stepSelection(1);
     else if (e.key === "ArrowLeft" || e.key === "ArrowUp") stepSelection(-1);
     else if (e.key === "Tab") { e.preventDefault(); nextPage(); }
     else if (e.key.toLowerCase() === "s") surpriseMe();
+    else if (e.key.toLowerCase() === "p") { sfx(easterEggEnabled ? "taunt" : "angry"); }
     else if (e.key === "Enter") launchSelected();
     else if (e.key === "Escape") openTab("launcher");
   });
@@ -189,5 +284,6 @@
     mediaCache = (await window.RadialBridge.invoke("get_cached_media")) || {};
     renderWheel();
     renderDetails();
+    sfx("appear");
   })();
 })();

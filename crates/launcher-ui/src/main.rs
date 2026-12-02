@@ -7,7 +7,7 @@ mod mascot_stage;
 mod p8_features;
 
 use agent_bridge::{send_to_agent, PlayStatsStore, SingleInstanceGuard};
-use audio::{play_wav_in_process, resolve_sound_asset, SoundMap};
+use audio::{play_wav_in_process, resolve_sound_asset, resolve_ui_sound_file, SoundMap};
 use features::FeaturesConfig;
 use mascot_stage::plan_immediate_spin;
 use radial_core::models::DetectedGame;
@@ -116,14 +116,45 @@ fn play_sound(event: String, easter_egg_enabled: bool) -> Result<(), String> {
         .ok()
         .and_then(|p| p.parent().map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
+    if let Some(ui_file) = resolve_ui_sound_file(&event) {
+        let wav = resolve_sound_asset(&base, ui_file);
+        if wav.exists() {
+            let _ = play_wav_in_process(&wav, 0.75);
+            return Ok(());
+        }
+    }
     let map = SoundMap::load_from(&base.join("assets").join("web").join("mascot").join("sounds.json"));
     if let Some(entry) = map.resolve_entry(&event, easter_egg_enabled) {
-        let wav = resolve_sound_asset(&base, &entry.file);
-        if wav.exists() {
-            let _ = play_wav_in_process(&wav, entry.volume);
+        if let Some(file) = entry.first_file() {
+            let wav = resolve_sound_asset(&base, file);
+            if wav.exists() {
+                let _ = play_wav_in_process(&wav, entry.volume * 0.75);
+            }
         }
     }
     Ok(())
+}
+
+#[tauri::command]
+fn save_game_override(unique_id: String, title: String, steam_app_id: String) -> Result<(), String> {
+    let dir = FeaturesConfig::default_path()
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let path = dir.join("overrides.json");
+    let mut map: HashMap<String, serde_json::Value> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    map.insert(
+        unique_id,
+        serde_json::json!({ "CustomTitle": title, "SteamAppId": steam_app_id }),
+    );
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(&map).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -250,6 +281,7 @@ fn main() {
             window_control,
             spin_wheel,
             play_sound,
+            save_game_override,
             guard_status,
             guard_dry_run,
             guard_metrics,
