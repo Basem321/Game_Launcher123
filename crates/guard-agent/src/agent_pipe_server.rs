@@ -73,16 +73,21 @@ fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>) {
                 code: "BAD_REQUEST".into(),
                 msg: reason.into(),
             },
-            Ok(()) => match send_request(envelope.kind) {
-                Ok(response) => {
-                    refresh_agent_status(status, &response);
-                    response
+            Ok(()) => {
+                if matches!(envelope.kind, Request::GameStarted { .. }) {
+                    crate::tray::close_owned_launcher_ui();
                 }
-                Err(msg) => Response::Error {
-                    code: "SERVICE_UNAVAILABLE".into(),
-                    msg,
-                },
-            },
+                match send_request(envelope.kind) {
+                    Ok(response) => {
+                        refresh_agent_status(status, &response);
+                        response
+                    }
+                    Err(msg) => Response::Error {
+                        code: "SERVICE_UNAVAILABLE".into(),
+                        msg,
+                    },
+                }
+            }
         },
         Err(e) => Response::Error {
             code: "BAD_REQUEST".into(),

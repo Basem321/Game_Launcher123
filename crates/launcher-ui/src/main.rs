@@ -1,0 +1,176 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod agent_bridge;
+mod audio;
+mod features;
+mod mascot_stage;
+mod p8_features;
+
+use agent_bridge::{send_to_agent, PlayStatsStore, SingleInstanceGuard};
+use audio::{play_wav_in_process, resolve_sound_asset, SoundMap};
+use features::FeaturesConfig;
+use mascot_stage::plan_immediate_spin;
+use radial_core::models::DetectedGame;
+use radial_discovery::discover_and_deduplicate;
+use radial_ipc::{Request, Response};
+use std::path::PathBuf;
+use tauri::Manager;
+
+#[tauri::command]
+fn get_features() -> FeaturesConfig {
+    FeaturesConfig::load_from(&FeaturesConfig::default_path())
+}
+
+#[tauri::command]
+fn set_features(features: FeaturesConfig) -> Result<(), String> {
+    features
+        .save_to(&FeaturesConfig::default_path())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn discover_games() -> Vec<DetectedGame> {
+    discover_and_deduplicate()
+}
+
+#[tauri::command]
+fn spin_wheel(slice_count: usize, target_slice: usize, mascot_ready: bool) -> serde_json::Value {
+    let (plan, used_null) = plan_immediate_spin(slice_count, target_slice, mascot_ready);
+    serde_json::json!({
+        "targetSlice": plan.target_slice,
+        "totalDurationSeconds": plan.total_duration_seconds,
+        "usedNullMascotStage": used_null
+    })
+}
+
+#[tauri::command]
+fn play_sound(event: String, easter_egg_enabled: bool) -> Result<(), String> {
+    let base = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let map = SoundMap::load_from(&base.join("assets").join("web").join("mascot").join("sounds.json"));
+    if let Some(entry) = map.resolve_entry(&event, easter_egg_enabled) {
+        let wav = resolve_sound_asset(&base, &entry.file);
+        if wav.exists() {
+            let _ = play_wav_in_process(&wav, entry.volume);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn guard_status() -> Result<Response, String> {
+    send_to_agent(Request::Status)
+}
+
+#[tauri::command]
+fn guard_dry_run(profile: String) -> Result<Response, String> {
+    send_to_agent(Request::DryRun { profile })
+}
+
+#[tauri::command]
+fn guard_metrics() -> Result<Response, String> {
+    send_to_agent(Request::GetMetrics)
+}
+
+#[tauri::command]
+fn notify_game_started(exe_hint: String, profile: String) -> Result<Response, String> {
+    send_to_agent(Request::GameStarted { exe_hint, profile })
+}
+
+#[tauri::command]
+fn get_accent_for_game(candidate_hex: String) -> String {
+    let f = get_features();
+    p8_features::contrast_safe_accent(&candidate_hex, f.accent_per_game)
+}
+
+#[tauri::command]
+fn search_games(query: String) -> Vec<DetectedGame> {
+    let f = get_features();
+    let all = discover_and_deduplicate();
+    p8_features::filter_games_by_query(&all, &query, f.hotkey_search)
+        .into_iter()
+        .cloned()
+        .collect()
+}
+
+#[tauri::command]
+fn get_theme_override() -> Option<p8_features::ThemeOverride> {
+    let f = get_features();
+    let dir = FeaturesConfig::default_path().parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let path = dir.join("themes.json");
+    p8_features::load_theme_override(&path, f.themes_json)
+}
+
+#[tauri::command]
+fn export_settings(dest_path: String) -> Result<(), String> {
+    let f = get_features();
+    p8_features::export_settings_file(PathBuf::from(dest_path).as_path(), &f, f.settings_export_import)
+}
+
+#[tauri::command]
+fn import_settings(src_path: String) -> Result<FeaturesConfig, String> {
+    let f = get_features();
+    p8_features::import_settings_file(PathBuf::from(src_path).as_path(), f.settings_export_import)
+}
+
+#[tauri::command]
+fn poll_gamepad() -> Option<u16> {
+    let f = get_features();
+    p8_features::poll_xinput_buttons(f.xinput)
+}
+
+#[tauri::command]
+fn record_play_session(unique_id: String, duration_minutes: f64, utc_now: String) -> Result<(), String> {
+    let f = get_features();
+    if !f.playtime_lastplayed {
+        return Ok(());
+    }
+    let dir = FeaturesConfig::default_path().parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let path = PlayStatsStore::default_path(&dir);
+    let mut store = PlayStatsStore::load(&path);
+    store.record_session(&unique_id, duration_minutes, &utc_now);
+    store.save(&path).map_err(|e| e.to_string())
+}
+
+fn main() {
+    let features = FeaturesConfig::load_from(&FeaturesConfig::default_path());
+    let _single_instance = if features.tray_single_instance {
+        let guard = SingleInstanceGuard::try_acquire();
+        if guard.is_none() {
+            return;
+        }
+        guard
+    } else {
+        None
+    };
+
+    tauri::Builder::default()
+        .setup(|app| {
+            if let Some(mascot) = app.get_webview_window("mascot") {
+                let _ = mascot.set_ignore_cursor_events(true);
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_features,
+            set_features,
+            discover_games,
+            spin_wheel,
+            play_sound,
+            guard_status,
+            guard_dry_run,
+            guard_metrics,
+            notify_game_started,
+            get_accent_for_game,
+            search_games,
+            get_theme_override,
+            export_settings,
+            import_settings,
+            poll_gamepad,
+            record_play_session
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Radial Launcher Tauri UI");
+}

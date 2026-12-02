@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RadialLauncher",
+  "version": "0.1.0",
+  "identifier": "com.radiallauncher.ui",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Radial Launcher",
+        "width": 1280,
+        "height": 760,
+        "decorations": false,
+        "transparent": true,
+        "center": true
+      },
+      {
+        "label": "mascot",
+        "title": "Radial Mascot",
+        "width": 1280,
+        "height": 760,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' 'unsafe-inline'; img-src 'self' https: data:; media-src 'self' https: blob:;"
+    }
+  }
+}

@@ -144,6 +144,22 @@ pub fn user_prefs_path() -> Option<PathBuf> {
     launcher_data_dir().map(|p| p.join("guard.json"))
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+struct FeaturesToggle {
+    use_tauri_launcher: bool,
+}
+
+pub fn is_tauri_launcher_enabled() -> bool {
+    let Some(dir) = launcher_data_dir() else {
+        return false;
+    };
+    fs::read_to_string(dir.join("features.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<FeaturesToggle>(&raw).ok())
+        .is_some_and(|f| f.use_tauri_launcher)
+}
+
 pub fn is_game_guard_enabled() -> bool {
     let Some(dir) = launcher_data_dir() else {
         return false;
