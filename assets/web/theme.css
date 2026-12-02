@@ -1,51 +1,44 @@
-/* Generated from C# UI sources (WheelView.cs, RadialWindow.cs, SettingsDialog.cs, hero.html) */
+/* Radial Launcher + Game Guard — Charcoal / Graphite / Crimson Design Tokens */
 :root {
-  /* Core Accent (WheelView.cs + hero.html + RadialWindow.cs) */
-  --accent: #a855f7;
-  --accent-bright: #c084fc;
-  --accent-hover: rgba(147, 51, 234, 0.86);
-  --accent-border: rgba(168, 85, 247, 0.47);
-  --accent-glow: rgba(168, 85, 247, 0.28);
+  /* Core Surfaces */
+  --bg-charcoal: #0b0d11;
+  --bg-deep: #07080b;
+  --surface-graphite: #161920;
+  --surface-graphite-2: #1e222b;
+  --surface-card: rgba(20, 23, 30, 0.88);
+  --surface-nav: rgba(18, 21, 28, 0.86);
+  --surface-pill: rgba(24, 28, 36, 0.90);
 
-  /* Midnight Slate Wheel Tokens (WheelView.cs neon default) */
-  --wheel-slice-in: rgba(18, 20, 27, 0.84);
-  --wheel-slice-out: rgba(24, 28, 38, 0.92);
-  --wheel-slice-stroke: rgba(255, 255, 255, 0.165);
-  --wheel-hub-in: rgba(25, 28, 37, 0.95);
-  --wheel-hub-out: #10131b;
-  --wheel-scrim: rgba(8, 4, 15, 0.49);
-  --wheel-scrim-hover: rgba(8, 4, 15, 0.25);
-  --star-cream: #f7e6c4;
+  /* Crimson Accents (No purple/violet) */
+  --accent: #e11d48;
+  --accent-bright: #f43f5e;
+  --accent-dark: #9f1239;
+  --accent-glow: rgba(225, 29, 72, 0.30);
+  --accent-border: rgba(244, 63, 94, 0.42);
+  --accent-surface: rgba(225, 29, 72, 0.16);
 
-  /* Window, Card, and Dialog Surfaces (RadialWindow.cs, SettingsDialog.cs, hero.html) */
-  --bg-base: #191624;
-  --bg-deep: #0c0816;
-  --surface-dialog: rgba(14, 11, 20, 0.96);
-  --surface-card: rgba(14, 11, 20, 0.86);
-  --surface-panel: rgba(25, 22, 36, 0.78);
-  --surface-pill: rgba(20, 15, 30, 0.63);
-  --surface-menu: rgba(18, 19, 28, 0.98);
-  --border-dialog: rgba(147, 51, 234, 0.86);
-  --border-subtle: rgba(255, 255, 255, 0.14);
+  /* Wheel Tokens */
+  --wheel-slice: #1b1f27;
+  --wheel-slice-hover: #252a35;
+  --wheel-slice-stroke: rgba(255, 255, 255, 0.10);
+  --wheel-hub-in: #1a1e26;
+  --wheel-hub-out: #0f1218;
+  --wheel-ring: rgba(244, 63, 94, 0.34);
 
-  /* Typography (SettingsDialog.cs, hero.html) */
-  --text-primary: #f0f0ff;
-  --text-title: #f7e6c4;
-  --text-secondary: #c9c0d4;
-  --text-muted: #a49cb5;
+  /* Borders & Typography */
+  --border-subtle: rgba(255, 255, 255, 0.10);
+  --border-card: rgba(255, 255, 255, 0.12);
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
 
-  /* Guard Status Tokens */
-  --guard-ready: #34d399;
-  --guard-warn: #fbbf24;
-  --guard-danger: #f87171;
-  --guard-off: #94a3b8;
+  /* Guard Status */
+  --guard-ready: #22c55e;
+  --guard-warn: #f59e0b;
+  --guard-danger: #ef4444;
+  --guard-off: #64748b;
 
-  /* Readability Overlay (BackgroundTransitionManager.cs) */
-  --overlay-readability: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.25) 0%,
-    rgba(0, 0, 0, 0.55) 22%,
-    rgba(0, 0, 0, 0.35) 55%,
-    rgba(0, 0, 0, 0.75) 100%
-  );
+  /* Motion Curves */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
 }

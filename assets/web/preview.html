@@ -3,241 +3,415 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Radial Launcher + Game Guard — Design Preview (P7a)</title>
+  <title>Radial Launcher + Game Guard</title>
   <link rel="stylesheet" href="./theme.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: "Segoe UI", system-ui, sans-serif;
-      background: radial-gradient(circle at 30% 45%, #23283a 0%, var(--bg-base) 55%, var(--bg-deep) 100%);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 28% 52%, rgba(225, 29, 72, 0.12) 0%, var(--bg-charcoal) 48%, var(--bg-deep) 100%);
       color: var(--text-primary);
       min-height: 100vh;
       overflow-x: hidden;
+      opacity: 0;
+      animation: pageFadeIn 500ms var(--ease-smooth) forwards;
     }
-    .preview-bar {
-      position: fixed; top: 12px; left: 16px; z-index: 40;
-      display: flex; gap: 8px; flex-wrap: wrap;
-      background: var(--surface-dialog); border: 1px solid var(--border-subtle);
-      border-radius: 999px; padding: 6px 10px;
+    @keyframes pageFadeIn { to { opacity: 1; } }
+
+    .ambient-bg { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+    .ambient-glow {
+      position: absolute; left: 10%; top: 18%; width: 520px; height: 520px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(225, 29, 72, 0.14) 0%, rgba(225, 29, 72, 0) 70%);
+      animation: slowDrift 16s ease-in-out infinite alternate;
     }
-    .preview-bar button, .pill-btn {
-      min-height: 40px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+    @keyframes slowDrift {
+      from { transform: translate(0, 0) scale(1); }
+      to { transform: translate(28px, -18px) scale(1.06); }
+    }
+    .particle {
+      position: absolute; width: 3px; height: 3px; border-radius: 50%;
+      background: rgba(244, 63, 94, 0.35);
+      animation: floatUp linear infinite;
+    }
+    @keyframes floatUp {
+      from { transform: translateY(100vh) scale(0.8); opacity: 0; }
+      20% { opacity: 0.45; }
+      80% { opacity: 0.3; }
+      to { transform: translateY(-10vh) scale(1.1); opacity: 0; }
+    }
+
+    .topbar {
+      position: fixed; top: 18px; left: 24px; right: 24px; z-index: 30;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      transform: translateY(-14px); opacity: 0;
+      animation: navSlideDown 480ms var(--ease-spring) 70ms forwards;
+    }
+    @keyframes navSlideDown { to { transform: translateY(0); opacity: 1; } }
+
+    .brand { display: flex; align-items: center; gap: 18px; }
+    .brand-mark {
+      width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
+      font-weight: 800; font-size: 16px; color: #fff; box-shadow: 0 4px 16px var(--accent-glow);
+    }
+
+    .nav-tabs {
+      position: relative; display: flex; align-items: center; gap: 4px; padding: 4px;
+      background: var(--surface-nav); border: 1px solid var(--border-subtle); border-radius: 999px;
+    }
+    .nav-indicator {
+      position: absolute; top: 4px; bottom: 4px; border-radius: 999px;
+      background: var(--accent-surface); border: 1px solid var(--accent-border);
+      transition: transform 280ms var(--ease-spring), width 280ms var(--ease-spring);
+      pointer-events: none;
+    }
+    .nav-tab {
+      position: relative; z-index: 1; min-height: 40px; padding: 0 16px; border: none; background: transparent;
+      color: var(--text-secondary); font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 8px; transition: color 160ms ease;
+    }
+    .nav-tab:hover { color: var(--text-primary); }
+    .nav-tab.active { color: #fff; }
+
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .pill-btn {
+      min-height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer;
       background: var(--surface-pill); color: var(--text-primary);
-      border: 1px solid var(--accent-border); font-size: 13px; font-weight: 600;
+      border: 1px solid var(--border-subtle); font-size: 13px; font-weight: 600;
       display: inline-flex; align-items: center; gap: 8px;
-      transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+      transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease, transform 180ms var(--ease-spring);
     }
-    .preview-bar button:hover, .pill-btn:hover { background: var(--accent-hover); border-color: var(--accent-bright); }
-    .preview-bar button.active { background: var(--accent); border-color: var(--accent-bright); color: #fff; }
+    .pill-btn:hover { border-color: var(--accent-border); background: var(--surface-graphite-2); }
+    .icon-btn { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
     button:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
 
-    .top-right {
-      position: fixed; top: 20px; right: 24px; z-index: 30;
-      display: flex; align-items: center; gap: 10px;
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--guard-ready); }
+    .dot.pulse { animation: guardPulse 2.4s ease-in-out infinite; }
+    .dot.warn { background: var(--guard-warn); animation: none; }
+    .dot.off { background: var(--guard-off); animation: none; }
+    @keyframes guardPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); transform: scale(1); }
+      50% { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0); transform: scale(1.15); }
     }
-    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--guard-ready); box-shadow: 0 0 8px var(--guard-ready); }
-    .dot.warn { background: var(--guard-warn); box-shadow: 0 0 8px var(--guard-warn); }
-    .dot.off { background: var(--guard-off); box-shadow: none; }
-    .close-btn {
-      width: 40px; height: 40px; border-radius: 50%; border: 1.2px solid var(--accent-border);
-      background: var(--surface-pill); color: #fff; font-weight: 700; cursor: pointer;
-    }
-    .close-btn:hover { background: var(--accent-hover); }
 
     .stage {
-      min-height: 100vh; padding: 72px 48px 36px;
-      display: grid; grid-template-columns: 1.05fr 0.95fr; align-items: center; gap: 36px;
-      background: var(--overlay-readability);
+      position: relative; z-index: 2; min-height: 100vh; padding: 92px 56px 40px;
+      display: grid; grid-template-columns: 1.02fr 0.98fr; align-items: center; gap: 44px;
     }
-    @media (max-width: 1050px) { .stage { grid-template-columns: 1fr; } }
+    @media (max-width: 1060px) { .stage { grid-template-columns: 1fr; padding: 96px 24px 32px; } }
 
-    .wheel-col { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-    .wheel-wrap { position: relative; width: 460px; height: 460px; max-width: 90vw; max-height: 90vw; }
-    svg.wheel { width: 100%; height: 100%; filter: drop-shadow(0 18px 38px rgba(0, 0, 0, 0.72)); }
-    .slice { fill: var(--wheel-slice-out); stroke: var(--wheel-slice-stroke); stroke-width: 1.4; cursor: pointer; transition: transform 180ms ease, fill 180ms ease; transform-origin: 230px 230px; }
-    .slice:hover, .slice.selected { fill: rgba(168, 85, 247, 0.28); stroke: var(--accent-bright); stroke-width: 2; }
-    .hub { fill: url(#hubGrad); stroke: var(--accent-bright); stroke-width: 1.8; }
-    .star { fill: var(--star-cream); }
-    .dots { display: flex; gap: 8px; }
-    .page-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.28); }
-    .page-dot.active { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
-    .hint { font-size: 12px; color: var(--text-secondary); letter-spacing: 0.2px; }
+    .wheel-col {
+      display: flex; flex-direction: column; align-items: center; gap: 14px;
+      transform: scale(0.92); opacity: 0;
+      animation: wheelIn 520ms var(--ease-spring) 140ms forwards;
+    }
+    @keyframes wheelIn { to { transform: scale(1); opacity: 1; } }
+
+    .wheel-wrap { position: relative; width: 440px; height: 440px; max-width: 88vw; max-height: 88vw; }
+    svg.wheel { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 18px 36px rgba(0, 0, 0, 0.72)); }
+    .wheel-ring { fill: none; stroke: var(--wheel-ring); stroke-width: 1.5; }
+    .wheel-rotator { transform-origin: 220px 220px; transition: transform 420ms var(--ease-spring); }
+    .slice {
+      fill: var(--wheel-slice); stroke: var(--wheel-slice-stroke); stroke-width: 1.25; cursor: pointer;
+      transform-origin: 220px 220px;
+      transition: transform 240ms var(--ease-spring), fill 180ms ease, stroke 180ms ease, filter 220ms ease;
+    }
+    .slice:hover { fill: var(--wheel-slice-hover); transform: scale(1.025); }
+    .slice.selected {
+      fill: var(--accent-surface); stroke: var(--accent-bright); stroke-width: 1.8;
+      transform: scale(1.045);
+      filter: drop-shadow(0 0 12px rgba(225, 29, 72, 0.42));
+    }
+    .hub { fill: url(#hubGrad); stroke: var(--accent-border); stroke-width: 1.6; }
+    .hub-icon { transform-origin: 220px 220px; animation: hubBreath 3.2s ease-in-out infinite; }
+    @keyframes hubBreath {
+      0%, 100% { transform: scale(1); opacity: 0.92; }
+      50% { transform: scale(1.05); opacity: 1; }
+    }
+
+    .hint-pill {
+      padding: 8px 16px; border-radius: 999px; font-size: 12px; color: var(--text-muted);
+      background: var(--surface-nav); border: 1px solid var(--border-subtle);
+    }
+    .surprise-btn:hover { box-shadow: 0 0 20px var(--accent-glow); border-color: var(--accent-bright); transform: translateY(-1px); }
 
     .card {
-      background: var(--surface-card); border: 1.5px solid var(--accent-border);
-      border-radius: 20px; padding: 24px;
-      box-shadow: 0 16px 45px rgba(0,0,0,0.75), 0 0 32px var(--accent-glow);
+      background: var(--surface-card); border: 1px solid var(--border-card); border-radius: 18px;
+      padding: 26px; box-shadow: 0 20px 44px rgba(0, 0, 0, 0.65);
+      transform: translateX(28px); opacity: 0;
+      animation: cardSlideIn 500ms var(--ease-spring) 210ms forwards;
+      transition: border-color 240ms ease, box-shadow 240ms ease;
     }
-    .badge {
-      display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
-      border: 1px solid var(--accent-border); color: var(--text-secondary); background: rgba(255,255,255,0.06);
-      margin-bottom: 10px;
-    }
-    .hero-title { font-family: Georgia, serif; font-size: 32px; color: var(--text-title); margin-bottom: 12px; }
-    .trailer-box {
-      height: 190px; border-radius: 14px; border: 1.5px solid var(--accent-border);
-      background: radial-gradient(circle at center, #1b132c 0%, var(--bg-deep) 100%);
-      display: flex; align-items: center; justify-content: center; color: var(--text-muted); margin-bottom: 14px;
-    }
-    .desc { font-size: 13.5px; color: var(--text-muted); line-height: 1.5; margin-bottom: 18px; }
-    .play-btn {
-      min-height: 44px; padding: 0 24px; border-radius: 12px; border: none; cursor: pointer;
-      background: var(--accent); color: #fff; font-size: 14px; font-weight: 700;
-      box-shadow: 0 0 22px var(--accent-glow);
-    }
+    .card:hover { border-color: var(--accent-border); box-shadow: 0 20px 48px rgba(0,0,0,0.72), 0 0 28px rgba(225,29,72,0.12); }
+    @keyframes cardSlideIn { to { transform: translateX(0); opacity: 1; } }
 
-    .panel { display: none; max-width: 760px; margin: 0 auto; width: 100%; }
-    .panel.visible { display: block; }
-    .row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-subtle); gap: 12px; }
+    .stagger > * { opacity: 0; transform: translateY(8px); animation: childIn 360ms var(--ease-smooth) forwards; }
+    .stagger > *:nth-child(1) { animation-delay: 240ms; }
+    .stagger > *:nth-child(2) { animation-delay: 310ms; }
+    .stagger > *:nth-child(3) { animation-delay: 380ms; }
+    .stagger > *:nth-child(4) { animation-delay: 450ms; }
+    .stagger > *:nth-child(5) { animation-delay: 520ms; }
+    @keyframes childIn { to { opacity: 1; transform: translateY(0); } }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; color: var(--text-secondary);
+      background: var(--surface-graphite-2); border: 1px solid var(--border-subtle); margin-bottom: 12px;
+    }
+    .hero-title {
+      font-size: 32px; font-weight: 800; letter-spacing: -0.4px; margin-bottom: 14px;
+      transition: transform 220ms var(--ease-smooth), opacity 220ms ease;
+    }
+    .hero-title.swap { opacity: 0; transform: translateY(8px); }
+    .hero-title span { color: var(--accent-bright); }
+
+    .trailer-box {
+      position: relative; height: 210px; border-radius: 14px; overflow: hidden;
+      border: 1px solid var(--border-subtle); margin-bottom: 16px;
+      background: linear-gradient(135deg, #1b202b 0%, #0d1016 100%);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .trailer-art {
+      position: absolute; inset: -6px;
+      background: radial-gradient(circle at 65% 35%, rgba(225, 29, 72, 0.25), transparent 55%),
+                  linear-gradient(160deg, #252b38 0%, #10131a 100%);
+      transition: transform 280ms var(--ease-smooth);
+    }
+    .card:hover .trailer-art { transform: scale(1.025); }
+    .trailer-label { position: relative; z-index: 1; font-size: 13px; color: var(--text-secondary); }
+    .desc { font-size: 13.5px; color: var(--text-muted); line-height: 1.55; margin-bottom: 20px; min-height: 42px; }
+
+    .card-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .play-btn {
+      position: relative; overflow: hidden; min-height: 44px; padding: 0 26px; border-radius: 999px; border: none;
+      background: linear-gradient(135deg, var(--accent-bright) 0%, var(--accent) 100%);
+      color: #fff; font-size: 14px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 8px;
+      box-shadow: 0 8px 24px var(--accent-glow);
+      transition: transform 180ms var(--ease-spring), box-shadow 180ms ease;
+    }
+    .play-btn:hover { transform: scale(1.035); box-shadow: 0 10px 28px rgba(225, 29, 72, 0.45); }
+    .play-btn:active { transform: scale(0.97); }
+    .play-btn::after {
+      content: ""; position: absolute; top: 0; left: -120%; width: 60%; height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent);
+      transition: left 450ms ease;
+    }
+    .play-btn:hover::after { left: 140%; }
+    .spinner {
+      width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff;
+      border-radius: 50%; display: none; animation: spin 700ms linear infinite;
+    }
+    .play-btn.launching .spinner { display: inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .panel-stage { display: none; max-width: 780px; margin: 0 auto; width: 100%; grid-column: 1 / -1; }
+    .panel-stage.visible { display: block; animation: modalSpring 340ms var(--ease-spring) forwards; }
+    @keyframes modalSpring { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--border-subtle); gap: 12px; }
     .row:last-child { border-bottom: none; }
-    .muted { color: var(--text-muted); font-size: 12.5px; }
-    .chip { padding: 3px 10px; border-radius: 999px; font-size: 12px; background: var(--surface-panel); border: 1px solid var(--border-subtle); }
+    .chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; background: var(--surface-graphite-2); border: 1px solid var(--border-subtle); }
     table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
-    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border-subtle); }
+    th, td { text-align: left; padding: 9px; border-bottom: 1px solid var(--border-subtle); }
     th { color: var(--text-secondary); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+      body, .topbar, .wheel-col, .card, .stagger > * { opacity: 1 !important; transform: none !important; }
+    }
   </style>
 </head>
 <body>
-  <div class="preview-bar" role="tablist" aria-label="Preview screens">
-    <button class="active" data-view="launcher">Launcher + Pill</button>
-    <button data-view="settings">Guard Settings</button>
-    <button data-view="dryrun">Dry-Run Dialog</button>
-    <button data-view="telemetry">Telemetry</button>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-glow"></div>
   </div>
 
-  <div class="top-right">
-    <button class="pill-btn" id="guardPill" title="Toggle preview state">
-      <span class="dot" id="guardDot"></span>
-      <span id="guardLabel">Guard ready</span>
-    </button>
-    <button class="close-btn" aria-label="Close">✕</button>
-  </div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">R</div>
+      <nav class="nav-tabs" id="navTabs" role="tablist" aria-label="Primary navigation">
+        <div class="nav-indicator" id="navIndicator"></div>
+        <button class="nav-tab active" data-view="launcher" role="tab" aria-selected="true">Launcher</button>
+        <button class="nav-tab" data-view="settings" role="tab" aria-selected="false">Guard Settings</button>
+        <button class="nav-tab" data-view="dryrun" role="tab" aria-selected="false">Dry-Run Dialog</button>
+        <button class="nav-tab" data-view="telemetry" role="tab" aria-selected="false">Telemetry</button>
+      </nav>
+    </div>
+    <div class="top-actions">
+      <button class="pill-btn" id="guardPill" title="Toggle preview state">
+        <span class="dot pulse" id="guardDot"></span>
+        <span id="guardLabel">Guard ready</span>
+      </button>
+      <button class="pill-btn icon-btn" id="settingsBtn" aria-label="Settings">⚙</button>
+    </div>
+  </header>
 
   <main class="stage" id="view-launcher">
     <section class="wheel-col">
       <div class="wheel-wrap">
-        <svg class="wheel" viewBox="0 0 460 460" id="wheelSvg">
+        <svg class="wheel" viewBox="0 0 440 440" id="wheelSvg">
           <defs>
             <radialGradient id="hubGrad" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stop-color="#191c25" />
-              <stop offset="100%" stop-color="#10131b" />
+              <stop offset="0%" stop-color="#1a1e26" />
+              <stop offset="100%" stop-color="#0f1218" />
             </radialGradient>
           </defs>
+          <circle cx="220" cy="220" r="204" class="wheel-ring" />
+          <g class="wheel-rotator" id="wheelRotator"></g>
+          <circle cx="220" cy="220" r="56" class="hub" />
+          <polygon class="hub-icon" fill="#f43f5e" points="220,200 225,215 240,220 225,225 220,240 215,225 200,220 215,215" />
         </svg>
       </div>
-      <div class="dots"><span class="page-dot active"></span><span class="page-dot"></span></div>
-      <div class="hint">Tab = collections · Scroll = pages · S = spin · Right-click = pin · Esc</div>
-      <button class="pill-btn">🎲 Surprise Me</button>
+      <div class="hint-pill">Tab = collections · Scroll = pages · S = spin · Right-click = pin · Esc</div>
+      <button class="pill-btn surprise-btn" id="surpriseBtn">🎲 Surprise Me</button>
     </section>
 
-    <section class="card">
-      <span class="badge">Action RPG · Steam</span>
-      <h1 class="hero-title" id="heroTitle">Game One</h1>
-      <div class="trailer-box">Trailer / Artwork Area (16:9 · no blur)</div>
-      <p class="desc">Hero card preview using extracted C# colors (`#0E0B14` surface, `#A855F7` accent, `#F7E6C4` serif title) for P7a visual review.</p>
-      <button class="play-btn">▶ Play</button>
+    <section class="card stagger" id="heroCard">
+      <div class="badge"><span class="dot" style="width:6px;height:6px;background:var(--accent-bright);"></span> <span id="heroGenre">Action RPG · Steam</span></div>
+      <h1 class="hero-title" id="heroTitle">Game <span>One</span></h1>
+      <div class="trailer-box" id="trailerBox">
+        <div class="trailer-art" id="trailerArt"></div>
+        <span class="trailer-label">Trailer / Artwork Area (16:9 · no blur)</span>
+      </div>
+      <p class="desc" id="heroDesc">Charcoal &amp; graphite surface with crimson edge accent, smooth spring wheel transitions, and non-blocking launch flow.</p>
+      <div class="card-actions">
+        <button class="play-btn" id="playBtn"><span class="spinner"></span>▶ Play</button>
+        <button class="pill-btn" id="moreInfoBtn">ⓘ More Info</button>
+      </div>
     </section>
   </main>
 
-  <section class="stage" id="view-settings" style="display:none; grid-template-columns:1fr;">
-    <div class="card panel visible">
-      <h2 class="hero-title" style="font-size:22px;">SETTINGS — GAME GUARD</h2>
+  <section class="stage" id="view-secondary" style="display:none;">
+    <div class="card panel-stage" id="panel-settings">
+      <h2 class="hero-title" style="font-size:22px;">Guard <span>Settings</span></h2>
       <div class="row">
-        <div><strong>Enable Game Guard</strong><div class="muted">Default: Off. Starts protection only when a game launches.</div></div>
-        <input type="checkbox" aria-label="Enable Game Guard" style="width:22px;height:22px;" />
+        <div><strong>Enable Game Guard</strong><div style="color:var(--text-muted);font-size:12px;">Default: Off. Starts only when a game launches.</div></div>
+        <input type="checkbox" aria-label="Enable Game Guard" style="width:20px;height:20px;accent-color:var(--accent);" />
       </div>
       <div class="row">
-        <div><strong>Guard Profile</strong><div class="muted">Stored in %APPDATA%\RadialLauncher\guard.json</div></div>
-        <select style="min-height:40px;background:var(--surface-panel);color:var(--text-primary);border:1px solid var(--accent-border);border-radius:8px;padding:0 10px;">
+        <div><strong>Guard Profile</strong><div style="color:var(--text-muted);font-size:12px;">Stored in %APPDATA%\RadialLauncher\guard.json</div></div>
+        <select style="min-height:40px;background:var(--surface-graphite-2);color:var(--text-primary);border:1px solid var(--border-subtle);border-radius:10px;padding:0 12px;">
           <option>balanced (recommended)</option>
           <option>aggressive</option>
         </select>
       </div>
       <div class="row">
-        <div><strong>Protected List (Read-only Deny List + User)</strong><div class="muted">Anti-cheats, active game tree, voice chat, VPNs</div></div>
+        <div><strong>Protected Deny List</strong><div style="color:var(--text-muted);font-size:12px;">Anti-cheats, game tree, Discord, VPNs (Deny List always wins)</div></div>
         <button class="pill-btn">+ Add Protected</button>
       </div>
-      <div class="row">
-        <div><strong>Last Session Rollback</strong><div class="muted">0 errors · All services &amp; DO policy restored</div></div>
-        <span class="chip">Clean</span>
-      </div>
     </div>
-  </section>
 
-  <section class="stage" id="view-dryrun" style="display:none; grid-template-columns:1fr;">
-    <div class="card panel visible">
-      <h2 class="hero-title" style="font-size:22px;">Game Guard — Dry-Run Preview</h2>
-      <p class="desc">Before first activation, review every catalog target that will be paused or throttled:</p>
+    <div class="card panel-stage" id="panel-dryrun">
+      <h2 class="hero-title" style="font-size:22px;">Dry-Run <span>Preview</span></h2>
       <div class="row"><span>BITS, wuauserv, UsoSvc</span><span class="chip">Pause &amp; Restore</span></div>
       <div class="row"><span>Delivery Optimization (DODownloadMode=0)</span><span class="chip">Registry Policy</span></div>
       <div class="row"><span>OneDrive.exe, Dropbox.exe</span><span class="chip">Suspend &amp; Resume</span></div>
       <div class="row"><span>Launcher helpers (256 kbps)</span><span class="chip">NetQoS ActiveStore</span></div>
-      <div style="margin-top:18px;display:flex;gap:12px;justify-content:flex-end;">
-        <button class="pill-btn">Cancel</button>
-        <button class="play-btn">Confirm &amp; Enable</button>
-      </div>
     </div>
-  </section>
 
-  <section class="stage" id="view-telemetry" style="display:none; grid-template-columns:1fr;">
-    <div class="card panel visible">
+    <div class="card panel-stage" id="panel-telemetry">
       <div class="row" style="border:none;padding-top:0;">
-        <h2 class="hero-title" style="font-size:22px;margin:0;">Network Telemetry &amp; Bufferbloat</h2>
+        <h2 class="hero-title" style="font-size:22px;margin:0;">Network <span>Telemetry</span></h2>
         <button class="pill-btn">Run Bufferbloat Test</button>
       </div>
-      <svg viewBox="0 0 680 120" style="width:100%;height:120px;background:var(--surface-panel);border-radius:12px;border:1px solid var(--border-subtle);">
-        <polyline fill="none" stroke="#a855f7" stroke-width="2.5" points="10,85 90,82 170,84 250,35 330,28 410,78 490,82 570,80 670,81" />
+      <svg viewBox="0 0 680 120" style="width:100%;height:120px;background:var(--surface-graphite-2);border-radius:12px;border:1px solid var(--border-subtle);">
+        <polyline fill="none" stroke="#f43f5e" stroke-width="2.5" points="10,85 90,82 170,84 250,35 330,28 410,78 490,82 570,80 670,81" />
       </svg>
       <table>
         <thead><tr><th>Process</th><th>RX</th><th>TX</th><th>Action</th></tr></thead>
         <tbody>
-          <tr><td>updater.exe (pid 4102)</td><td>3,620 kbps</td><td>18 kbps</td><td><button class="pill-btn" style="min-height:32px;font-size:12px;">Throttle 256 kbps</button></td></tr>
-          <tr><td>game.exe (protected)</td><td>142 kbps</td><td>64 kbps</td><td><span class="muted">Never touched</span></td></tr>
+          <tr><td>updater.exe (pid 4102)</td><td>3,620 kbps</td><td>18 kbps</td><td><button class="pill-btn" style="min-height:34px;font-size:12px;">Throttle 256 kbps</button></td></tr>
+          <tr><td>game.exe (protected)</td><td>142 kbps</td><td>64 kbps</td><td><span style="color:var(--text-muted);">Never touched</span></td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
   <script>
-    const svg = document.getElementById('wheelSvg');
-    const names = ['Game One','Game Two','Game Three','Game Four','Game Five','Game Six','Game Seven','Game Eight'];
-    const cx = 230, cy = 230, rIn = 68, rOut = 206, gap = 2.2;
+    const ambient = document.querySelector('.ambient-bg');
+    for (let i = 0; i < 14; i++) {
+      const p = document.createElement('span');
+      p.className = 'particle';
+      p.style.left = (Math.random() * 100) + '%';
+      p.style.animationDuration = (14 + Math.random() * 14) + 's';
+      p.style.animationDelay = (-Math.random() * 14) + 's';
+      ambient.appendChild(p);
+    }
+
+    const rotator = document.getElementById('wheelRotator');
+    const games = ['Game One', 'Game Two', 'Game Three', 'Game Four', 'Game Five', 'Game Six'];
+    const cx = 220, cy = 220, rIn = 64, rOut = 194, gap = 2.6;
     const polar = (r, deg) => [cx + r * Math.cos((deg - 90) * Math.PI / 180), cy + r * Math.sin((deg - 90) * Math.PI / 180)];
-    names.forEach((name, i) => {
-      const a0 = i * 45 + gap / 2, a1 = (i + 1) * 45 - gap / 2;
+    let selectedIdx = 0;
+
+    function selectGame(i) {
+      selectedIdx = i;
+      document.querySelectorAll('.slice').forEach((s, idx) => s.classList.toggle('selected', idx === i));
+      rotator.style.transform = `rotate(${-i * 10}deg)`;
+      const titleEl = document.getElementById('heroTitle');
+      titleEl.classList.add('swap');
+      setTimeout(() => {
+        const parts = games[i].split(' ');
+        titleEl.innerHTML = `${parts[0]} <span>${parts.slice(1).join(' ')}</span>`;
+        titleEl.classList.remove('swap');
+      }, 110);
+    }
+
+    games.forEach((name, i) => {
+      const a0 = i * 60 + gap / 2, a1 = (i + 1) * 60 - gap / 2;
       const [x1, y1] = polar(rIn, a0), [x2, y2] = polar(rOut, a0);
       const [x3, y3] = polar(rOut, a1), [x4, y4] = polar(rIn, a1);
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('d', `M${x1},${y1} L${x2},${y2} A${rOut},${rOut} 0 0,1 ${x3},${y3} L${x4},${y4} A${rIn},${rIn} 0 0,0 ${x1},${y1} Z`);
       path.setAttribute('class', 'slice' + (i === 0 ? ' selected' : ''));
-      path.addEventListener('click', () => {
-        document.querySelectorAll('.slice').forEach(s => s.classList.remove('selected'));
-        path.classList.add('selected');
-        document.getElementById('heroTitle').textContent = name;
-      });
-      svg.appendChild(path);
+      path.addEventListener('click', () => selectGame(i));
+      rotator.appendChild(path);
     });
-    const hub = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    hub.setAttribute('cx', cx); hub.setAttribute('cy', cy); hub.setAttribute('r', 58); hub.setAttribute('class', 'hub');
-    svg.appendChild(hub);
-    const star = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-    star.setAttribute('class', 'star');
-    star.setAttribute('points', '230,208 236,224 252,230 236,236 230,252 224,236 208,230 224,224');
-    svg.appendChild(star);
 
-    document.querySelectorAll('.preview-bar button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.preview-bar button').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        ['launcher','settings','dryrun','telemetry'].forEach(v => {
-          document.getElementById('view-' + v).style.display = (v === btn.dataset.view) ? 'grid' : 'none';
+    const indicator = document.getElementById('navIndicator');
+    const tabs = document.querySelectorAll('.nav-tab');
+    function moveIndicator(tab) {
+      indicator.style.width = tab.offsetWidth + 'px';
+      indicator.style.transform = `translateX(${tab.offsetLeft - 4}px)`;
+    }
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
+        tab.classList.add('active'); tab.setAttribute('aria-selected', 'true');
+        moveIndicator(tab);
+        const view = tab.dataset.view;
+        document.getElementById('view-launcher').style.display = view === 'launcher' ? 'grid' : 'none';
+        document.getElementById('view-secondary').style.display = view === 'launcher' ? 'none' : 'grid';
+        ['settings', 'dryrun', 'telemetry'].forEach(p => {
+          document.getElementById('panel-' + p).classList.toggle('visible', p === view);
         });
       });
     });
+    window.addEventListener('load', () => moveIndicator(document.querySelector('.nav-tab.active')));
+
+    const card = document.getElementById('heroCard');
+    const art = document.getElementById('trailerArt');
+    card.addEventListener('mousemove', (e) => {
+      const r = card.getBoundingClientRect();
+      const dx = ((e.clientX - r.left) / r.width - 0.5) * 8;
+      const dy = ((e.clientY - r.top) / r.height - 0.5) * 8;
+      art.style.transform = `translate(${dx}px, ${dy}px) scale(1.025)`;
+    });
+    card.addEventListener('mouseleave', () => { art.style.transform = ''; });
+
+    const playBtn = document.getElementById('playBtn');
+    playBtn.addEventListener('click', () => {
+      playBtn.classList.add('launching');
+      setTimeout(() => playBtn.classList.remove('launching'), 900);
+    });
+
+    document.getElementById('surpriseBtn').addEventListener('click', () => {
+      selectGame((selectedIdx + 1 + Math.floor(Math.random() * 5)) % games.length);
+    });
 
     const states = [
-      { cls: 'dot', text: 'Guard ready' },
-      { cls: 'dot warn', text: 'Guard: Rollback pending' },
+      { cls: 'dot pulse', text: 'Guard ready' },
+      { cls: 'dot warn', text: 'Rollback pending' },
       { cls: 'dot off', text: 'Guard off' }
     ];
     let stIdx = 0;
