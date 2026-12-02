@@ -5,7 +5,7 @@ use std::os::windows::ffi::OsStrExt;
 use windows::core::PCWSTR;
 use windows::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER,
-    HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
+    HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_SZ,
 };
 
 pub fn to_wide(s: &str) -> Vec<u16> {
@@ -18,6 +18,43 @@ pub fn read_hklm_string(subkey: &str, value_name: &str) -> Option<String> {
 
 pub fn read_hkcu_string(subkey: &str, value_name: &str) -> Option<String> {
     read_reg_string(HKEY_CURRENT_USER, subkey, value_name)
+}
+
+pub fn read_reg_dword(root: HKEY, subkey: &str, value_name: &str) -> Option<u32> {
+    let sk_w = to_wide(subkey);
+    let mut hkey = HKEY::default();
+    if unsafe { RegOpenKeyExW(root, PCWSTR(sk_w.as_ptr()), Some(0), KEY_READ, &mut hkey) }.is_err() {
+        return None;
+    }
+    struct KeyGuard(HKEY);
+    impl Drop for KeyGuard {
+        fn drop(&mut self) {
+            unsafe { let _ = RegCloseKey(self.0); }
+        }
+    }
+    let _g = KeyGuard(hkey);
+
+    let vn_w = to_wide(value_name);
+    let mut reg_type = REG_DWORD;
+    let mut bytes = std::mem::size_of::<u32>() as u32;
+    let mut value = 0u32;
+    if unsafe {
+        RegQueryValueExW(
+            hkey,
+            PCWSTR(vn_w.as_ptr()),
+            None,
+            Some(&mut reg_type),
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut bytes),
+        )
+    }
+    .is_err()
+        || reg_type != REG_DWORD
+        || bytes != std::mem::size_of::<u32>() as u32
+    {
+        return None;
+    }
+    Some(value)
 }
 
 pub fn read_reg_string(root: HKEY, subkey: &str, value_name: &str) -> Option<String> {

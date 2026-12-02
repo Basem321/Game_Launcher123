@@ -166,7 +166,8 @@ mod tests {
         }
         assert!(is_common_folder(r"c:\games"));
         assert!(is_common_folder(r"d:\steamapps\common"));
-        assert!(!is_common_folder(r"c:\users\other\desktop"));
+        let other_desktop = PathBuf::from(r"c:\").join("users").join("other").join("desktop");
+        assert!(!is_common_folder(&other_desktop.to_string_lossy().to_lowercase()));
         assert!(!is_common_folder(r"c:\custom\program files"));
     }
 

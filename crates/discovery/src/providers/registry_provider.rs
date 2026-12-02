@@ -1,6 +1,6 @@
 use super::common::{game, path_string, top_level_exe};
 use super::GameProvider;
-use crate::registry::{enum_subkeys, read_reg_string};
+use crate::registry::{enum_subkeys, read_reg_dword, read_reg_string};
 use radial_core::models::DetectedGame;
 use radial_core::naming::NameNormalizer;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -8,6 +8,16 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 const HKLM_UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 const HKLM_WOW_UNINSTALL: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
 const HKCU_UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+const EXCLUDED_NAME_PARTS: &[&str] = &[
+    "Driver", "Runtime", "Redistributable", "Visual C++", "DirectX", ".NET", "SDK",
+    "Update for", "Hotfix", "Service Pack", "Security Update", "Graphics", "Intel(R)",
+    "Realtek", "Audio", "Chipset", "Framework Service", "McAfee", "Antivirus", "Vanguard",
+    "Git", "WinRAR", "7-Zip",
+];
+const EXCLUDED_LAUNCHERS: &[&str] = &[
+    "Steam", "Riot Client", "Epic Games Launcher", "Battle.net", "EA", "EA Desktop",
+    "Ubisoft Connect", "GOG GALAXY", "Origin", "Riot Vanguard",
+];
 const PUBLISHERS: &[&str] = &[
     "Electronic Arts", "EA", "Ubisoft", "Bethesda", "CD Projekt", "Rockstar Games", "2K",
     "Activision", "Blizzard", "Capcom", "Bandai Namco", "Square Enix", "SEGA", "Warner Bros",
@@ -34,11 +44,9 @@ impl GameProvider for RegistryProvider {
         for (root, path) in roots {
             for subkey in enum_subkeys(root, path) {
                 let full = format!("{path}\\{subkey}");
+                if is_system_component(read_reg_dword(root, &full, "SystemComponent")) { continue; }
                 let Some(name) = read_reg_string(root, &full, "DisplayName").filter(|name| !name.trim().is_empty()) else { continue };
-                if ["Steam", "Riot Client", "Epic Games Launcher", "Battle.net", "EA Desktop", "Ubisoft Connect", "GOG GALAXY"]
-                    .iter().any(|skip| name.trim().eq_ignore_ascii_case(skip)) { continue; }
-                if ["Driver", "Runtime", "Redistributable", "Visual C++", "DirectX", ".NET", "SDK", "Update for", "Hotfix", "Service Pack", "Security Update", "Graphics", "Audio", "Chipset", "Antivirus"]
-                    .iter().any(|skip| name.to_ascii_lowercase().contains(&skip.to_ascii_lowercase())) { continue; }
+                if is_excluded_name(&name) { continue; }
                 let publisher = read_reg_string(root, &full, "Publisher").unwrap_or_default();
                 let install = read_reg_string(root, &full, "InstallLocation").unwrap_or_default();
                 let icon = read_reg_string(root, &full, "DisplayIcon").unwrap_or_default();
@@ -63,5 +71,31 @@ impl GameProvider for RegistryProvider {
             }
         }
         games
+    }
+}
+
+fn is_system_component(value: Option<u32>) -> bool { value == Some(1) }
+
+fn is_excluded_name(name: &str) -> bool {
+    EXCLUDED_LAUNCHERS.iter().any(|value| name.trim().eq_ignore_ascii_case(value))
+        || EXCLUDED_NAME_PARTS.iter().any(|value| name.to_lowercase().contains(&value.to_lowercase()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_excluded_name, is_system_component};
+
+    #[test]
+    fn system_components_are_skipped_only_for_dword_one() {
+        assert!(is_system_component(Some(1)));
+        assert!(!is_system_component(Some(0)));
+        assert!(!is_system_component(None));
+    }
+
+    #[test]
+    fn registry_exclusions_match_csharp_name_rules() {
+        assert!(is_excluded_name("Example Vanguard Service"));
+        assert!(is_excluded_name("Example Git Runtime"));
+        assert!(!is_excluded_name("Example Edition"));
     }
 }
