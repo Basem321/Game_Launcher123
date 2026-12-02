@@ -2,6 +2,7 @@
 members = [
     "crates/core",
     "crates/discovery",
+    "crates/media",
     "crates/ipc",
     "crates/guard-service",
     "crates/guard-cli",

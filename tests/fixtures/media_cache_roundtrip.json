@@ -1,0 +1,69 @@
+{
+  "mediaCache": {
+    "GameOne": {
+      "Title": "Game One",
+      "AppId": "100001",
+      "IgdbGameId": "200002",
+      "Source": "Steam",
+      "Genre": "Action",
+      "Description": "Example description",
+      "HeroUrl": "https://cdn.example.invalid/hero.jpg",
+      "PosterUrl": "https://cdn.example.invalid/poster.jpg",
+      "LogoUrl": "https://cdn.example.invalid/logo.png",
+      "CoverUrl": "",
+      "VideoUrl": "https://cdn.example.invalid/trailer.m3u8",
+      "VideoType": "hls",
+      "VideoIds": [],
+      "LocalHeroPath": "",
+      "LocalLogoPath": "",
+      "CachedAt": "2026-12-01T10:00:00.000Z",
+      "LookupVersion": 6,
+      "BackgroundCandidates": [
+        {
+          "Url": "https://cdn.example.invalid/hero.jpg",
+          "Source": "Steam",
+          "IsPanoramicFallback": false,
+          "Width": 1920,
+          "Height": 620,
+          "Score": 10.0
+        }
+      ],
+      "AlternativeSteamMatches": [],
+      "ImageSource": "Steam",
+      "VideoSource": "Steam",
+      "SteamGridDbGameId": "",
+      "DominantColor": "#191624",
+      "IsPanoramicBackground": false,
+      "SteamLookupResult": "matched appId 100001",
+      "IgdbLookupResult": "",
+      "SteamGridDbLookupResult": ""
+    }
+  },
+  "failureCache": {
+    "schema": 2,
+    "entries": {
+      "GameOne|IGDB": {
+        "kind": "NotFound",
+        "at": "2026-12-01T10:00:00.000Z"
+      }
+    }
+  },
+  "overrides": {
+    "FolderScan_GameOne": {
+      "AppId": "100001",
+      "DisplayName": "Game One",
+      "IgdbGameId": "200002",
+      "SteamGridDbGameId": "300003"
+    }
+  },
+  "resolutionCache": {
+    "FolderScan_GameOne": {
+      "AppId": "100001",
+      "DisplayName": "Game One",
+      "Confidence": 1.0,
+      "Method": "ManualOverride",
+      "CachedAt": "2026-12-01T10:00:00.000Z",
+      "ResolverVersion": 2
+    }
+  }
+}
