@@ -6,4 +6,5 @@ pub mod mascot;
 pub mod models;
 pub mod naming;
 pub mod parsing;
+pub mod emulator;
 pub mod wheel;

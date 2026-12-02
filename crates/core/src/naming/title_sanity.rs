@@ -1,0 +1,79 @@
+pub struct TitleSanity;
+
+impl TitleSanity {
+    pub fn is_sane_name(name: Option<&str>) -> bool {
+        let value = name.unwrap_or("").trim();
+        let utf16_len = value.encode_utf16().count();
+        if utf16_len < 2 || utf16_len > 120 {
+            return false;
+        }
+        if is_version_hash(value) || is_guid(value) || is_bare_hex(value) || is_digits_only(value) {
+            return false;
+        }
+        const GENERIC: &[&str] = &[
+            "game", "bin", "win64", "win32", "x64", "x86", "release", "build", "dist",
+            "launcher", "player", "client", "shipping", "demo", "test", "data", "app",
+        ];
+        !value.split(' ').filter(|word| !word.is_empty()).any(|word| GENERIC.contains(&word.trim_matches(['.', '_', '-']).to_ascii_lowercase().as_str()))
+    }
+
+    pub fn first_sane<'a>(candidates: impl IntoIterator<Item = Option<&'a str>>) -> Option<&'a str> {
+        candidates.into_iter().flatten().find(|candidate| Self::is_sane_name(Some(candidate))).map(str::trim)
+    }
+}
+
+fn is_version_hash(value: &str) -> bool {
+    let lower = value.trim().to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("version") else { return false };
+    let hash = rest.trim_start_matches(['-', '_', '.', ' ']);
+    hash.len() >= 6 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_guid(value: &str) -> bool {
+    let trimmed = value.trim().trim_matches(['{', '}', ' ']);
+    if trimmed.len() == 32 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return true;
+    }
+    let pieces: Vec<_> = trimmed.split('-').collect();
+    matches!(pieces.as_slice(), [a,b,c,d,e]
+        if [8,4,4,4,12].iter().zip([a,b,c,d,e]).all(|(len, part)| part.len() == *len && part.bytes().all(|b| b.is_ascii_hexdigit())))
+}
+
+fn is_bare_hex(value: &str) -> bool {
+    let mut text = value.trim();
+    if let Some(rest) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        text = rest;
+    }
+    text.len() >= 12 && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_digits_only(value: &str) -> bool {
+    let mut has_digit = false;
+    for ch in value.chars() {
+        if ch.is_ascii_digit() {
+            has_digit = true;
+        } else if !ch.is_whitespace() && !matches!(ch, '.' | '_' | '+' | '-') {
+            return false;
+        }
+    }
+    has_digit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Fixture { cases: Vec<Case> }
+    #[derive(Deserialize)]
+    struct Case { input: Option<String>, expected: bool }
+
+    #[test]
+    fn title_sanity_matches_csharp_fixture() {
+        let fixture: Fixture = serde_json::from_str(include_str!("../../../../tests/fixtures/title_sanity.json")).unwrap();
+        for case in fixture.cases {
+            assert_eq!(TitleSanity::is_sane_name(case.input.as_deref()), case.expected, "{:?}", case.input);
+        }
+    }
+}

@@ -229,3 +229,36 @@ fn clean_for_similarity(s: &str) -> String {
         .collect();
     collapse_ws(&filtered)
 }
+
+#[cfg(test)]
+mod fixture_tests {
+    use super::NameCleaner;
+    use crate::naming::{GameIdentityGate, NameNormalizer};
+    use serde::Deserialize;
+
+    #[derive(Deserialize)] #[serde(rename_all="camelCase")] struct Fixture {
+        clean: Vec<Clean>, generic_exe: Vec<GenericExe>, normalize: Vec<Normalize>, same_game: Vec<SameGame>,
+        clean_display: Vec<CleanDisplay>, similarity: Vec<Similarity>, drop_not_a_game: Vec<DropCase>, placeholder: Vec<Placeholder>,
+    }
+    #[derive(Deserialize)] struct Clean { input: String, expected: String }
+    #[derive(Deserialize)] struct GenericExe { exe: String, expected: bool }
+    #[derive(Deserialize)] struct Normalize { input: String, expected: String }
+    #[derive(Deserialize)] struct SameGame { a: String, b: String, expected: bool }
+    #[derive(Deserialize)] struct CleanDisplay { input: String, expected: String }
+    #[derive(Deserialize)] struct Similarity { source: String, target: String, expected: f64 }
+    #[derive(Deserialize)] #[serde(rename_all="camelCase")] struct DropCase { is_manual: bool, has_manual_override: bool, steam_not_found: bool, igdb_not_found: bool, expected: bool }
+    #[derive(Deserialize)] #[serde(rename_all="camelCase")] struct Placeholder { name: Option<String>, app_id: Option<String>, expected: bool }
+
+    #[test]
+    fn naming_fixture_matches_csharp_outputs() {
+        let fixture: Fixture = serde_json::from_str(include_str!("../../../../tests/fixtures/naming.json")).unwrap();
+        for case in fixture.clean { assert_eq!(NameCleaner::clean(&case.input), case.expected, "{}", case.input); }
+        for case in fixture.generic_exe { assert_eq!(NameCleaner::is_generic_exe_name(&case.exe), case.expected, "{}", case.exe); }
+        for case in fixture.normalize { assert_eq!(NameNormalizer::normalize(&case.input), case.expected, "{}", case.input); }
+        for case in fixture.same_game { assert_eq!(NameNormalizer::are_same_game(&case.a, &case.b), case.expected); }
+        for case in fixture.clean_display { assert_eq!(NameNormalizer::clean_display(&case.input), case.expected); }
+        for case in fixture.similarity { assert!((NameCleaner::levenshtein_similarity(&case.source, &case.target) - case.expected).abs() < 1e-9); }
+        for case in fixture.drop_not_a_game { assert_eq!(GameIdentityGate::should_drop_as_not_a_game(case.is_manual, case.has_manual_override, case.steam_not_found, case.igdb_not_found), case.expected); }
+        for case in fixture.placeholder { assert_eq!(GameIdentityGate::is_placeholder_title(case.name.as_deref(), case.app_id.as_deref()), case.expected); }
+    }
+}

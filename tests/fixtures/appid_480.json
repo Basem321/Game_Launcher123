@@ -1,0 +1,8 @@
+{
+  "cases": [
+    { "name": "Example Title", "appId": "480", "placeholder": true },
+    { "name": "Spacewar", "appId": null, "placeholder": true },
+    { "name": "Space War", "appId": "12345", "placeholder": false },
+    { "name": "Example Title", "appId": "1245620", "placeholder": false }
+  ]
+}

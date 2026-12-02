@@ -140,3 +140,43 @@ fn skip_ws(chars: &[char], idx: &mut usize) {
         break;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::VdfParser;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)] struct Fixture { cases: Vec<Case> }
+    #[derive(Deserialize)] struct Case { vdf: String, path: Vec<String>, expected: String }
+
+    #[test]
+    fn vdf_fixture_matches_csharp_parser_values() {
+        let fixture: Fixture = serde_json::from_str(include_str!("../../../tests/fixtures/parsing.json")).unwrap();
+        for case in fixture.cases {
+            let mut current = VdfParser::parse(&case.vdf);
+            for segment in &case.path[..case.path.len() - 1] {
+                current = match current.get_section(segment) {
+                    Some(section) => section.clone(),
+                    None => panic!("missing VDF section {segment}"),
+                };
+            }
+            assert_eq!(current.get_str(case.path.last().unwrap()), Some(case.expected.as_str()));
+        }
+    }
+
+    #[test]
+    fn acf_fixture_values_are_available_through_vdf_parser() {
+        #[derive(Deserialize)] struct AcfFixture { cases: Vec<AcfCase> }
+        #[derive(Deserialize)] struct AcfCase { acf: String, expected: AcfExpected }
+        #[derive(Deserialize)] struct AcfExpected { appid: String, name: String, installdir: Option<String>, #[serde(rename="stateFlags")] state_flags: String }
+        let fixture: AcfFixture = serde_json::from_str(include_str!("../../../tests/fixtures/acf.json")).unwrap();
+        for case in fixture.cases {
+            let root = VdfParser::parse(&case.acf);
+            let app = root.get_section("AppState").unwrap();
+            assert_eq!(app.get_str("appid"), Some(case.expected.appid.as_str()));
+            assert_eq!(app.get_str("name"), Some(case.expected.name.as_str()));
+            assert_eq!(app.get_str("installdir"), case.expected.installdir.as_deref());
+            assert_eq!(app.get_str("StateFlags"), Some(case.expected.state_flags.as_str()));
+        }
+    }
+}

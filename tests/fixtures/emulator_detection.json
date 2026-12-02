@@ -1,0 +1,10 @@
+{
+  "cases": [
+    { "file": "steam_appid.txt", "content": "480\n", "detected": true, "appId": "480", "trusted": false },
+    { "file": "steam_emu.ini", "content": "[steam]\nAppId=12345\n", "detected": true, "appId": "12345", "trusted": true },
+    { "file": "ColdClientLoader.ini", "content": "AppId = 22222\n", "detected": true, "appId": "22222", "trusted": true },
+    { "file": "cream_api.ini", "content": "appid=480\n", "detected": true, "appId": "480", "trusted": false },
+    { "file": "configs.app.ini", "content": "[app]\nAppId=777\n", "detected": true, "appId": "777", "trusted": true },
+    { "file": "steam_api64.dll", "content": "", "detected": false, "appId": null, "trusted": false }
+  ]
+}

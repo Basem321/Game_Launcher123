@@ -24,3 +24,27 @@ impl GameIdentityGate {
         !is_manual && !has_manual_override && steam_not_found && igdb_not_found
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::GameIdentityGate;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Fixture { cases: Vec<Case> }
+    #[derive(Deserialize)]
+    struct Case {
+        name: Option<String>,
+        #[serde(rename = "appId")]
+        app_id: Option<String>,
+        placeholder: bool,
+    }
+
+    #[test]
+    fn app_id_480_matches_csharp_fixture() {
+        let fixture: Fixture = serde_json::from_str(include_str!("../../../../tests/fixtures/appid_480.json")).unwrap();
+        for case in fixture.cases {
+            assert_eq!(GameIdentityGate::is_placeholder_title(case.name.as_deref(), case.app_id.as_deref()), case.placeholder);
+        }
+    }
+}

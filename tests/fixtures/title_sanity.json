@@ -1,0 +1,14 @@
+{
+  "cases": [
+    { "input": "version-a1b2c3d4e5", "expected": false },
+    { "input": "3f2504e0-4f89-11d3-9a0c-0305e82c3301", "expected": false },
+    { "input": "a1b2c3d4e5f6", "expected": false },
+    { "input": "123456", "expected": false },
+    { "input": "game", "expected": false },
+    { "input": "win64", "expected": false },
+    { "input": "ELDEN RING", "expected": true },
+    { "input": "Hollow Knight", "expected": true },
+    { "input": "Cyberpunk 2077", "expected": true },
+    { "input": null, "expected": false }
+  ]
+}

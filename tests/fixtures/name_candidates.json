@@ -1,0 +1,25 @@
+{
+  "cases": [
+    {
+      "input": "ELDEN RING (Seamless Co-op)",
+      "max": 6,
+      "expected": [
+        { "name": "ELDEN RING (Seamless Co-op)", "reduced": false, "kind": "full" },
+        { "name": "ELDEN RING", "reduced": false, "kind": "without parentheses" },
+        { "name": "Seamless Co-op", "reduced": false, "kind": "parenthetical content" },
+        { "name": "ELDEN", "reduced": true, "kind": "filtered consecutive window" },
+        { "name": "RING", "reduced": true, "kind": "filtered consecutive window" }
+      ]
+    },
+    {
+      "input": "Sekiro: Seamless Mod",
+      "max": 6,
+      "expected": [
+        { "name": "Sekiro: Seamless Mod", "reduced": false, "kind": "full" },
+        { "name": "Sekiro", "reduced": false, "kind": "separator part" },
+        { "name": "Seamless Mod", "reduced": false, "kind": "separator part" },
+        { "name": "Sekiro", "reduced": true, "kind": "noise-filtered" }
+      ]
+    }
+  ]
+}

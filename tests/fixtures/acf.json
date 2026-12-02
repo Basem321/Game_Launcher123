@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "name": "installed_appmanifest",
+      "acf": "\"AppState\"\n{\n  \"appid\" \"1245620\"\n  \"name\" \"Example Title\"\n  \"installdir\" \"Example Title\"\n  \"StateFlags\" \"4\"\n}",
+      "expected": { "appid": "1245620", "name": "Example Title", "installdir": "Example Title", "stateFlags": "4" }
+    },
+    {
+      "name": "noninstalled_appmanifest",
+      "acf": "\"AppState\"\n{\n  \"appid\" \"480\"\n  \"name\" \"Spacewar\"\n  \"StateFlags\" \"2\"\n}",
+      "expected": { "appid": "480", "name": "Spacewar", "installdir": null, "stateFlags": "2" }
+    }
+  ]
+}
