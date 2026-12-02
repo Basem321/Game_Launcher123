@@ -87,8 +87,10 @@ mod tests {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../artifacts/test-data/rust-ui/features");
         let path = dir.join("features.json");
-        let mut custom = FeaturesConfig::default();
-        custom.accent_per_game = true;
+        let custom = FeaturesConfig {
+            accent_per_game: true,
+            ..Default::default()
+        };
         custom.save_to(&path).unwrap();
         let loaded = FeaturesConfig::load_from(&path);
         assert!(loaded.accent_per_game);

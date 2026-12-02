@@ -95,16 +95,18 @@ pub fn resolve_sgdb(
         };
     };
 
-    let mut media = MediaResult::default();
-    media.title = raw_name.to_owned();
-    media.source = String::from("SteamGridDB");
-    media.steam_grid_db_game_id = game_id;
-    media.hero_url = best.url.clone();
-    media.poster_url = best.url;
-    media.image_source = String::from("SteamGridDB");
-    media.video_source = String::from("none");
-    media.steam_grid_db_lookup_result = String::from("matched hero");
-    media.background_candidates = ranked;
+    let media = MediaResult {
+        title: raw_name.to_owned(),
+        source: String::from("SteamGridDB"),
+        steam_grid_db_game_id: game_id,
+        hero_url: best.url.clone(),
+        poster_url: best.url,
+        image_source: String::from("SteamGridDB"),
+        video_source: String::from("none"),
+        steam_grid_db_lookup_result: String::from("matched hero"),
+        background_candidates: ranked,
+        ..Default::default()
+    };
     SourceOutcome::Found(media)
 }
 

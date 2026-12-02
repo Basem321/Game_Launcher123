@@ -174,9 +174,9 @@ fn split_delimiters(value: &str) -> Vec<String> {
         let delimiter_len = if chars[i] == '|' || chars[i] == ':' {
             1
         } else if chars[i].is_whitespace() {
-            if chars.get(i + 1) == Some(&'-') && chars.get(i + 2).is_some_and(|ch| ch.is_whitespace()) {
-                3
-            } else if chars.get(i + 1) == Some(&'–') && chars.get(i + 2).is_some_and(|ch| ch.is_whitespace()) {
+            if chars.get(i + 1).is_some_and(|ch| *ch == '-' || *ch == '–')
+                && chars.get(i + 2).is_some_and(|ch| ch.is_whitespace())
+            {
                 3
             } else {
                 0

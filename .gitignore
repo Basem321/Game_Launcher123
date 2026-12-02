@@ -6,6 +6,7 @@ publish/
 target/
 RadialLauncher.exe
 *.pdb
+crates/launcher-ui/gen/
 
 # Secrets (never commit)
 *Secrets.cs

@@ -3,9 +3,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
+type SubscriberList = Arc<Mutex<Vec<(u64, Sender<GuardEventEnvelope>)>>>;
+
 #[derive(Clone, Default)]
 pub(crate) struct EventHub {
-    subscribers: Arc<Mutex<Vec<(u64, Sender<GuardEventEnvelope>)>>>,
+    subscribers: SubscriberList,
     next_id: Arc<AtomicU64>,
 }
 

@@ -108,8 +108,10 @@ impl<'a> MediaResolver<'a> {
             .or(known_steam_app_id);
 
         let candidates = NameCandidateGenerator::generate(Some(effective_name), 6);
-        let mut merged = MediaResult::default();
-        merged.title = effective_name.to_owned();
+        let mut merged = MediaResult {
+            title: effective_name.to_owned(),
+            ..Default::default()
+        };
 
         // 1. Steam (keyless)
         self.run_source(unique_id, effective_name, "Steam", &mut merged, |_, _| {

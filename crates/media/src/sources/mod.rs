@@ -38,6 +38,7 @@ pub fn is_title_match(candidate: &str, remote: &str, reduced: bool) -> bool {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum SourceOutcome {
     Found(MediaResult),
     Skipped { reason: String },

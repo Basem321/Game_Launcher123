@@ -30,6 +30,7 @@ impl MediaFailureKind {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(raw: &str) -> Self {
         match raw.trim() {
             "NotFound" => Self::NotFound,

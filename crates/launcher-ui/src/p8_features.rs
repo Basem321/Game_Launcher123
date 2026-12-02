@@ -135,7 +135,7 @@ pub fn apply_pinned_first<'a>(
     out
 }
 
-pub fn resolve_slice_image<'a>(image_path: Option<&'a str>, enabled: bool) -> Option<&'a str> {
+pub fn resolve_slice_image(image_path: Option<&str>, enabled: bool) -> Option<&str> {
     if !enabled {
         return None;
     }
@@ -202,8 +202,10 @@ mod tests {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../artifacts/test-data/rust-ui/export");
         let file = dir.join("export.json");
-        let mut f = FeaturesConfig::default();
-        f.cinematic_mode = true;
+        let f = FeaturesConfig {
+            cinematic_mode: true,
+            ..Default::default()
+        };
         assert!(export_settings_file(&file, &f, false).is_err());
         export_settings_file(&file, &f, true).unwrap();
         let loaded = import_settings_file(&file, true).unwrap();

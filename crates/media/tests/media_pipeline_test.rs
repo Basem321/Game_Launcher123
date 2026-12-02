@@ -121,9 +121,11 @@ fn ttls_and_size_limits_follow_contract() {
 
     // Success cache 30d TTL
     let mut map = HashMap::new();
-    let mut m = MediaResult::default();
-    m.title = "Game One".into();
-    m.cached_at = "2026-12-01T00:00:00.000Z".into();
+    let m = MediaResult {
+        title: "Game One".into(),
+        cached_at: "2026-12-01T00:00:00.000Z".into(),
+        ..Default::default()
+    };
     map.insert("uid1".into(), m);
     save_media_cache(&paths.cache_file, &map).unwrap();
 

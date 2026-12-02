@@ -71,6 +71,7 @@ impl IgdbClientState {
         Ok(token)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn post_with_rate_limit(
         &mut self,
         url: &str,
@@ -101,11 +102,11 @@ impl IgdbClientState {
             let resp = transport
                 .post(url, &headers, body)
                 .map_err(|e| (MediaFailureKind::Network, e))?;
-            if resp.status == 429 && attempt < BACKOFF_MS.len() {
-                sleep_fn(BACKOFF_MS[attempt]);
-                continue;
-            }
             if resp.status == 429 {
+                if let Some(&delay) = BACKOFF_MS.get(attempt) {
+                    sleep_fn(delay);
+                    continue;
+                }
                 return Err((MediaFailureKind::RateLimited, String::from("rate limited (429 after retries)")));
             }
             return Ok(resp);
@@ -114,6 +115,7 @@ impl IgdbClientState {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn resolve_igdb(
     raw_name: &str,
     override_id: Option<&str>,
@@ -214,12 +216,14 @@ pub fn resolve_igdb(
 }
 
 fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult {
-    let mut media = MediaResult::default();
-    media.title = entry
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or(fallback_title)
-        .to_owned();
+    let mut media = MediaResult {
+        title: entry
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(fallback_title)
+            .to_owned(),
+        ..Default::default()
+    };
     if let Some(id) = entry.get("id").and_then(Value::as_u64) {
         media.igdb_game_id = id.to_string();
     }

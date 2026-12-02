@@ -4,7 +4,7 @@ impl TitleSanity {
     pub fn is_sane_name(name: Option<&str>) -> bool {
         let value = name.unwrap_or("").trim();
         let utf16_len = value.encode_utf16().count();
-        if utf16_len < 2 || utf16_len > 120 {
+        if !(2..=120).contains(&utf16_len) {
             return false;
         }
         if is_version_hash(value) || is_guid(value) || is_bare_hex(value) || is_digits_only(value) {

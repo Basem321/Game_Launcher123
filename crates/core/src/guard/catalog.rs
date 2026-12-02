@@ -51,17 +51,16 @@ impl Catalog {
             });
         }
         let do_key = r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
-        for val in ["DODownloadMode"] {
-            entries.push(CatalogEntry {
-                id: format!("reg:{val}"),
-                kind: CatalogEntryKind::RegistryPolicy,
-                target: val.into(),
-                registry_key: Some(do_key.into()),
-                registry_value: Some(val.into()),
-                desired_dword: Some(0),
-                default_kbps: None,
-            });
-        }
+        let val = "DODownloadMode";
+        entries.push(CatalogEntry {
+            id: format!("reg:{val}"),
+            kind: CatalogEntryKind::RegistryPolicy,
+            target: val.into(),
+            registry_key: Some(do_key.into()),
+            registry_value: Some(val.into()),
+            desired_dword: Some(0),
+            default_kbps: None,
+        });
         for app in [
             "OneDrive.exe",
             "Dropbox.exe",

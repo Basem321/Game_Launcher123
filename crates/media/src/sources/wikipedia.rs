@@ -51,18 +51,16 @@ pub fn resolve_wikipedia(
         if img.is_empty() && extract.is_empty() {
             continue;
         }
-        let mut media = MediaResult::default();
-        media.title = if title.is_empty() { raw_name.to_owned() } else { title.to_owned() };
-        media.source = String::from("Wikipedia");
-        media.description = extract.to_owned();
-        media.hero_url = img.to_owned();
-        media.poster_url = img.to_owned();
-        media.image_source = if img.is_empty() {
-            String::new()
-        } else {
-            String::from("Wikipedia")
+        let media = MediaResult {
+            title: if title.is_empty() { raw_name.to_owned() } else { title.to_owned() },
+            source: String::from("Wikipedia"),
+            description: extract.to_owned(),
+            hero_url: img.to_owned(),
+            poster_url: img.to_owned(),
+            image_source: if img.is_empty() { String::new() } else { String::from("Wikipedia") },
+            video_source: String::from("none"),
+            ..Default::default()
         };
-        media.video_source = String::from("none");
         return SourceOutcome::Found(media);
     }
 
