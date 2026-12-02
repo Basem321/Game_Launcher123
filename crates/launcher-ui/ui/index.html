@@ -4,76 +4,76 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Radial Launcher</title>
-  <style>
-    :root {
-      --bg-charcoal: #0b0d11;
-      --bg-deep: #07080b;
-      --surface-card: rgba(20, 23, 30, 0.88);
-      --surface-nav: rgba(18, 21, 28, 0.86);
-      --accent: #e11d48;
-      --accent-bright: #f43f5e;
-      --accent-border: rgba(244, 63, 94, 0.42);
-      --accent-glow: rgba(225, 29, 72, 0.30);
-      --border-subtle: rgba(255, 255, 255, 0.10);
-      --text-primary: #f8fafc;
-      --text-muted: #94a3b8;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: "Segoe UI", system-ui, sans-serif;
-      background: radial-gradient(circle at 28% 52%, rgba(225, 29, 72, 0.12) 0%, var(--bg-charcoal) 48%, var(--bg-deep) 100%);
-      color: var(--text-primary);
-      min-height: 100vh;
-      overflow: hidden;
-    }
-    .shell { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 36px; min-height: 100vh; padding: 72px 48px 32px; }
-    .topbar {
-      position: fixed; top: 16px; left: 24px; right: 24px; display: flex; justify-content: space-between; align-items: center;
-    }
-    .pill {
-      min-height: 40px; padding: 0 16px; border-radius: 999px; background: var(--surface-nav);
-      border: 1px solid var(--border-subtle); color: var(--text-primary); font-weight: 600; cursor: pointer;
-    }
-    .card {
-      background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: 18px; padding: 24px;
-    }
-    .play-btn {
-      min-height: 44px; padding: 0 24px; border-radius: 999px; border: none;
-      background: linear-gradient(135deg, var(--accent-bright), var(--accent)); color: #fff; font-weight: 700; cursor: pointer;
-    }
-  </style>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <button class="pill" id="refreshBtn">Radial Launcher</button>
-    <button class="pill" id="guardPill">Guard ready</button>
+  <header class="topbar" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region>
+      <div class="brand-mark">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M4 5l8 10L20 5v5l-8 10-8-10V5z" fill="#fff"/></svg>
+      </div>
+      <span>Radial Launcher</span>
+    </div>
+    <nav class="nav-pills" role="tablist">
+      <button class="nav-tab active" data-tab="launcher">Launcher</button>
+      <button class="nav-tab" data-tab="guard">Guard Settings</button>
+      <button class="nav-tab" data-tab="dryrun">Dry-Run</button>
+      <button class="nav-tab" data-tab="telemetry">Telemetry</button>
+    </nav>
+    <div class="top-right">
+      <div class="guard-pill"><span class="dot-green"></span><span id="guardText">Guard ready</span></div>
+      <button class="win-btn" id="minBtn" title="Minimize">—</button>
+      <button class="win-btn" id="closeBtn" title="Close">✕</button>
+    </div>
   </header>
+
   <main class="shell">
-    <section class="card">
-      <h2 id="wheelStatus">Loading library...</h2>
-      <div style="margin-top:14px;display:flex;gap:10px;">
-        <button class="pill" id="spinBtn">🎲 Surprise Me</button>
+    <section class="wheel-col">
+      <div class="wheel-wrap">
+        <svg class="wheel-svg" id="wheelSvg" viewBox="0 0 420 420">
+          <defs>
+            <linearGradient id="activeGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.92" />
+              <stop offset="100%" stop-color="#be123c" stop-opacity="0.88" />
+            </linearGradient>
+          </defs>
+          <circle cx="210" cy="210" r="196" fill="none" stroke="rgba(244,63,94,0.28)" stroke-width="2" />
+          <g id="wheelSlices"></g>
+        </svg>
+        <div class="center-hub">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none"><path d="M4 5l8 10L20 5v5l-8 10-8-10V5z" fill="#f43f5e"/></svg>
+        </div>
+      </div>
+      <div class="hint-bar" id="hintBar">Click or Scroll Wheel • Tab: Next Page • S: Surprise Me • Enter: Play</div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <button class="surprise-btn" id="spinBtn">🎲 Surprise Me</button>
+        <button class="sec-btn" id="pageBtn">Page 1/1</button>
       </div>
     </section>
-    <section class="card">
-      <h1 id="gameTitle">Game One</h1>
-      <p id="gameDesc" style="color:var(--text-muted);margin:12px 0;">Select a game on the wheel.</p>
-      <button class="play-btn" id="playBtn">▶ Play</button>
+
+    <section class="card" id="rightCard">
+      <div id="tab-launcher">
+        <div class="badge"><span class="badge-dot"></span><span id="gameMeta">Steam • 0 games</span></div>
+        <h1 class="game-title" id="gameTitle">Loading...</h1>
+        <div class="artwork-box">
+          <img class="artwork-img" id="heroImg" alt="" style="display:none;" />
+          <div class="artwork-fallback" id="heroFallback">No cached artwork yet</div>
+        </div>
+        <p class="game-desc" id="gameDesc">Select a game on the wheel to inspect or launch.</p>
+        <div class="actions">
+          <button class="play-btn" id="playBtn">▶ Play</button>
+          <button class="sec-btn" id="infoBtn">ⓘ More Info</button>
+        </div>
+      </div>
+      <div id="tab-panel" style="display:none;">
+        <div class="badge"><span class="badge-dot"></span><span id="panelTitle">Guard</span></div>
+        <p style="color:var(--text-muted);font-size:13px;" id="panelSub">Live IPC response from guard-agent:</p>
+        <pre class="panel-pre" id="panelOutput">Loading...</pre>
+      </div>
     </section>
   </main>
+
   <script src="./hero_adapter.js"></script>
-  <script>
-    (async () => {
-      const games = (await window.RadialBridge.invoke("discover_games")) || [];
-      const status = document.getElementById("wheelStatus");
-      status.textContent = games.length ? `${games.length} games discovered` : "No games discovered";
-      if (games[0]) {
-        document.getElementById("gameTitle").textContent = games[0].Name || "Game One";
-      }
-      document.getElementById("spinBtn").addEventListener("click", async () => {
-        await window.RadialBridge.invoke("spin_wheel", { sliceCount: Math.max(1, games.length), targetSlice: 0, mascotReady: false });
-      });
-    })();
-  </script>
+  <script src="./app.js"></script>
 </body>
 </html>

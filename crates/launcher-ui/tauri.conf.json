@@ -15,7 +15,7 @@
         "width": 1280,
         "height": 760,
         "decorations": false,
-        "transparent": true,
+        "transparent": false,
         "center": true
       },
       {

@@ -13,7 +13,9 @@ use mascot_stage::plan_immediate_spin;
 use radial_core::models::DetectedGame;
 use radial_discovery::discover_and_deduplicate;
 use radial_ipc::{Request, Response};
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::process::Command;
 use tauri::Manager;
 
 #[tauri::command]
@@ -31,6 +33,71 @@ fn set_features(features: FeaturesConfig) -> Result<(), String> {
 #[tauri::command]
 fn discover_games() -> Vec<DetectedGame> {
     discover_and_deduplicate()
+}
+
+#[tauri::command]
+fn get_cached_media() -> HashMap<String, serde_json::Value> {
+    let dir = FeaturesConfig::default_path()
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let cache_path = dir.join("Cache").join("cache.json");
+    std::fs::read_to_string(cache_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<HashMap<String, serde_json::Value>>(&raw).ok())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn launch_game(
+    launch_target: String,
+    launch_args: String,
+    exe_path: String,
+    name: String,
+) -> Result<(), String> {
+    let target = if !launch_target.trim().is_empty() {
+        launch_target.trim()
+    } else {
+        exe_path.trim()
+    };
+    if target.is_empty() {
+        return Err("No launch target available for this game".to_string());
+    }
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/C", "start", "", target]);
+    if !launch_args.trim().is_empty() {
+        cmd.args(launch_args.split_whitespace());
+    }
+    cmd.spawn().map_err(|e| format!("Failed to launch {name}: {e}"))?;
+    let hint = if !exe_path.trim().is_empty() {
+        PathBuf::from(exe_path.trim())
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string()
+    } else {
+        String::new()
+    };
+    if !hint.is_empty() {
+        let _ = send_to_agent(Request::GameStarted {
+            exe_hint: hint,
+            profile: "balanced".to_string(),
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn window_control(window: tauri::WebviewWindow, action: String) {
+    match action.as_str() {
+        "minimize" => {
+            let _ = window.minimize();
+        }
+        "close" => {
+            let _ = window.close();
+        }
+        _ => {}
+    }
 }
 
 #[tauri::command]
@@ -178,6 +245,9 @@ fn main() {
             get_features,
             set_features,
             discover_games,
+            get_cached_media,
+            launch_game,
+            window_control,
             spin_wheel,
             play_sound,
             guard_status,
