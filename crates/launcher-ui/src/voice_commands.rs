@@ -1,0 +1,99 @@
+use std::io::Write;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+static VOICE_PROCESS: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+
+#[tauri::command]
+pub fn start_voice_recognition(phrases: Vec<String>) -> Result<(), String> {
+    if phrases.is_empty() {
+        return Err("There are no game names to recognize".to_owned());
+    }
+    let slot = VOICE_PROCESS.get_or_init(|| Mutex::new(None));
+    let mut slot = slot
+        .lock()
+        .map_err(|_| "voice service is unavailable".to_owned())?;
+    if let Some(mut old) = slot.take() {
+        let _ = old.kill();
+        let _ = old.wait();
+    }
+
+    let script = r#"
+$ErrorActionPreference = 'Stop'
+$raw = [Console]::ReadLine()
+$phrases = ConvertFrom-Json -InputObject $raw
+Add-Type -AssemblyName System.Speech
+$choices = New-Object System.Speech.Recognition.Choices
+foreach ($phrase in $phrases) { if ($phrase) { [void]$choices.Add([string]$phrase) } }
+$builder = New-Object System.Speech.Recognition.GrammarBuilder
+$builder.Append($choices)
+$recognizer = New-Object System.Speech.Recognition.SpeechRecognitionEngine([cultureinfo]'en-US')
+$recognizer.LoadGrammar((New-Object System.Speech.Recognition.Grammar($builder)))
+$recognizer.SetInputToDefaultAudioDevice()
+$script:recognizedPhrase = $null
+$handler = [System.Speech.Recognition.SpeechRecognizedEventHandler]{
+  param($sender, $eventArgs)
+  if ($eventArgs.Result.Confidence -gt 0.5) { $script:recognizedPhrase = $eventArgs.Result.Text }
+}
+$recognizer.add_SpeechRecognized($handler)
+$recognizer.RecognizeAsync([System.Speech.Recognition.RecognizeMode]::Multiple)
+[Console]::ReadLine() | Out-Null
+$recognizer.RecognizeAsyncStop()
+Start-Sleep -Milliseconds 150
+if ($script:recognizedPhrase) { [Console]::WriteLine($script:recognizedPhrase) }
+$recognizer.Dispose()
+"#;
+
+    let mut child = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Windows speech recognizer could not start: {error}"))?;
+    let json = serde_json::to_vec(&phrases).map_err(|error| error.to_string())?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or_else(|| "voice process input is unavailable".to_owned())?
+        .write_all(&[json.as_slice(), b"\n"].concat())
+        .map_err(|error| error.to_string())?;
+    slot.replace(child);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stop_voice_recognition() -> Result<Option<String>, String> {
+    let slot = VOICE_PROCESS.get_or_init(|| Mutex::new(None));
+    let mut child = slot
+        .lock()
+        .map_err(|_| "voice service is unavailable".to_owned())?
+        .take();
+    let Some(mut child) = child.take() else {
+        return Ok(None);
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(b"\n").map_err(|error| error.to_string())?;
+        let _ = stdin.flush();
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(None);
+            }
+        }
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
+    let phrase = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    Ok((!phrase.is_empty()).then_some(phrase))
+}

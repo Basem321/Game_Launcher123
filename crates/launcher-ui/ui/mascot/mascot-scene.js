@@ -9,6 +9,12 @@ export class MascotScene {
     this.definition = definition;
     this.renderSettings = renderSettings;
     this.onFrame = onFrame;
+    // MascotAnimation already uses this hook for stepDone/event messages. The
+    // launcher hosts the mascot in an iframe, so forward those messages to its
+    // parent in addition to the optional WebView2 host.
+    this.onMessageOut = payload => {
+      if (window.parent !== window) window.parent.postMessage(payload, location.origin);
+    };
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
     this.camera.position.set(0, 0, 9);
@@ -44,6 +50,7 @@ export class MascotScene {
     this.materialStates = rig.materialStates;
     this.bones = rig.bones;
     this.particles = new MascotParticles(THREE, this.scene);
+    this.extras = { poke: false, jetpack: false, steamVapor: false };
 
     this.disposed = false;
     this.yawTarget = 0;
@@ -105,6 +112,13 @@ export class MascotScene {
   }
 
   setVisible(value) { this.animation.setVisible(value); }
+  setExtras(message) {
+    this.extras = {
+      poke: !!message.poke,
+      jetpack: !!message.jetpack,
+      steamVapor: !!message.steamVapor
+    };
+  }
   play(step, params) { this.animation.play(step, params); }
   poke() { this.animation.poke(); }
   cancelAngry() { this.animation.cancelAngry(); }
@@ -160,10 +174,12 @@ export class MascotScene {
     this._lastBoundsPostAt = now;
     const w = Math.max(44, this.characterWidthPixels * 1.35);
     const h = Math.max(60, this.characterHeightPixels * 1.15);
-    window.chrome?.webview?.postMessage({
+    const payload = {
       type: 'mascot.bounds', x: this.screenPosition.x - w * 0.5, y: this.screenPosition.y - h,
       w, h, canPoke: !!canPoke && this.root.visible
-    });
+    };
+    if (window.parent !== window) window.parent.postMessage(payload, location.origin);
+    window.chrome?.webview?.postMessage(payload);
   }
 
   screenToWorld(position) {
@@ -220,10 +236,12 @@ export class MascotScene {
   }
 
   updateSteam(delta, emitting) {
+    if (!this.extras.steamVapor) return;
     this.particles.updateSteam(delta, emitting, this.bones.Head, this.root.position, this.root.scale, this.characterWidthPixels * this.worldPerPixel);
   }
 
   updateJetpack(delta, emitting) {
+    if (!this.extras.jetpack) return;
     this.particles.updateJetpack(delta, emitting, this.bones.Torso, this.root.position, this.root.scale, this.characterWidthPixels * this.worldPerPixel);
   }
 

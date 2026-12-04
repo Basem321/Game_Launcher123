@@ -11,16 +11,24 @@ tauri-build = { version = "2", features = [] }
 radial-core = { path = "../core" }
 radial-discovery = { path = "../discovery" }
 radial-ipc = { path = "../ipc" }
+radial-media = { path = "../media" }
+base64 = "0.22.1"
+chrono = "0.4"
+dirs = "7"
 rodio = { version = "0.19", default-features = false, features = ["wav"] }
+png = "0.18"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 
 [dependencies.windows]
 version = "0.62"
 features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_Threading",
     "Win32_UI_Input_XboxController",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ]

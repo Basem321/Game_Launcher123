@@ -3,6 +3,9 @@
   const invoke = window.__TAURI__?.core?.invoke;
 
   window.RadialBridge = {
+    convertFileSrc(path) {
+      return window.__TAURI__?.core?.convertFileSrc?.(path) || path;
+    },
     updateHero(payload) {
       if (typeof window.updateHero === "function") {
         window.updateHero(payload);

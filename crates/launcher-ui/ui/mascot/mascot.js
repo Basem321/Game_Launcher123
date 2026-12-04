@@ -28,7 +28,9 @@ let lastMetricAt = performance.now();
 let metricFrames = 0;
 
 function send(type, data = {}) {
-  window.chrome?.webview?.postMessage({ type, ...data });
+  const payload = { type, ...data };
+  if (window.parent !== window) window.parent.postMessage(payload, location.origin);
+  window.chrome?.webview?.postMessage(payload);
 }
 
 function moduleTimings() {
@@ -80,6 +82,7 @@ async function start() {
   window.addEventListener('resize', onResize);
   window.addEventListener('pagehide', dispose, { once: true });
   document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('message', onMessage);
   window.chrome?.webview?.addEventListener('message', onMessage);
   window.mascotDispose = dispose;
 
@@ -103,8 +106,9 @@ function onMessage(event) {
   const message = event.data || {};
   try {
     if (message.type === 'mascot.setup') mascot?.setup(message);
+    else if (message.type === 'mascot.extras') mascot?.setExtras(message);
     else if (message.type === 'mascot.play') mascot?.play(message.step, message.params || {});
-    else if (message.type === 'mascot.poke') mascot?.poke();
+    else if (message.type === 'mascot.poke' && mascot?.extras.poke) mascot.poke();
     else if (message.type === 'mascot.cancelAngry') mascot?.cancelAngry();
     else if (message.type === 'mascot.abort') mascot?.abort(message.params || {});
     else if (message.type === 'mascot.dispose') dispose();
@@ -140,6 +144,7 @@ function dispose() {
   if (disposed) return;
   disposed = true;
   window.removeEventListener('resize', onResize);
+  window.removeEventListener('message', onMessage);
   document.removeEventListener('visibilitychange', onVisibilityChange);
   window.chrome?.webview?.removeEventListener('message', onMessage);
   const sceneOwnsRenderer = !!mascot;

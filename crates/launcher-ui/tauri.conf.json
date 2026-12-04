@@ -17,21 +17,17 @@
         "decorations": false,
         "transparent": false,
         "center": true
-      },
-      {
-        "label": "mascot",
-        "title": "Radial Mascot",
-        "width": 1280,
-        "height": 760,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "visible": false
       }
     ],
     "security": {
-      "csp": "default-src 'self' 'unsafe-inline'; img-src 'self' https: data:; media-src 'self' https: blob:;"
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$DOCUMENT/Game Groups/Art/**",
+          "$APPDATA/RadialLauncher/Cache/**"
+        ]
+      },
+      "csp": "default-src 'self' 'unsafe-inline' asset:; img-src 'self' https: data: blob: asset: http://asset.localhost; media-src 'self' https: blob: asset: http://asset.localhost; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; connect-src 'self' https:;"
     }
   }
 }

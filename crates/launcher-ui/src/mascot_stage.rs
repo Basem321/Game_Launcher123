@@ -1,8 +1,16 @@
 use radial_core::wheel::{SpinPlan, SpinPlanner};
 
 /// Executes a wheel spin immediately via `NullMascotStage` semantics when mascot is disabled or unready.
-pub fn plan_immediate_spin(slice_count: usize, target_slice: usize, mascot_ready: bool) -> (SpinPlan, bool) {
-    let plan = SpinPlanner::plan_spin(slice_count, target_slice, SpinPlanner::DEFAULT_DURATION_SECONDS);
+pub fn plan_immediate_spin(
+    slice_count: usize,
+    target_slice: usize,
+    mascot_ready: bool,
+) -> (SpinPlan, bool) {
+    let plan = SpinPlanner::plan_spin(
+        slice_count,
+        target_slice,
+        SpinPlanner::DEFAULT_DURATION_SECONDS,
+    );
     let used_null_stage = !mascot_ready;
     (plan, used_null_stage)
 }

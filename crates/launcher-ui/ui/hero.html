@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hero Showcase</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    :root {
+      --accent: #a855f7;
+      --accent-glow: rgba(168, 85, 247, 0.28);
+    }
+
+    body {
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #fff;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .hero-card {
+      width: 100%;
+      max-width: 500px;
+      background: rgba(14, 11, 20, 0.86);
+      border: 1.5px solid var(--accent, rgba(147, 51, 234, 0.6));
+      border-radius: 20px;
+      padding: 20px 22px;
+      box-shadow: 0 16px 45px rgba(0, 0, 0, 0.75), 0 0 35px var(--accent-glow, rgba(147, 51, 234, 0.25));
+      opacity: 0;
+      transform: translateX(25px);
+      transition: opacity 0.32s cubic-bezier(0.16, 1, 0.3, 1), transform 0.32s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .hero-card.visible {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    .hero-header {
+      margin-bottom: 12px;
+    }
+
+    .hero-title {
+      font-family: 'Cinzel', 'Trajan Pro', 'Georgia', serif;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #f7e6c4;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      padding: 4px 10px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #c9c0d4;
+      letter-spacing: 0.5px;
+    }
+
+    .hero-badge svg {
+      width: 13px;
+      height: 13px;
+      fill: currentColor;
+    }
+
+    .playtime-meta {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      font-size: 11.5px;
+      color: #a49cb5;
+      letter-spacing: 0.3px;
+      cursor: default;
+    }
+
+    .playtime-meta svg {
+      width: 12px;
+      height: 12px;
+      fill: currentColor;
+      opacity: 0.75;
+    }
+
+    /* Video & Poster Player Container */
+    .player-container {
+      position: relative;
+      width: 100%;
+      height: 270px;
+      margin: 12px 0 14px 0;
+      border-radius: 14px;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #1b132c 0%, #0c0816 100%);
+      border: 1.5px solid var(--accent, rgba(147, 51, 234, 0.45));
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5), 0 0 15px var(--accent-glow, rgba(147, 51, 234, 0.15));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .poster-img {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 14px;
+      transition: opacity 0.3s ease;
+      z-index: 2;
+      display: none;
+    }
+
+    .poster-img.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    video {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+    }
+
+    /* Play overlay button: big center button. Toggles play/pause icons;
+       fades out with the controls while playing (hide-ui), only .hidden
+       (no video at all) removes it from layout. */
+    .play-overlay-btn {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: var(--accent, rgba(147, 51, 234, 0.85));
+      border: 2px solid rgba(255, 255, 255, 0.6);
+      box-shadow: 0 0 24px var(--accent-glow, rgba(168, 85, 247, 0.7));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 5;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, opacity 0.25s ease;
+    }
+
+    .play-overlay-btn:hover {
+      transform: translate(-50%, -50%) scale(1.1);
+      background: rgba(168, 85, 247, 0.95);
+    }
+
+    .play-overlay-btn svg {
+      width: 24px;
+      height: 24px;
+      fill: #fff;
+    }
+
+    .play-overlay-btn svg.ov-play {
+      margin-left: 3px;
+    }
+
+    .play-overlay-btn.hidden {
+      display: none;
+    }
+
+    /* Player Controls Bar */
+    .controls-bar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 44px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 10px;
+      z-index: 6;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    /* Visible on hover, or whenever playback is paused (so the play
+       button is reachable). While playing the bar auto-hides (hide-ui). */
+    .player-container:hover .controls-bar,
+    .player-container.paused .controls-bar {
+      opacity: 1;
+    }
+
+    /* YouTube-style auto-hide: playing + idle + no hover -> everything fades
+       and the cursor disappears. Declared last so it wins the cascade. */
+    .player-container.hide-ui .controls-bar,
+    .player-container.hide-ui .play-overlay-btn {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .player-container.hide-ui {
+      cursor: none;
+    }
+
+    .ctrl-btn {
+      background: none;
+      border: none;
+      color: #fff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+      opacity: 0.85;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .ctrl-btn:hover {
+      opacity: 1;
+      transform: scale(1.1);
+    }
+
+    .ctrl-btn svg {
+      width: 18px;
+      height: 18px;
+      fill: currentColor;
+    }
+
+    /* Progress bar: click + hold-and-drag scrubbing (YouTube-like) */
+    .progress-wrap {
+      flex: 1;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.25);
+      border-radius: 3px;
+      position: relative;
+      cursor: pointer;
+      touch-action: none;
+      transition: height 0.12s ease;
+    }
+
+    .progress-wrap:hover,
+    .progress-wrap.scrubbing {
+      height: 10px;
+    }
+
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: var(--accent, #a855f7);
+      box-shadow: 0 0 10px var(--accent, #a855f7);
+      border-radius: 3px;
+      pointer-events: none;
+      transition: background 0.25s ease;
+    }
+
+    .progress-hover {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 100%;
+      width: 0;
+      background: rgba(255, 255, 255, 0.4);
+      border-radius: 3px;
+      pointer-events: none;
+    }
+
+    .progress-thumb {
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+      transform: translate(-50%, -50%) scale(0);
+      transition: transform 0.12s ease;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .progress-wrap:hover .progress-thumb,
+    .progress-wrap.scrubbing .progress-thumb {
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    .time-text {
+      font-size: 11px;
+      color: #e0d8ea;
+      font-family: monospace;
+      letter-spacing: 0.5px;
+      min-width: 68px;
+      text-align: center;
+    }
+
+    /* Volume slider (drag to set 0..100, no more mute-only) */
+    .volume-wrap {
+      position: relative;
+      width: 64px;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.25);
+      border-radius: 3px;
+      cursor: pointer;
+      touch-action: none;
+      transition: height 0.12s ease;
+    }
+
+    .volume-wrap:hover,
+    .volume-wrap.dragging {
+      height: 10px;
+    }
+
+    .volume-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 100%;
+      background: var(--accent, #a855f7);
+      border-radius: 3px;
+      pointer-events: none;
+      transition: background 0.25s ease;
+    }
+
+    .volume-thumb {
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+      transform: translate(-50%, -50%) scale(0);
+      transition: transform 0.12s ease;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .volume-wrap:hover .volume-thumb,
+    .volume-wrap.dragging .volume-thumb {
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    /* Description */
+    .hero-desc {
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: #c4bcd0;
+      display: none;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+  <script src="hls.min.js"></script>
+</head>
+<body>
+
+  <div class="hero-card" id="heroCard">
+    <div class="hero-header">
+      <div class="hero-title" id="heroTitle">GAME TITLE</div>
+      <div style="display:flex;align-items:center;margin-top:6px;">
+        <div class="hero-badge" id="heroBadge">
+          <svg viewBox="0 0 24 24"><path d="M14.5 2.5L12 5l2.5 2.5L16 6l4 4-1.5 1.5L20 13l-4-4-1.5 1.5 2.5 2.5-2.5 2.5-3.5-3.5L9 14l-4.5 4.5L3 17l4.5-4.5L9 11l-2-2-3.5 3.5-1.5-1.5L4 9l-1.5-1.5L4 6l4 4 1.5-1.5L7 6l2.5-2.5 2.5 2.5 2.5-3.5z"/></svg>
+          <span id="genreText">Action RPG</span>
+        </div>
+      </div>
+      <div class="playtime-meta" id="playtimeMeta" title="approximate">
+        <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
+        <span id="playtimeText"></span>
+      </div>
+    </div>
+
+    <div class="player-container" id="playerContainer" style="display:none;">
+      <img id="posterImg" class="poster-img" src="" alt="" />
+      <video id="videoPlayer" playsinline preload="metadata" muted></video>
+
+      <div class="play-overlay-btn" id="playOverlayBtn" title="Play/Pause">
+        <svg id="ovPlayIcon" class="ov-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        <svg id="ovPauseIcon" style="display:none;" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+      </div>
+
+      <div class="controls-bar" id="controlsBar">
+        <button class="ctrl-btn" id="playPauseBtn" title="Play/Pause">
+          <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="pauseIcon" style="display:none;" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        </button>
+
+        <div class="progress-wrap" id="progressWrap">
+          <div class="progress-hover" id="progressHover"></div>
+          <div class="progress-bar" id="progressBar"></div>
+          <div class="progress-thumb" id="progressThumb"></div>
+        </div>
+
+        <div class="time-text" id="timeText">0:00 / 0:00</div>
+
+        <button class="ctrl-btn" id="muteBtn" title="Mute/Unmute">
+          <svg id="muteIcon" viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
+          <svg id="volumeIcon" style="display:none;" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+        </button>
+
+        <div class="volume-wrap" id="volumeWrap" title="Volume">
+          <div class="volume-fill" id="volumeFill"></div>
+          <div class="volume-thumb" id="volumeThumb"></div>
+        </div>
+
+        <button class="ctrl-btn" id="fullscreenBtn" title="Fullscreen">
+          <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="hero-desc" id="heroDesc"></div>
+  </div>
+
+  <script>
+    const heroCard = document.getElementById('heroCard');
+    const heroTitle = document.getElementById('heroTitle');
+    const genreText = document.getElementById('genreText');
+    const heroBadge = document.getElementById('heroBadge');
+    const playtimeMeta = document.getElementById('playtimeMeta');
+    const playtimeText = document.getElementById('playtimeText');
+    const heroDesc = document.getElementById('heroDesc');
+    const posterImg = document.getElementById('posterImg');
+    const video = document.getElementById('videoPlayer');
+    const playOverlayBtn = document.getElementById('playOverlayBtn');
+    const ovPlayIcon = document.getElementById('ovPlayIcon');
+    const ovPauseIcon = document.getElementById('ovPauseIcon');
+    const playPauseBtn = document.getElementById('playPauseBtn');
+    const playIcon = document.getElementById('playIcon');
+    const pauseIcon = document.getElementById('pauseIcon');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressHover = document.getElementById('progressHover');
+    const progressBar = document.getElementById('progressBar');
+    const progressThumb = document.getElementById('progressThumb');
+    const timeText = document.getElementById('timeText');
+    const muteBtn = document.getElementById('muteBtn');
+    const muteIcon = document.getElementById('muteIcon');
+    const volumeIcon = document.getElementById('volumeIcon');
+    const volumeWrap = document.getElementById('volumeWrap');
+    const volumeFill = document.getElementById('volumeFill');
+    const volumeThumb = document.getElementById('volumeThumb');
+    const fullscreenBtn = document.getElementById('fullscreenBtn');
+    const playerContainer = document.getElementById('playerContainer');
+    const controlsBar = document.getElementById('controlsBar');
+
+    let hls = null;
+    let ytIframe = null;
+    let ytReady = false;
+    let ytState = -1;              // -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering
+    let ytCurrentTime = 0;
+    let ytDuration = 0;
+    let ytWatchdog = null;
+    let ytHandshake = null;
+
+    let currentVideoUrl = '';
+    let currentVideoType = '';
+    let currentVideoIds = [];
+    let currentVideoIndex = 0;
+
+    // Unified playback state shared by the <video> element and the YouTube iframe
+    let isPlaying = false;
+    let videoMuted = true;                       // trailers always start muted
+    let volume = 0.8;                            // restored from the last session
+    try {
+      const saved = parseFloat(localStorage.getItem('heroVolume'));
+      if (!isNaN(saved) && saved >= 0 && saved <= 1) volume = saved;
+    } catch { }
+
+    // Controls auto-hide state
+    let uiTimer = null;
+    let scrubbing = false;
+    let volDragging = false;
+
+    const UI_HIDE_DELAY = 2500;                  // ms of idleness before controls fade (YouTube-like)
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+    function formatTime(seconds) {
+      if (isNaN(seconds) || seconds < 0) return '0:00';
+      const m = Math.floor(seconds / 60);
+      const s = Math.floor(seconds % 60);
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+    function usingYouTube() {
+      return String(currentVideoType).trim() === 'youtube' &&
+             (currentVideoIds.length > 0 || !!currentVideoUrl);
+    }
+
+    // Notify the WPF host (wheel sounds are muted while the trailer is fullscreen)
+    function postToHost(msg) {
+      try {
+        if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage)
+          window.chrome.webview.postMessage(msg);
+      } catch { }
+    }
+
+    // ------------------------------------------------------------------
+    // Playback state -> UI
+    // ------------------------------------------------------------------
+    function applyPlayState(playing) {
+      isPlaying = playing;
+      playerContainer.classList.toggle('paused', !playing);
+
+      // Small button in the bar
+      playIcon.style.display = playing ? 'none' : 'inline-block';
+      pauseIcon.style.display = playing ? 'inline-block' : 'none';
+      // Big center button: play triangle <-> pause bars (it keeps the same shape
+      // issue fixed: while playing it clearly shows "pause")
+      ovPlayIcon.style.display = playing ? 'none' : 'inline-block';
+      ovPauseIcon.style.display = playing ? 'inline-block' : 'none';
+
+      if (playing) {
+        posterImg.classList.add('hidden');
+        showControls();
+      } else {
+        clearTimeout(uiTimer);
+        uiTimer = null;
+        playerContainer.classList.remove('hide-ui');   // paused: keep controls visible
+      }
+    }
+
+    function showControls() {
+      playerContainer.classList.remove('hide-ui');
+      clearTimeout(uiTimer);
+      uiTimer = isPlaying ? setTimeout(hideControls, UI_HIDE_DELAY) : null;
+    }
+
+    function hideControls() {
+      if (!isPlaying || scrubbing) return;             // never hide while scrubbing
+      playerContainer.classList.add('hide-ui');
+    }
+
+    function setMutedUI(muted) {
+      muteIcon.style.display = muted ? 'inline-block' : 'none';
+      volumeIcon.style.display = muted ? 'none' : 'inline-block';
+    }
+
+    function renderVolumeUI() {
+      const pct = volume * 100;
+      volumeFill.style.width = pct + '%';
+      volumeThumb.style.left = pct + '%';
+      setMutedUI(videoMuted || volume <= 0.001);
+    }
+
+    function updateTimeUI(cur, dur) {
+      if (scrubbing) return;                           // don't fight an active drag
+      const pct = dur > 0 ? (cur / dur) * 100 : 0;
+      progressBar.style.width = pct + '%';
+      progressThumb.style.left = pct + '%';
+      timeText.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+    }
+
+    function setProgressHoverUI(pos) {
+      if (pos == null) {
+        progressHover.style.width = '0';
+        return;
+      }
+      progressHover.style.width = (pos * 100) + '%';
+    }
+
+    // ------------------------------------------------------------------
+    // Volume & mute (unified for <video> and YouTube iframe)
+    // ------------------------------------------------------------------
+    function ytCommand(func, args) {
+      if (!ytIframe || !ytIframe.contentWindow) return;
+      try {
+        ytIframe.contentWindow.postMessage(JSON.stringify({
+          event: 'command', func: func, args: args || [], id: 1, channel: 'widget'
+        }), '*');
+      } catch { }
+    }
+
+    function applyVolumeToSource(v) {
+      if (usingYouTube()) {
+        ytCommand('setVolume', [Math.round(v * 100)]);
+      } else {
+        video.volume = v;
+        if (v > 0.001 && !videoMuted) video.muted = false;
+      }
+    }
+
+    function setMuted(muted) {
+      videoMuted = muted;
+      if (usingYouTube()) {
+        ytCommand(muted ? 'mute' : 'unMute');
+      } else {
+        video.muted = muted;
+      }
+      setMutedUI(muted || volume <= 0.001);
+    }
+
+    function setVolume(v, unmute) {
+      v = clamp01(v);
+      volume = v;
+      try { localStorage.setItem('heroVolume', String(v)); } catch { }
+      if (v <= 0.001) {
+        setMuted(true);
+      } else {
+        if (unmute) setMuted(false);
+        applyVolumeToSource(v);
+      }
+      renderVolumeUI();
+    }
+
+    // ------------------------------------------------------------------
+    // Seeking (hold-and-drag)
+    // ------------------------------------------------------------------
+    function applySeek(pos) {
+      const p = clamp01(pos);
+      try {
+        if (usingYouTube()) {
+          if (ytReady) ytCommand('seekTo', [p * (ytDuration || 0), true]);
+        } else if (video.duration && isFinite(video.duration) && video.seekable.length > 0) {
+          video.currentTime = p * video.duration;
+          updateTimeUI(video.currentTime, video.duration);
+        }
+      } catch { /* unseekable source: keep silent, the timeupdate handler re-syncs the bar */ }
+    }
+
+    // Coalesce drag seeks to ~8/s so remote sources keep up
+    let lastSeekAt = 0;
+    let seekTimer = null;
+    let pendingSeek = null;
+    function scheduleSeek(pos) {
+      pendingSeek = pos;
+      const now = performance.now();
+      if (now - lastSeekAt >= 120) {
+        applySeek(pos);
+        lastSeekAt = now;
+        pendingSeek = null;
+      } else if (!seekTimer) {
+        seekTimer = setTimeout(() => {
+          seekTimer = null;
+          if (pendingSeek != null) {
+            applySeek(pendingSeek);
+            lastSeekAt = performance.now();
+            pendingSeek = null;
+          }
+        }, 120 - (now - lastSeekAt));
+      }
+    }
+
+    function scrubPosFromEvent(e) {
+      const rect = progressWrap.getBoundingClientRect();
+      return clamp01((e.clientX - rect.left) / rect.width);
+    }
+
+    function updateScrubVisual(pos) {
+      const pct = pos * 100;
+      progressBar.style.width = pct + '%';
+      progressThumb.style.left = pct + '%';
+      const dur = usingYouTube() ? ytDuration : (video.duration || 0);
+      timeText.textContent = `${formatTime(pos * dur)} / ${formatTime(dur)}`;
+    }
+
+    progressWrap.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      scrubbing = true;
+      progressWrap.classList.add('scrubbing');
+      try { progressWrap.setPointerCapture(e.pointerId); } catch { }
+      const pos = scrubPosFromEvent(e);
+      updateScrubVisual(pos);
+      scheduleSeek(pos);
+      showControls();
+    });
+
+    progressWrap.addEventListener('pointermove', (e) => {
+      const pos = scrubPosFromEvent(e);
+      if (scrubbing) {
+        updateScrubVisual(pos);
+        scheduleSeek(pos);
+        showControls();                              // stay visible while dragging
+      } else {
+        setProgressHoverUI(pos);                     // hover preview, YouTube-like
+      }
+    });
+
+    function endScrub(e) {
+      if (!scrubbing) return;
+      scrubbing = false;
+      progressWrap.classList.remove('scrubbing');
+      if (e && typeof e.clientX === 'number') {
+        applySeek(scrubPosFromEvent(e));             // commit exactly where the drag ended
+      } else if (pendingSeek != null) {
+        applySeek(pendingSeek);
+      }
+      pendingSeek = null;
+      setProgressHoverUI(null);
+      showControls();
+    }
+
+    progressWrap.addEventListener('pointerup', endScrub);
+    progressWrap.addEventListener('pointercancel', endScrub);
+    progressWrap.addEventListener('lostpointercapture', () => { if (scrubbing) endScrub(null); });
+    progressWrap.addEventListener('pointerleave', () => { if (!scrubbing) setProgressHoverUI(null); });
+
+    // ------------------------------------------------------------------
+    // Volume slider (drag)
+    // ------------------------------------------------------------------
+    function volumePosFromEvent(e) {
+      const rect = volumeWrap.getBoundingClientRect();
+      return clamp01((e.clientX - rect.left) / rect.width);
+    }
+
+    volumeWrap.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      volDragging = true;
+      volumeWrap.classList.add('dragging');
+      try { volumeWrap.setPointerCapture(e.pointerId); } catch { }
+      setVolume(volumePosFromEvent(e), true);
+      showControls();
+    });
+
+    volumeWrap.addEventListener('pointermove', (e) => {
+      if (!volDragging) return;
+      setVolume(volumePosFromEvent(e), true);
+      showControls();
+    });
+
+    function endVolumeDrag(e) {
+      if (!volDragging) return;
+      volDragging = false;
+      volumeWrap.classList.remove('dragging');
+      if (e && typeof e.clientX === 'number') setVolume(volumePosFromEvent(e), true);
+      showControls();
+    }
+
+    volumeWrap.addEventListener('pointerup', endVolumeDrag);
+    volumeWrap.addEventListener('pointercancel', endVolumeDrag);
+    volumeWrap.addEventListener('lostpointercapture', () => { if (volDragging) endVolumeDrag(null); });
+
+    // ------------------------------------------------------------------
+    // Controls wiring
+    // ------------------------------------------------------------------
+    function togglePlay() {
+      if (usingYouTube()) {
+        if (!ytIframe) {
+          insertYouTubePlayer(currentVideoIds[currentVideoIndex] || currentVideoUrl);
+          applyPlayState(true);                      // optimistic; confirmed by onStateChange
+        } else {
+          ytCommand(ytState === 1 ? 'pauseVideo' : 'playVideo');
+        }
+      } else {
+        if (video.paused) video.play().catch(() => { });
+        else video.pause();
+      }
+    }
+
+    playPauseBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
+    playOverlayBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
+
+    // Click anywhere on the video/poster toggles playback (YouTube behaviour)
+    playerContainer.addEventListener('click', () => togglePlay());
+    controlsBar.addEventListener('click', (e) => e.stopPropagation());
+
+    // Double-click toggles fullscreen
+    playerContainer.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.controls-bar') || e.target.closest('.play-overlay-btn')) return;
+      toggleFullscreen();
+    });
+
+    muteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (videoMuted) {
+        if (volume <= 0.001) setVolume(0.5, false);  // unmuting from zero restores a sane level
+        setMuted(false);
+      } else {
+        setMuted(true);
+      }
+      renderVolumeUI();
+    });
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        playerContainer.requestFullscreen().catch(() => { });
+      } else {
+        document.exitFullscreen().catch(() => { });
+      }
+    }
+    fullscreenBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleFullscreen(); });
+
+    // Tell the host about fullscreen (UI sounds are suppressed meanwhile),
+    // and keep the controls visible across the transition.
+    document.addEventListener('fullscreenchange', () => {
+      postToHost({ type: 'fullscreen', value: !!document.fullscreenElement });
+      showControls();
+    });
+
+    // Controls auto-hide on idle while playing
+    playerContainer.addEventListener('mousemove', () => { if (isPlaying) showControls(); });
+    playerContainer.addEventListener('mouseleave', () => { if (isPlaying && !scrubbing) hideControls(); });
+
+    // ------------------------------------------------------------------
+    // HTML5 <video> events
+    // ------------------------------------------------------------------
+    video.addEventListener('play', () => applyPlayState(true));
+    video.addEventListener('pause', () => applyPlayState(false));
+    video.addEventListener('playing', () => applyPlayState(true));
+
+    video.addEventListener('timeupdate', () => {
+      if (video.duration) updateTimeUI(video.currentTime, video.duration);
+    });
+
+    video.addEventListener('loadedmetadata', () => {
+      updateTimeUI(video.currentTime, video.duration);
+    });
+
+    video.addEventListener('ended', () => {
+      applyPlayState(false);
+      posterImg.classList.remove('hidden');
+    });
+
+    // Reflect element-side muted flips (e.g. autoplay policy), but never re-read
+    // the volume LEVEL from the element: the slider is user-owned, and the element
+    // can transiently reset its volume internally (load()/ended) — mirroring that
+    // would pollute the persisted preference.
+    video.addEventListener('volumechange', () => {
+      if (usingYouTube()) return;
+      if (video.muted !== videoMuted) {
+        videoMuted = video.muted;
+        setMutedUI(videoMuted || volume <= 0.001);
+      }
+    });
+
+    // ------------------------------------------------------------------
+    // YouTube iframe (native controls disabled; our bar drives it via the
+    // IFrame API postMessage channel)
+    // ------------------------------------------------------------------
+    window.addEventListener('message', (event) => {
+      const origin = event.origin || '';
+      if (!origin.includes('youtube.com') && !origin.includes('youtube-nocookie.com')) return;
+      let data = event.data;
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch { return; }
+      }
+      if (!data || typeof data !== 'object' || !data.event) return;
+
+      if (data.event === 'onReady') {
+        ytReady = true;
+        stopYtHandshake();
+        clearYtWatchdog();
+        ytCommand('setVolume', [Math.round(volume * 100)]);   // slider value applies once unmuted
+      } else if (data.event === 'onStateChange') {
+        ytState = typeof data.info === 'number' ? data.info : ytState;
+        if (ytState === 1) {
+          applyPlayState(true);
+        } else if (ytState === 2) {
+          applyPlayState(false);
+        } else if (ytState === 0) {
+          applyPlayState(false);
+          posterImg.classList.remove('hidden');
+        }
+      } else if (data.event === 'onError') {
+        tryNextYouTubeVideo();
+      } else if (data.event === 'infoDelivery' && data.info && typeof data.info === 'object') {
+        const info = data.info;
+        if (typeof info.duration === 'number' && info.duration > 0) ytDuration = info.duration;
+        if (typeof info.currentTime === 'number') {
+          ytCurrentTime = info.currentTime;
+          updateTimeUI(ytCurrentTime, ytDuration);
+        }
+        if (typeof info.muted === 'boolean' && info.muted !== videoMuted) {
+          videoMuted = info.muted;
+          setMutedUI(videoMuted || volume <= 0.001);
+        }
+        // Note: we deliberately do NOT mirror info.volume back into the slider —
+        // with native controls hidden, the YouTube player volume only ever changes
+        // through our own setVolume commands, so its echo is meaningless at best
+        // and would clobber the user's saved level at worst.
+      }
+    });
+
+    function startYtHandshake() {
+      stopYtHandshake();
+      ytHandshake = setInterval(() => {
+        if (ytIframe && ytIframe.contentWindow) {
+          try {
+            ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+          } catch { }
+        }
+      }, 500);
+    }
+
+    function stopYtHandshake() {
+      if (ytHandshake) { clearInterval(ytHandshake); ytHandshake = null; }
+    }
+
+    function clearYtWatchdog() {
+      if (ytWatchdog) { clearTimeout(ytWatchdog); ytWatchdog = null; }
+    }
+
+    function tryNextYouTubeVideo() {
+      // Try the next IGDB/proxy video id; when the list is exhausted show the hero image.
+      currentVideoIndex++;
+      if (currentVideoIndex < currentVideoIds.length) {
+        insertYouTubePlayer(currentVideoIds[currentVideoIndex]);
+        return;
+      }
+      // No embeddable video: fall back to the poster image, no empty play button.
+      clearYouTubePlayer();
+      playOverlayBtn.classList.add('hidden');
+      playOverlayBtn.style.display = 'none';
+      controlsBar.style.display = 'none';
+      posterImg.classList.remove('hidden');
+      posterImg.style.display = 'block';
+    }
+
+    function clearYouTubePlayer() {
+      if (ytIframe) {
+        ytIframe.remove();
+        ytIframe = null;
+      }
+      ytReady = false;
+      ytState = -1;
+      ytCurrentTime = 0;
+      ytDuration = 0;
+      stopYtHandshake();
+      clearYtWatchdog();
+    }
+
+    function insertYouTubePlayer(videoId) {
+      clearYouTubePlayer();
+      if (!videoId) { tryNextYouTubeVideo(); return; }
+      ytIframe = document.createElement('iframe');
+      ytIframe.id = 'ytPlayer';
+      // autoplay + mute (trailers start muted); controls=0 -> our own bar drives playback,
+      // enablejsapi lets us seek / set volume / observe state over postMessage.
+      ytIframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+      ytIframe.allow = 'autoplay; encrypted-media; fullscreen';
+      ytIframe.setAttribute('allowfullscreen', 'true');
+      ytIframe.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;border:0;border-radius:16px;z-index:4;';
+      ytIframe.addEventListener('error', () => tryNextYouTubeVideo());
+      playerContainer.appendChild(ytIframe);
+
+      // If the video is not embeddable, YouTube never signals readiness — give it 8s
+      // then move to the next video (or the poster image).
+      ytWatchdog = setTimeout(() => tryNextYouTubeVideo(), 8000);
+      startYtHandshake();
+
+      // Our bar replaces YouTube's native controls
+      controlsBar.style.display = 'flex';
+      progressBar.style.width = '0%';
+      progressThumb.style.left = '0%';
+      timeText.textContent = '0:00 / 0:00';
+    }
+
+    // ------------------------------------------------------------------
+    // Public API called from C# via ExecuteScriptAsync
+    // ------------------------------------------------------------------
+    window.updateHero = function(data) {
+      // data: { title, genre, desc, posterUrl, logoUrl, videoUrl, videoType, videoIds, source }
+      clearYouTubePlayer();
+      if (hls) {
+        hls.destroy();
+        hls = null;
+      }
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+
+      // Card entrance animation
+      heroCard.classList.remove('visible');
+      setTimeout(() => {
+        const accent = (data.accent && String(data.accent).trim()) || '#a855f7';
+        document.documentElement.style.setProperty('--accent', accent);
+        document.documentElement.style.setProperty('--accent-glow', accent + '44');
+
+        heroTitle.textContent = data.title || 'GAME TITLE';
+
+        // Logo (when available) above the card; otherwise the cleaned serif title stands alone.
+        const logo = document.getElementById('heroLogo');
+        if (logo) logo.remove();
+        if (data.logoUrl && data.logoUrl.trim().length > 0) {
+          const img = document.createElement('img');
+          img.id = 'heroLogo';
+          img.src = data.logoUrl;
+          img.style.cssText = 'display:block;max-width:100%;max-height:48px;margin:0 auto 6px auto;object-fit:contain;';
+          img.onerror = () => img.remove();
+          heroTitle.parentElement.insertBefore(img, heroTitle);
+        }
+
+        if (data.genre && data.genre.trim().length > 0) {
+          genreText.textContent = data.genre;
+          heroBadge.style.display = 'inline-flex';
+        } else {
+          heroBadge.style.display = 'none';
+        }
+
+        if (data.playtime && data.playtime.trim().length > 0) {
+          playtimeText.textContent = data.playtime;
+          playtimeMeta.style.display = 'inline-flex';
+        } else {
+          playtimeMeta.style.display = 'none';
+        }
+
+        const description = (data.desc || '').trim();
+        heroDesc.textContent = description;
+        heroDesc.style.display = description ? '-webkit-box' : 'none';
+
+        currentVideoIds = Array.isArray(data.videoIds) ? data.videoIds.filter(v => v && String(v).trim()) : [];
+        currentVideoIndex = 0;
+        if (!currentVideoIds.length && data.videoUrl && String(data.videoUrl).trim()) {
+          currentVideoIds = [String(data.videoUrl).trim()];
+        }
+        currentVideoUrl = data.videoUrl || '';
+        currentVideoType = data.videoType || '';
+
+        function extractYtId(idOrUrl) {
+          if (!idOrUrl) return '';
+          const s = String(idOrUrl).trim();
+          if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+          const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/);
+          return m ? m[1] : s;
+        }
+
+        const isYouTube = currentVideoIds.length > 0 && String(currentVideoType).trim() === 'youtube';
+        const ytId = isYouTube ? extractYtId(currentVideoIds[0] || currentVideoUrl) : '';
+        const ytThumbHq = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : '';
+        const ytThumbMax = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : '';
+        const hasVideo = isYouTube || !!(data.videoUrl && data.videoUrl.trim().length > 0);
+        const hasPoster = !!(data.posterUrl && data.posterUrl.trim().length > 0);
+
+        if (!hasVideo && !hasPoster && !ytThumbHq) {
+          // If the game has NO video and NO poster art, hide the container completely!
+          playerContainer.style.display = 'none';
+          heroCard.classList.add('no-media');
+        } else {
+          playerContainer.style.display = 'flex';
+          heroCard.classList.remove('no-media');
+        }
+
+        let triedMax = false;
+        let triedHq = false;
+
+        function ytPosterError() {
+          // Cascade: maxresdefault -> hqdefault -> give up
+          if (isYouTube && ytThumbMax && !triedMax) {
+            triedMax = true;
+            posterImg.src = ytThumbMax;
+            return;
+          }
+          if (isYouTube && ytThumbHq && !triedHq) {
+            triedHq = true;
+            posterImg.src = ytThumbHq;
+            return;
+          }
+          posterImg.style.display = 'none';
+          if (!hasVideo) { playerContainer.style.display = 'none'; }
+        }
+
+        if (hasPoster) {
+          posterImg.src = data.posterUrl;
+          posterImg.style.display = 'block';
+          posterImg.classList.remove('hidden');
+          posterImg.onerror = ytPosterError;
+          posterImg.onload = () => {
+            // maxresdefault.jpg returns a tiny 120x90 placeholder when unavailable
+            if (posterImg.naturalWidth <= 121 && triedMax && !triedHq && ytThumbHq) {
+              triedHq = true;
+              posterImg.src = ytThumbHq;
+              return;
+            }
+            posterImg.style.display = 'block';
+          };
+        } else if (isYouTube && (ytThumbMax || ytThumbHq)) {
+          // No poster from the media resolver — use YouTube thumbnail
+          posterImg.src = ytThumbMax || ytThumbHq;
+          if (ytThumbMax) triedMax = true;
+          posterImg.style.display = 'block';
+          posterImg.classList.remove('hidden');
+          posterImg.onerror = ytPosterError;
+          posterImg.onload = () => {
+            // maxresdefault.jpg returns a tiny 120x90 placeholder when unavailable
+            if (posterImg.naturalWidth <= 121 && triedMax && !triedHq && ytThumbHq) {
+              triedHq = true;
+              posterImg.src = ytThumbHq;
+              return;
+            }
+            posterImg.style.display = 'block';
+          };
+        } else {
+          posterImg.style.display = 'none';
+          posterImg.removeAttribute('src');
+        }
+
+        if (isYouTube) {
+          // Show the poster + play button until playback starts.
+          playOverlayBtn.classList.remove('hidden');
+          playOverlayBtn.style.display = 'flex';
+          controlsBar.style.display = 'none';
+        } else if (currentVideoUrl) {
+          playOverlayBtn.classList.remove('hidden');
+          playOverlayBtn.style.display = 'flex';
+          controlsBar.style.display = 'flex';
+
+          if (currentVideoUrl.includes('.m3u8') && Hls.isSupported()) {
+            hls = new Hls({ autoStartLoad: true });
+            hls.loadSource(currentVideoUrl);
+            hls.attachMedia(video);
+          } else {
+            video.src = currentVideoUrl;
+          }
+        } else {
+          // No video: show the big hero image in place of the player, without an empty play button.
+          playOverlayBtn.style.display = 'none';
+          controlsBar.style.display = 'none';
+        }
+
+        // Fresh game: paused, muted, restored volume level.
+        applyPlayState(false);
+        videoMuted = true;
+        video.muted = true;
+        video.volume = volume;
+        ytCommand('mute');
+        renderVolumeUI();
+        setProgressHoverUI(null);
+        progressBar.style.width = '0%';
+        progressThumb.style.left = '0%';
+        timeText.textContent = '0:00 / 0:00';
+        playerContainer.classList.remove('hide-ui');
+        clearTimeout(uiTimer);
+        uiTimer = null;
+
+        heroCard.classList.add('visible');
+      }, 50);
+    };
+
+    window.stopVideo = function() {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => { });
+      }
+      postToHost({ type: 'fullscreen', value: false });
+      clearYouTubePlayer();
+      if (hls) {
+        hls.destroy();
+        hls = null;
+      }
+      video.pause();
+      applyPlayState(false);
+    };
+  </script>
+</body>
+</html>

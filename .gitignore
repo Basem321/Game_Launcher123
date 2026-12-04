@@ -7,6 +7,7 @@ target/
 RadialLauncher.exe
 *.pdb
 crates/launcher-ui/gen/
+node_modules/
 
 # Secrets (never commit)
 *Secrets.cs
@@ -20,6 +21,15 @@ crates/launcher-ui/gen/
 *.suo
 *.userosscache
 *.sln.docstates
+
+# Local-only design references and archives
+/New UI UX.png
+/Old UI UX.jpeg
+/files.zip
+
+# Local diagnostics and screenshot captures
+/docs/BUILD_REPORTS/live/
+/docs/screenshots/mascot-spike-*.png
 
 # Windows OS
 Thumbs.db

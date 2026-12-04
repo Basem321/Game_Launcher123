@@ -3,90 +3,143 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0c12" />
   <title>Radial Launcher</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <div class="game-backdrop" id="gameBackdropA" aria-hidden="true"></div>
+  <div class="game-backdrop" id="gameBackdropB" aria-hidden="true"></div>
+  <div class="ambient-glow ambient-glow-left" aria-hidden="true"></div>
+  <div class="ambient-glow ambient-glow-bottom" aria-hidden="true"></div>
+
   <header class="topbar" data-tauri-drag-region>
-    <div class="brand" data-tauri-drag-region>
-      <div class="brand-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="#fff"/></svg>
-      </div>
-      <span>Radial Launcher</span>
-    </div>
-    <nav class="nav-pills" role="tablist">
-      <button class="nav-tab active" data-tab="launcher">Launcher</button>
-      <button class="nav-tab" data-tab="guard">Guard Settings</button>
-      <button class="nav-tab" data-tab="dryrun">Dry-Run</button>
-      <button class="nav-tab" data-tab="telemetry">Telemetry</button>
+    <a class="brand" href="#launcher" aria-label="Radial Launcher home" data-tauri-drag-region>
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <path d="M4 4 16 20 34 4v10L16 36 4 20z" fill="currentColor" />
+        <path d="M22 24 34 14v10L25 36l-6-8z" fill="currentColor" opacity=".82" />
+      </svg>
+    </a>
+    <nav class="nav-pills" role="tablist" aria-label="Launcher sections">
+      <button class="nav-tab active" data-tab="launcher" role="tab" aria-selected="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14.5 9.2 7h5.6l4.2 7.5-2.2 4H7.2zM9 15l2-2 2 2-2 2zM15.8 10.7h.1" /></svg>
+        <span>Launcher</span>
+      </button>
+      <button class="nav-tab" data-tab="guard" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 7 3v5.5c0 4.3-2.8 7.8-7 9.5-4.2-1.7-7-5.2-7-9.5V6zM9 12l2 2 4-4" /></svg>
+        <span>Guard Settings</span>
+      </button>
+      <button class="nav-tab" data-tab="dryrun" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M6 16V9m6 7V5m6 11v-4M4 7l3-3 3 3" /></svg>
+        <span>Dry-Run Dialog</span>
+      </button>
+      <button class="nav-tab" data-tab="telemetry" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9h4v10zm6 0V4h4v15zm6 0v-7h4v7z" /></svg>
+        <span>Telemetry</span>
+      </button>
     </nav>
     <div class="top-right">
-      <div class="guard-pill"><span class="dot-green"></span><span id="guardText">Guard ready</span></div>
-      <button class="win-btn" id="settingsBtn" title="Settings">⚙</button>
-      <button class="win-btn" id="minBtn" title="Minimize">—</button>
-      <button class="win-btn" id="closeBtn" title="Close">✕</button>
+      <button class="guard-pill" id="guardPill" type="button" title="Open Guard status">
+        <span class="dot-green" id="guardDot"></span><span id="guardText">Guard ready</span>
+      </button>
+      <button class="win-btn settings-btn" id="settingsBtn" title="Launcher settings" aria-label="Launcher settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6ZM4 13.3v-2.6l2.2-.7c.2-.6.4-1 .7-1.5L5.8 6.4l1.8-1.8 2.1 1.1c.5-.3 1-.5 1.6-.7L12 2.8h2.6l.7 2.2c.6.2 1 .4 1.5.7l2.1-1.1 1.8 1.8-1.1 2.1c.3.5.5 1 .7 1.6l2.2.7v2.6l-2.2.7c-.2.6-.4 1-.7 1.5l1.1 2.1-1.8 1.8-2.1-1.1c-.5.3-1 .5-1.6.7l-.7 2.2h-2.6l-.7-2.2c-.6-.2-1-.4-1.5-.7l-2.1 1.1-1.8-1.8 1.1-2.1c-.3-.5-.5-1-.7-1.6z" /></svg>
+      </button>
+      <span class="window-divider" aria-hidden="true"></span>
+      <button class="win-btn window-extra" id="minBtn" title="Minimize" aria-label="Minimize">−</button>
+      <button class="win-btn window-extra close-btn" id="closeBtn" title="Close" aria-label="Close">×</button>
     </div>
   </header>
 
-  <iframe id="mascotFrame" src="./mascot/mascot.html" style="position:fixed;inset:0;width:100vw;height:100vh;border:none;pointer-events:none;z-index:15;background:transparent;"></iframe>
+  <iframe id="mascotFrame" src="./mascot/mascot.html" title="Launcher robot" aria-hidden="true" style="position:fixed;inset:0;width:100vw;height:100vh;border:none;pointer-events:none;z-index:15;background:transparent;"></iframe>
 
-  <main class="shell">
-    <section class="wheel-col">
-      <div class="wheel-wrap">
-        <svg class="wheel-svg" id="wheelSvg" viewBox="0 0 420 420">
-          <defs>
-            <linearGradient id="activeGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.92" />
-              <stop offset="100%" stop-color="#be123c" stop-opacity="0.88" />
-            </linearGradient>
-          </defs>
-          <circle cx="210" cy="210" r="196" fill="none" stroke="rgba(244,63,94,0.28)" stroke-width="2" />
-          <g id="wheelSlices"></g>
-        </svg>
-        <div class="center-hub" id="centerHub" title="Radial Launcher">
-          <svg width="30" height="30" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="#f43f5e" stroke-width="2"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4" stroke="#f43f5e" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="3" fill="#f43f5e"/></svg>
+  <main class="shell" id="launcher">
+    <section class="wheel-col" aria-label="Game library">
+      <div class="wheel-stage">
+        <div class="wheel-orbit orbit-outer" aria-hidden="true"></div>
+        <div class="wheel-orbit orbit-inner" aria-hidden="true"></div>
+        <div class="wheel-wrap">
+          <svg class="wheel-svg" id="wheelSvg" viewBox="0 0 420 420" role="group" aria-label="Game selection wheel">
+            <defs>
+              <linearGradient id="activeGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="var(--accent-bright)" stop-opacity="0.98" />
+                <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.9" />
+              </linearGradient>
+            </defs>
+            <circle cx="210" cy="210" r="196" fill="none" stroke="var(--accent-border)" stroke-width="2" />
+            <g id="wheelSlices"></g>
+          </svg>
+          <button class="center-hub" id="centerHub" title="Radial Launcher" type="button" aria-label="Random games">
+            <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 4 16 20 34 4v10L16 36 4 20z" fill="currentColor"/><path d="m22 24 12-10v10L25 36l-6-8z" fill="currentColor" opacity=".72"/></svg>
+          </button>
         </div>
+        <span class="orbit-spark spark-top" aria-hidden="true"></span>
+        <span class="orbit-spark spark-right" aria-hidden="true"></span>
+        <span class="orbit-spark spark-bottom" aria-hidden="true"></span>
       </div>
-      <div class="hint-bar" id="hintBar">Hover/Scroll Wheel • Tab: Page • S: Surprise Me • Enter: Play • P: Poke Robot</div>
-      <div style="display:flex;gap:10px;align-items:center;">
-        <button class="surprise-btn" id="spinBtn">🎲 Surprise Me</button>
-        <button class="sec-btn" id="pageBtn">Page 1/1</button>
+      <div class="wheel-tools">
+        <div class="hint-bar" id="hintBar"><span class="hint-mouse" aria-hidden="true">◉</span><span>Tab · Collections&nbsp; / &nbsp;Scroll · Page&nbsp; / &nbsp;S · Spin&nbsp; / &nbsp;Right-click · Pin&nbsp; / &nbsp;Esc · Back</span></div>
+        <div class="wheel-actions">
+          <button class="surprise-btn" id="spinBtn"><span class="gift-icon" aria-hidden="true">✿</span> Surprise Me</button>
+          <button class="sec-btn utility-btn" id="rescanBtn" title="Rescan installed games" aria-label="Rescan installed games">↻</button>
+          <button class="sec-btn page-btn" id="pageBtn">Page 1/1</button>
+        </div>
       </div>
     </section>
 
-    <section class="card" id="rightCard">
-      <div id="tab-launcher">
-        <div class="badge"><span class="badge-dot"></span><span id="gameMeta">Steam • 0 games</span></div>
-        <h1 class="game-title" id="gameTitle">Loading...</h1>
+    <section class="card game-card" id="rightCard" aria-live="polite">
+      <div id="tab-launcher" class="launcher-panel">
+        <div class="game-card-brand" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M4 4 16 20 34 4v10L16 36 4 20z" fill="currentColor"/><path d="m22 24 12-10v10L25 36l-6-8z" fill="currentColor" opacity=".68"/></svg></div>
+        <div class="badge"><span class="badge-dot"></span><span id="gameMeta">Games · Loading library</span></div>
+        <h1 class="game-title" id="gameTitle">Loading…</h1>
         <div class="artwork-box">
-          <img class="artwork-img" id="heroImg" alt="" style="display:none;" />
-          <div class="artwork-fallback" id="heroFallback">No cached artwork yet</div>
+          <iframe id="heroFrame" src="./hero.html" title="Game artwork and trailer" loading="lazy" allowfullscreen></iframe>
+          <div class="artwork-fallback" id="heroFallback">Loading game media…</div>
         </div>
-        <p class="game-desc" id="gameDesc">Select a game on the wheel to inspect or launch.</p>
+        <div class="game-summary-row" id="gameSummaryRow">
+          <p class="game-desc" id="gameDesc">Select a game on the wheel to inspect or launch.</p>
+          <div class="game-stats" id="gameStats" hidden></div>
+        </div>
         <div class="actions">
-          <button class="play-btn" id="playBtn">▶ Play</button>
-          <button class="sec-btn" id="infoBtn">ⓘ More Info</button>
-          <button class="sec-btn" id="fixBtn">✎ Fix Match</button>
+          <button class="play-btn" id="playBtn"><span aria-hidden="true">▶</span> Play</button>
+          <button class="sec-btn info-btn" id="infoBtn"><span class="info-symbol" aria-hidden="true">ⓘ</span> More Info</button>
+          <button class="sec-btn fix-btn" id="fixBtn" title="Fix artwork or game match">✎ Fix Match</button>
         </div>
       </div>
-      <div id="tab-panel" style="display:none;">
-        <div class="badge"><span class="badge-dot"></span><span id="panelTitle">Guard</span></div>
-        <p style="color:var(--text-muted);font-size:13px;" id="panelSub">Live IPC response from guard-agent:</p>
-        <pre class="panel-pre" id="panelOutput">Loading...</pre>
+
+      <div id="tab-panel" class="tools-panel" style="display:none;">
+        <div class="panel-heading">
+          <div>
+            <div class="badge"><span class="badge-dot"></span><span id="panelEyebrow">SYSTEM TOOLS</span></div>
+            <h2 id="panelTitle">Guard Status</h2>
+          </div>
+          <div class="panel-controls">
+            <select id="dryRunProfile" aria-label="Guard profile" hidden>
+              <option value="balanced">Balanced profile</option>
+              <option value="aggressive">Aggressive profile</option>
+            </select>
+            <button class="sec-btn refresh-btn" id="panelRefreshBtn" type="button" title="Refresh panel">↻ Refresh</button>
+          </div>
+        </div>
+        <p class="panel-sub" id="panelSub">Live response from Radial Guard.</p>
+        <div class="panel-summary" id="panelSummary" aria-live="polite">Connecting to Guard…</div>
+        <pre class="panel-pre" id="panelOutput">Loading…</pre>
       </div>
     </section>
   </main>
 
-  <div id="modalOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:40;place-items:center;">
-    <div class="card" style="width:420px;max-width:92vw;" id="modalBox">
-      <h2 id="modalTitle" style="margin-bottom:14px;">Settings</h2>
-      <div id="modalBody" style="display:flex;flex-direction:column;gap:10px;font-size:13px;"></div>
-      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+  <div id="modalOverlay" class="modal-overlay" style="display:none;">
+    <div class="card modal-card" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-heading"><span class="badge-dot"></span><h2 id="modalTitle">Settings</h2></div>
+      <div id="modalBody" class="modal-body"></div>
+      <div class="modal-actions">
         <button class="sec-btn" id="modalCloseBtn">Close</button>
-        <button class="play-btn" id="modalSaveBtn">Save</button>
+        <button class="play-btn" id="modalSaveBtn">Save Changes</button>
       </div>
     </div>
   </div>
+
+  <div id="itemMenu" class="item-menu" role="menu" style="display:none;"></div>
 
   <script src="./hero_adapter.js"></script>
   <script src="./app.js"></script>
