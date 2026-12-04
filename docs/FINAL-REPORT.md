@@ -55,12 +55,12 @@ Coverage highlights (test file → what it protects):
 
 ## 3. Source audit (grep)
 
-Patterns searched across `src/`, `assets/`, `examples/`, `tests/`, `README.md`: game titles (dark souls, spacewar, valorant, roblox, bloodborne, tlauncher, elden ring, yharnam, …), personal paths (`basem123`, `C:\Users\…`), and the three API key strings.
+Patterns searched across `src/`, `assets/`, `examples/`, `tests/`, `README.md`: game titles (dark souls, spacewar, valorant, roblox, bloodborne, tlauncher, elden ring, yharnam, …), personal paths (`<username>`, `C:\Users\…`), and the three API key strings.
 
 | Check | Result | Notes |
 |---|---|---|
 | Game titles in runtime code | **Clean** | Only "Spacewar" appears in `src/Discovery/SteamIdResolver.cs` comments — required by the AppID-480 blocking feature itself. |
-| Personal paths | **Clean** | Hits exist only in `obj/`+`tests/*/obj` NuGet restore artifacts (regenerated locally, not shipped). Test fixtures use neutral `C:\Users\User\...` paths. |
+| Personal paths | **Clean** | Hits exist only in `obj/`+`tests/*/obj` NuGet restore artifacts (regenerated locally, not shipped). Test fixtures use neutral `D:\Fixtures\...` paths. |
 | API keys in source | **3 hits — intentional** | `src/AppSettings.cs` lines 15-17 hold the IGDB/SteamGridDB keys because you explicitly chose hardcoded defaults. ⚠️ Consequence: any build/exe you share contains these keys. If that ever changes, rotate the keys and switch to Settings/DPAPI entry or the `docs/PROXY.md` worker. |
 | Example config | **Fixed** | `examples/dark-souls.json` replaced with neutral `examples/example.json` (placeholder names "Game One/Two", generic paths). |
 | Third-party minified JS | **False positive** | `assets/web/hls.min.js` matched generic words inside minified library code; no game content. |

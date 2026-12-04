@@ -118,9 +118,9 @@ public class JsonConfigTests
     public void IsExcludedGame_RejectsNonGameAppsAndHelperExes()
     {
         // Rejects non-game software shortcuts and helper exes
-        Assert.True(Config.IsExcludedGame("Cursor", @"C:\Users\Public\Desktop\Cursor.lnk"));
-        Assert.True(Config.IsExcludedGame("Flowgorithm", @"C:\Users\Public\Desktop\Flowgorithm.lnk"));
-        Assert.True(Config.IsExcludedGame("NetMod", @"C:\Users\Public\Desktop\NetMod.lnk"));
+        Assert.True(Config.IsExcludedGame("Cursor", @"D:\Fixtures\Public\Desktop\Cursor.lnk"));
+        Assert.True(Config.IsExcludedGame("Flowgorithm", @"D:\Fixtures\Public\Desktop\Flowgorithm.lnk"));
+        Assert.True(Config.IsExcludedGame("NetMod", @"D:\Fixtures\Public\Desktop\NetMod.lnk"));
         Assert.True(Config.IsExcludedGame("language.changer", @"C:\Games\DS2\language.changer.exe"));
         Assert.True(Config.IsExcludedGame("Language Selector", @"C:\Games\ER\Language Selector.exe"));
         Assert.True(Config.IsExcludedGame("Open", ""));

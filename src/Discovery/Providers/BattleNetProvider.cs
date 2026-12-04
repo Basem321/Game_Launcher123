@@ -12,16 +12,28 @@ public class BattleNetProvider : IGameProvider
 {
     public string Name => "Battle.net";
 
-    // Known Battle.net product UIDs → display names
-    static readonly Dictionary<string, string> KnownProducts = new(StringComparer.OrdinalIgnoreCase)
+    // Known Battle.net product UIDs → display names (data file: assets/data/battlenet_products.json)
+    static readonly Dictionary<string, string> KnownProducts = LoadKnownProducts();
+
+    static Dictionary<string, string> LoadKnownProducts()
     {
-        ["wow"] = "World of Warcraft", ["d3"] = "Diablo III", ["fen"] = "Diablo IV",
-        ["hero"] = "Heroes of the Storm", ["pro"] = "Overwatch 2", ["s2"] = "StarCraft II",
-        ["w3"] = "Warcraft III: Reforged", ["hsb"] = "Hearthstone", ["osi"] = "Diablo II: Resurrected",
-        ["viper"] = "Call of Duty", ["odin"] = "Call of Duty: MW2", ["lazr"] = "Call of Duty: MW3",
-        ["anbs"] = "Diablo Immortal", ["rtro"] = "Blizzard Arcade Collection",
-        ["fore"] = "Call of Duty: Black Ops 6", ["wlby"] = "Crash Bandicoot 4",
-    };
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "assets", "data", "battlenet_products.json");
+            if (!File.Exists(path)) return result;
+
+            var map = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path));
+            if (map == null) return result;
+
+            foreach (var kvp in map) result[kvp.Key] = kvp.Value;
+        }
+        catch (Exception)
+        {
+            // Missing or malformed map: unknown UIDs fall back to the install folder name.
+        }
+        return result;
+    }
 
     public Task<IReadOnlyList<DetectedGame>> DiscoverAsync(CancellationToken ct)
     {
