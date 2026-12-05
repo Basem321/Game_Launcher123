@@ -41,6 +41,14 @@ pub(super) fn force_clear(engine: &mut GuardEngine) -> Response {
             message: "no journal to clear".into(),
         };
     }
+    // Give a valid journal one last normal restoration attempt before an
+    // administrator chooses to discard any changes that still cannot restore.
+    engine.recover_open_journal();
+    if !engine.paths.journal_file.exists() {
+        return Response::Ack {
+            message: "final rollback completed; journal removed".into(),
+        };
+    }
     if let Err(e) = append_ignored_journal(&engine.paths.log_file, &engine.paths.journal_file) {
         return Response::Error {
             code: "FORCE_CLEAR_LOG_FAILED".into(),
@@ -83,7 +91,7 @@ mod tests {
     use crate::config::ServiceConfig;
     use crate::paths::GuardPaths;
     use radial_core::guard::{
-        Catalog, GameRef, GuardProfiles, Journal, JournalChange, ServiceStartKind,
+        Catalog, GameRef, GuardProfiles, Journal, JournalChange, JournalState,
     };
     use std::sync::{Arc, Mutex};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -114,8 +122,10 @@ mod tests {
             active_journal: None,
             session_counter: 0,
             active_game_exe: Arc::new(Mutex::new(None)),
+            manual_off_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             telemetry: None,
             agent_last_seen: None,
+            session_started: None,
         };
         (engine, dir)
     }
@@ -130,10 +140,12 @@ mod tests {
                 exe: "synthetic-test.exe".into(),
             },
         );
-        journal.changes.push(JournalChange::Service {
-            name: format!("RadialGuard_TestMissing_{}", std::process::id()),
-            original_start: ServiceStartKind::Auto,
-            was_running: true,
+        // An overlong value name is rejected by the registry API regardless of
+        // elevation, so this restore always fails and must stay retryable.
+        journal.changes.push(JournalChange::Registry {
+            key: r"SOFTWARE\Microsoft\Windows NT\CurrentVersion".into(),
+            value: "x".repeat(20_000),
+            original: Some(0),
         });
         journal
     }
@@ -171,6 +183,28 @@ mod tests {
     }
 
     #[test]
+    fn journal_persistence_keeps_the_previous_snapshot_as_backup() {
+        let (engine, dir) = test_engine();
+        let mut journal = un_restorable_journal();
+        engine.persist_journal(&journal).unwrap();
+        let first = fs::read(&engine.paths.journal_file).unwrap();
+        assert_eq!(
+            fs::read(engine.paths.journal_file.with_extension("json.bak")).unwrap(),
+            first
+        );
+
+        journal.state = JournalState::RolledBack;
+        engine.persist_journal(&journal).unwrap();
+        let current = fs::read(&engine.paths.journal_file).unwrap();
+        assert_ne!(current, first);
+        assert_eq!(
+            fs::read(engine.paths.journal_file.with_extension("json.bak")).unwrap(),
+            first
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn force_clear_logs_full_journal_and_requires_no_active_session() {
         let (mut engine, dir) = test_engine();
         let journal = un_restorable_journal();
@@ -181,8 +215,9 @@ mod tests {
         assert!(!engine.paths.journal_file.exists());
         let log = fs::read_to_string(&engine.paths.log_file).unwrap();
         assert!(log.contains("FORCE CLEAR ignored journal BEGIN"));
-        assert!(log.contains(&contents));
+        assert!(log.contains("synthetic-recovery-test"));
         assert!(log.contains("FORCE CLEAR ignored journal END"));
+        assert!(log.contains("STARTUP RECOVERY"));
 
         engine.active_journal = Some(journal);
         fs::write(&engine.paths.journal_file, "must remain").unwrap();
@@ -190,6 +225,32 @@ mod tests {
             matches!(force_clear(&mut engine), Response::Error { code, .. } if code == "SESSION_ACTIVE")
         );
         assert!(engine.paths.journal_file.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn force_clear_keeps_a_journal_when_final_rollback_is_successful() {
+        let (mut engine, dir) = test_engine();
+        let journal = Journal::new(
+            "empty-recovery-test".into(),
+            "2026-11-27T00:00:00Z".into(),
+            "balanced".into(),
+            GameRef {
+                pid: None,
+                exe: "synthetic-test.exe".into(),
+            },
+        );
+        fs::write(
+            &engine.paths.journal_file,
+            serde_json::to_vec(&journal).unwrap(),
+        )
+        .unwrap();
+
+        assert!(matches!(force_clear(&mut engine), Response::Ack { message } if message.contains("final rollback completed")));
+        assert!(!engine.paths.journal_file.exists());
+        assert!(fs::read_to_string(&engine.paths.log_file)
+            .unwrap()
+            .contains("GUARD OFF"));
         fs::remove_dir_all(dir).unwrap();
     }
 }

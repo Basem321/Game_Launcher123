@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -62,7 +63,9 @@ public partial class AppSettings
     [JsonPropertyName("GameGuardEnabled")]
     public bool GameGuardEnabled { get; set; } = false;
 
-    public bool HasMediaProxy => Uri.TryCreate(NormalizeProxyUrl(MediaProxyUrl), UriKind.Absolute, out Uri? _);
+    public bool HasMediaProxy =>
+        Uri.TryCreate(NormalizeProxyUrl(MediaProxyUrl), UriKind.Absolute, out Uri? uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     public static string NormalizeProxyUrl(string? value)
     {
@@ -87,8 +90,16 @@ public partial class AppSettings
         {
             if (!string.IsNullOrEmpty(value))
             {
-                IgdbClientSecret = UnprotectString(value);
-                if (!string.IsNullOrWhiteSpace(IgdbClientSecret)) IgdbCredentialsConfigured = true;
+                try
+                {
+                    IgdbClientSecret = UnprotectString(value);
+                    if (!string.IsNullOrWhiteSpace(IgdbClientSecret)) IgdbCredentialsConfigured = true;
+                }
+                catch (System.Security.Cryptography.CryptographicException error)
+                {
+                    IgdbClientSecret = "";
+                    Trace.TraceError($"Could not decrypt stored IGDB secret: {error.Message}");
+                }
             }
         }
     }
@@ -116,8 +127,16 @@ public partial class AppSettings
         {
             if (!string.IsNullOrEmpty(value))
             {
-                SteamGridDbApiKey = UnprotectString(value);
-                if (!string.IsNullOrWhiteSpace(SteamGridDbApiKey)) SteamGridDbKeyConfigured = true;
+                try
+                {
+                    SteamGridDbApiKey = UnprotectString(value);
+                    if (!string.IsNullOrWhiteSpace(SteamGridDbApiKey)) SteamGridDbKeyConfigured = true;
+                }
+                catch (System.Security.Cryptography.CryptographicException error)
+                {
+                    SteamGridDbApiKey = "";
+                    Trace.TraceError($"Could not decrypt stored SteamGridDB key: {error.Message}");
+                }
             }
         }
     }
@@ -142,6 +161,7 @@ public partial class AppSettings
 
     private static AppSettings? _instance;
     private static readonly object _lock = new();
+    private bool _blockSaveUntilCorruptSettingsAreBackedUp;
 
     public static AppSettings Current
     {
@@ -170,17 +190,90 @@ public partial class AppSettings
                 var settings = JsonSerializer.Deserialize<AppSettings>(json);
                 if (settings != null)
                 {
-                    LoadKeyFile(settings, settingsFile);
+                    bool migrateKeys = LoadKeyFile(settings, settingsFile);
                     ApplyDefaults(settings);
+                    bool legacyPlaintext = HasLegacyPlaintextCredentials(json);
+                    if (migrateKeys || legacyPlaintext)
+                        MigrateLegacyCredentials(settings, settingsFile, paths, migrateKeys);
                     return settings;
                 }
+                throw new JsonException("settings JSON was empty");
             }
         }
-        catch { }
+        catch (Exception error)
+        {
+            Trace.TraceError($"Could not load settings file '{settingsFile}': {error.Message}");
+            if (File.Exists(settingsFile) && !TryBackupCorruptSettings(settingsFile))
+            {
+                var protectedFallback = new AppSettings
+                {
+                    _blockSaveUntilCorruptSettingsAreBackedUp = true
+                };
+                bool migrateKeys = LoadKeyFile(protectedFallback, settingsFile);
+                ApplyDefaults(protectedFallback);
+                if (migrateKeys)
+                    MigrateLegacyCredentials(protectedFallback, settingsFile, paths, removeKeyFile: true);
+                return protectedFallback;
+            }
+        }
         var fallback = new AppSettings();
-        LoadKeyFile(fallback, settingsFile);
+        bool fallbackHasKeys = LoadKeyFile(fallback, settingsFile);
         ApplyDefaults(fallback);
+        if (fallbackHasKeys)
+            MigrateLegacyCredentials(fallback, settingsFile, paths, removeKeyFile: true);
         return fallback;
+    }
+
+    private static bool HasLegacyPlaintextCredentials(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return false;
+            return document.RootElement.EnumerateObject().Any(property =>
+                property.Name.Equals("IgdbClientSecret", StringComparison.OrdinalIgnoreCase) ||
+                property.Name.Equals("SteamGridDbApiKey", StringComparison.OrdinalIgnoreCase));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryBackupCorruptSettings(string settingsFile)
+    {
+        try
+        {
+            string backupPath = $"{settingsFile}.corrupt-{DateTime.UtcNow:yyyyMMddTHHmmssfff}-{Guid.NewGuid():N}.bak";
+            File.Copy(settingsFile, backupPath, overwrite: false);
+            Trace.TraceError($"Preserved unreadable settings in '{backupPath}'.");
+            return true;
+        }
+        catch (Exception error)
+        {
+            Trace.TraceError($"Could not back up unreadable settings '{settingsFile}': {error.Message}");
+            return false;
+        }
+    }
+
+    private static void MigrateLegacyCredentials(
+        AppSettings settings,
+        string settingsFile,
+        IAppPaths? paths,
+        bool removeKeyFile)
+    {
+        string keyFile = Path.Combine(Path.GetDirectoryName(settingsFile)!, "keys.json");
+        if (!settings.Save(paths)) return;
+        if (!removeKeyFile || !File.Exists(keyFile)) return;
+        try
+        {
+            File.Delete(keyFile);
+            Trace.TraceInformation("Migrated legacy keys.json credentials into DPAPI-protected settings.");
+        }
+        catch (Exception error)
+        {
+            Trace.TraceError($"Could not remove legacy plaintext keys.json after migration: {error.Message}");
+        }
     }
 
     /// <summary>Un-configured credentials fall back to the built-in defaults. Values the user
@@ -200,12 +293,13 @@ public partial class AppSettings
             settings.SteamGridDbApiKey = DefaultSteamGridDbApiKey;
     }
 
-    private static void LoadKeyFile(AppSettings settings, string settingsFile)
+    private static bool LoadKeyFile(AppSettings settings, string settingsFile)
     {
+        bool loadedAnyKey = false;
         try
         {
             string path = Path.Combine(Path.GetDirectoryName(settingsFile)!, "keys.json");
-            if (!File.Exists(path)) return;
+            if (!File.Exists(path)) return false;
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             JsonElement root = document.RootElement;
 
@@ -227,12 +321,17 @@ public partial class AppSettings
             if (!settings.IgdbCredentialsConfigured)
             {
                 string id = Read("igdbclientid", "twitchclientid", "clientid");
-                if (!string.IsNullOrWhiteSpace(id)) settings.IgdbClientId = id;
+                if (!string.IsNullOrWhiteSpace(id))
+                {
+                    settings.IgdbClientId = id;
+                    loadedAnyKey = true;
+                }
                 string secret = Read("igdbclientsecret", "twitchclientsecret", "clientsecret");
                 if (!string.IsNullOrWhiteSpace(secret))
                 {
                     settings.IgdbClientSecret = secret;
                     settings.IgdbCredentialsConfigured = true;
+                    loadedAnyKey = true;
                 }
             }
             if (!settings.SteamGridDbKeyConfigured)
@@ -242,10 +341,15 @@ public partial class AppSettings
                 {
                     settings.SteamGridDbApiKey = key;
                     settings.SteamGridDbKeyConfigured = true;
+                    loadedAnyKey = true;
                 }
             }
         }
-        catch { }
+        catch (Exception error)
+        {
+            Trace.TraceError($"Could not read legacy keys.json: {error.Message}");
+        }
+        return loadedAnyKey;
     }
 
     private static bool TryReadKey(JsonElement element, string[] names, out string value)
@@ -281,6 +385,11 @@ public partial class AppSettings
                     SteamGridDbKeyConfigured = true;
 
                 string settingsFile = SettingsFile(paths);
+                if (_blockSaveUntilCorruptSettingsAreBackedUp && File.Exists(settingsFile))
+                {
+                    Trace.TraceError($"Refusing to overwrite unreadable settings '{settingsFile}' because its backup could not be created.");
+                    return false;
+                }
                 string? dir = Path.GetDirectoryName(settingsFile);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
@@ -290,12 +399,13 @@ public partial class AppSettings
                     WriteIndented = true,
                     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
                 });
-                File.WriteAllText(settingsFile, json);
+                AtomicFile.WriteAllText(settingsFile, json);
+                _blockSaveUntilCorruptSettingsAreBackedUp = false;
                 return true;
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Failed to save settings: {ex.Message}");
+                Trace.TraceError($"Failed to save settings: {ex.Message}");
                 return false;
             }
         }

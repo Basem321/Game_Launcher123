@@ -32,11 +32,7 @@ impl NameNormalizer {
             return String::new();
         }
         let mut s = name.to_lowercase().replace(['™', '®', '©'], "");
-        if let Some(idx) = s.find(" for ") {
-            if idx > 0 {
-                s.truncate(idx);
-            }
-        }
+        strip_known_for_suffix(&mut s);
         // Strip punctuation to spaces for word-boundary phrase matching, keeping apostrophes for collector's
         let cleaned_words = strip_edition_words(&s);
         let filtered: String = cleaned_words
@@ -69,6 +65,17 @@ impl NameNormalizer {
             return String::new();
         }
         name.replace(['™', '®', '©'], "").trim().to_string()
+    }
+}
+
+fn strip_known_for_suffix(name: &mut String) {
+    let Some(index) = name.find(" for ") else {
+        return;
+    };
+    let suffix = name[index + " for ".len()..].trim_start();
+    let first = suffix.split_whitespace().next().unwrap_or_default();
+    if matches!(first, "account" | "windows" | "pc") {
+        name.truncate(index);
     }
 }
 

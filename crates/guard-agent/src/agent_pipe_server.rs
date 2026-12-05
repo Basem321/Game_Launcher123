@@ -7,16 +7,16 @@ use radial_ipc::{
     PROTOCOL_VERSION,
 };
 use std::ffi::OsStr;
-use std::fs::File;
+use std::io::{self, Read, Write};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::FromRawHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, LocalFree, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, INVALID_HANDLE_VALUE,
+    LocalFree, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -25,12 +25,20 @@ use windows::Win32::Security::{
     GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
     TOKEN_USER,
 };
-use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+use windows::Win32::Storage::FileSystem::{
+    ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX,
+};
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{
+    CreateEventW, GetCurrentProcess, OpenProcessToken, ResetEvent, WaitForSingleObject,
+};
+
+const PIPE_IO_TIMEOUT_MS: u32 = 5_000;
+const PIPE_STOP_POLL_MS: u32 = 200;
 
 pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
@@ -42,12 +50,8 @@ pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::
                     continue;
                 }
             };
-            let connected = match unsafe { ConnectNamedPipe(pipe, None) } {
-                Ok(()) => true,
-                Err(e) => e.code() == ERROR_PIPE_CONNECTED.into(),
-            };
-            if connected {
-                handle_client(pipe, &status);
+            if connect_pipe(pipe, &stop) {
+                handle_client(pipe, &status, &stop);
                 unsafe {
                     let _ = DisconnectNamedPipe(pipe);
                 }
@@ -59,11 +63,51 @@ pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::
     })
 }
 
-fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>) {
-    let mut file = std::mem::ManuallyDrop::new(unsafe {
-        File::from_raw_handle(pipe.0 as std::os::windows::io::RawHandle)
-    });
-    let response = match read_request_frame(&mut *file) {
+fn connect_pipe(pipe: HANDLE, stop: &AtomicBool) -> bool {
+    let event = match unsafe { CreateEventW(None, true, false, None) } {
+        Ok(event) => event,
+        Err(_) => return false,
+    };
+    let mut overlapped = OVERLAPPED {
+        hEvent: event,
+        ..Default::default()
+    };
+    unsafe { let _ = ResetEvent(event); }
+    let connected = match unsafe { ConnectNamedPipe(pipe, Some(&mut overlapped)) } {
+        Ok(()) => true,
+        Err(e) if e.code() == ERROR_PIPE_CONNECTED.into() => true,
+        Err(e) if e.code() == ERROR_IO_PENDING.into() => loop {
+            if stop.load(Ordering::Relaxed) {
+                unsafe {
+                    let _ = CancelIoEx(pipe, Some(&overlapped));
+                    let _ = WaitForSingleObject(event, PIPE_IO_TIMEOUT_MS);
+                }
+                let mut transferred = 0u32;
+                unsafe { let _ = GetOverlappedResult(pipe, &overlapped, &mut transferred, false); }
+                break false;
+            }
+            if unsafe { WaitForSingleObject(event, PIPE_STOP_POLL_MS) }.0 == WAIT_OBJECT_0.0 {
+                let mut transferred = 0u32;
+                break unsafe { GetOverlappedResult(pipe, &overlapped, &mut transferred, false) }
+                    .is_ok();
+            }
+        },
+        Err(_) => false,
+    };
+    unsafe { let _ = CloseHandle(event); }
+    connected
+}
+
+fn handle_client(
+    pipe: HANDLE,
+    status: &Arc<Mutex<AgentStatus>>,
+    stop: &Arc<AtomicBool>,
+) {
+    let mut stream = match AgentPipeStream::new(pipe, Arc::clone(stop)) {
+        Ok(stream) => stream,
+        Err(_) => return,
+    };
+    let response = match read_request_frame(&mut stream) {
         Ok(envelope) if envelope.v != PROTOCOL_VERSION => Response::Error {
             code: "BAD_VERSION".into(),
             msg: format!("unsupported protocol version {}", envelope.v),
@@ -73,11 +117,19 @@ fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>) {
                 code: "BAD_REQUEST".into(),
                 msg: reason.into(),
             },
+            Ok(()) if !is_client_allowed(&envelope.kind) => Response::Error {
+                code: "FORBIDDEN_REQUEST".into(),
+                msg: "request is not allowed through the user-session agent".into(),
+            },
             Ok(()) => {
-                if matches!(envelope.kind, Request::GameStarted { .. }) {
+                let request = enforce_configured_profile(
+                    envelope.kind,
+                    &configured_profile(status),
+                );
+                if matches!(request, Request::GameStarted { .. }) {
                     crate::tray::close_owned_launcher_ui();
                 }
-                match send_request(envelope.kind) {
+                match send_request(request) {
                     Ok(response) => {
                         refresh_agent_status(status, &response);
                         response
@@ -94,7 +146,154 @@ fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>) {
             msg: format!("invalid IPC frame: {e}"),
         },
     };
-    let _ = write_frame(&mut *file, &response);
+    let _ = write_frame(&mut stream, &response);
+}
+
+fn configured_profile(status: &Arc<Mutex<AgentStatus>>) -> String {
+    let state = status.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if state.profile.trim().is_empty() {
+        String::from("balanced")
+    } else {
+        state.profile.clone()
+    }
+}
+
+fn enforce_configured_profile(request: Request, profile: &str) -> Request {
+    match request {
+        Request::GameStarted { exe_hint, .. } => Request::GameStarted {
+            exe_hint,
+            profile: profile.to_owned(),
+        },
+        other => other,
+    }
+}
+
+/// Overlapped client I/O so idle or partial frames cannot keep the agent alive
+/// after shutdown has been requested.
+struct AgentPipeStream {
+    handle: HANDLE,
+    event: HANDLE,
+    stop: Arc<AtomicBool>,
+}
+
+impl AgentPipeStream {
+    fn new(handle: HANDLE, stop: Arc<AtomicBool>) -> windows::core::Result<Self> {
+        let event = unsafe { CreateEventW(None, true, false, None) }?;
+        Ok(Self { handle, event, stop })
+    }
+
+    fn read_bytes(&self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut overlapped = OVERLAPPED {
+            hEvent: self.event,
+            ..Default::default()
+        };
+        let mut transferred = 0u32;
+        unsafe { let _ = ResetEvent(self.event); }
+        let started = unsafe {
+            ReadFile(
+                self.handle,
+                Some(buffer),
+                Some(&mut transferred),
+                Some(&mut overlapped),
+            )
+        };
+        self.complete_io(started, &mut overlapped, transferred)
+    }
+
+    fn write_bytes(&self, buffer: &[u8]) -> io::Result<usize> {
+        let mut overlapped = OVERLAPPED {
+            hEvent: self.event,
+            ..Default::default()
+        };
+        let mut transferred = 0u32;
+        unsafe { let _ = ResetEvent(self.event); }
+        let started = unsafe {
+            WriteFile(
+                self.handle,
+                Some(buffer),
+                Some(&mut transferred),
+                Some(&mut overlapped),
+            )
+        };
+        self.complete_io(started, &mut overlapped, transferred)
+    }
+
+    fn complete_io(
+        &self,
+        started: windows::core::Result<()>,
+        overlapped: &mut OVERLAPPED,
+        transferred: u32,
+    ) -> io::Result<usize> {
+        match started {
+            Ok(()) => return Ok(transferred as usize),
+            Err(error) if error.code() == ERROR_IO_PENDING.into() => {}
+            Err(error) => return Err(io::Error::other(format!("agent pipe I/O failed: {error}"))),
+        }
+
+        let deadline = Instant::now() + Duration::from_millis(PIPE_IO_TIMEOUT_MS as u64);
+        loop {
+            if self.stop.load(Ordering::Relaxed) {
+                self.cancel_io(overlapped);
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "agent stop requested"));
+            }
+            if unsafe { WaitForSingleObject(self.event, PIPE_STOP_POLL_MS) }.0 == WAIT_OBJECT_0.0 {
+                let mut done = 0u32;
+                unsafe { GetOverlappedResult(self.handle, overlapped, &mut done, false) }
+                    .map_err(|error| {
+                        io::Error::other(format!("agent pipe I/O completion failed: {error}"))
+                    })?;
+                return Ok(done as usize);
+            }
+            if Instant::now() >= deadline {
+                self.cancel_io(overlapped);
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "agent pipe I/O timed out"));
+            }
+        }
+    }
+
+    fn cancel_io(&self, overlapped: &OVERLAPPED) {
+        unsafe {
+            let _ = CancelIoEx(self.handle, Some(overlapped));
+            let _ = WaitForSingleObject(self.event, PIPE_IO_TIMEOUT_MS);
+        }
+        let mut transferred = 0u32;
+        unsafe { let _ = GetOverlappedResult(self.handle, overlapped, &mut transferred, false); }
+    }
+}
+
+impl Drop for AgentPipeStream {
+    fn drop(&mut self) {
+        unsafe { let _ = CloseHandle(self.event); }
+    }
+}
+
+impl Read for AgentPipeStream {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.read_bytes(buffer)
+    }
+}
+
+impl Write for AgentPipeStream {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.write_bytes(buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Requests the user-session agent may relay to the SYSTEM service. Privileged
+/// maintenance and mutation requests stay service-only.
+fn is_client_allowed(req: &Request) -> bool {
+    matches!(
+        req,
+        Request::GameStarted { .. }
+            | Request::Off
+            | Request::Status
+            | Request::DryRun { .. }
+            | Request::GetMetrics
+    )
 }
 
 fn refresh_agent_status(status: &Arc<Mutex<AgentStatus>>, response: &Response) {
@@ -182,7 +381,7 @@ fn create_pipe() -> Result<HANDLE, String> {
     let pipe = unsafe {
         CreateNamedPipeW(
             PCWSTR(name.as_ptr()),
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             MAX_FRAME_BYTES as u32,
@@ -247,4 +446,50 @@ fn current_user_sid() -> Result<String, String> {
         let _ = CloseHandle(token);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{enforce_configured_profile, is_client_allowed};
+    use radial_ipc::Request;
+
+    #[test]
+    fn agent_relays_only_user_facing_requests() {
+        assert!(is_client_allowed(&Request::Status));
+        assert!(is_client_allowed(&Request::GetMetrics));
+        assert!(is_client_allowed(&Request::Off));
+        assert!(is_client_allowed(&Request::DryRun {
+            profile: "balanced".into()
+        }));
+        assert!(is_client_allowed(&Request::GameStarted {
+            exe_hint: "game.exe".into(),
+            profile: "balanced".into()
+        }));
+
+        assert!(!is_client_allowed(&Request::Recover));
+        assert!(!is_client_allowed(&Request::RecoverForceClear));
+        assert!(!is_client_allowed(&Request::AddUserProtected {
+            exe: "game.exe".into()
+        }));
+        assert!(!is_client_allowed(&Request::AddUserThrottle {
+            exe: "game.exe".into(),
+            kbps: 64
+        }));
+        assert!(!is_client_allowed(&Request::AgentHeartbeat));
+    }
+
+    #[test]
+    fn launcher_profile_is_overridden_by_the_agent_configuration() {
+        let request = Request::GameStarted {
+            exe_hint: "game.exe".into(),
+            profile: "balanced".into(),
+        };
+        assert_eq!(
+            enforce_configured_profile(request, "aggressive"),
+            Request::GameStarted {
+                exe_hint: "game.exe".into(),
+                profile: "aggressive".into(),
+            }
+        );
+    }
 }

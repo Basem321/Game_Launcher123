@@ -4,8 +4,10 @@ Fortnite-style radial game launcher in .NET 8 (WPF code-only + WebView2). Design
 
 ## Essential Commands
 - Build: `dotnet build -c Release` (must always have 0 errors, 0 new warnings)
-- Test: `dotnet test -c Release` (140+ tests must all pass)
+- Test: `dotnet test -c Release` (260+ tests must all pass)
 - Single-File Publish: `powershell -ExecutionPolicy Bypass -File .\build.ps1`
+- Rust build: `cargo build --workspace --release`
+- Rust test: `cargo test --workspace --release`
 
 ## Mascot diagnostics
 - Automated UI/WebView2 checks must use `--mascot-hidden-test --mascot-offscreen-probe`; this places the window outside the virtual desktop and sets `WS_EX_NOACTIVATE`.
@@ -23,6 +25,10 @@ Fortnite-style radial game launcher in .NET 8 (WPF code-only + WebView2). Design
 - `assets/`: Static web resources (`web/hero.html`), sound effects (`sounds/`), and app icon (`app.ico`).
 - `docs/`: Architecture guides (`ARCHITECTURE.md`), codemap (`CODEMAP.md`), refactor plan, and screenshots.
 - `tests/`: Mirrors `src/` (`Core/`, `Discovery/`, `Media/`, `Infrastructure/`) + architecture reflection guard tests.
+- `crates/core/`: Rust contracts, models, naming, parsing, wheel math, and Guard policy/journal logic.
+- `crates/discovery/` and `crates/media/`: Rust game providers and media pipeline.
+- `crates/guard-service/`, `crates/guard-agent/`, `crates/guard-cli/`: Optional Rust Game Guard service, user-session agent, and CLI.
+- `crates/launcher-ui/`: Rust/Tauri launcher UI; disabled by default unless explicitly enabled in feature settings.
 
 ## Rules for Modifications
 1. **Behavioral Invariance**: Never alter game launch behavior, asset loading paths, or user data formats.
@@ -30,3 +36,4 @@ Fortnite-style radial game launcher in .NET 8 (WPF code-only + WebView2). Design
 3. **Layer Separation**: Never add WPF/Registry references to `Core/`, and never expose WPF controls from `Media/`.
 4. **Secrets Privacy**: Never log, hardcode, or commit API keys. Use untracked `Secrets.cs`.
 5. **Continuous Verification**: Run `dotnet test -c Release` after every single modification before committing.
+6. For Rust changes, also run the affected crate's `cargo test -p <crate> --release`; run `cargo test --workspace --release` for cross-crate or protocol changes.

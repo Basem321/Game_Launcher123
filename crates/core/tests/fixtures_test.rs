@@ -262,6 +262,10 @@ fn wheel_fixture_matches_rust() {
         let plan = SpinPlanner::plan_spin(c.slice_count, c.expected_target, c.duration_seconds);
         assert_eq!(plan.target_slice, c.expected_target);
         assert_eq!(plan.steps.len(), c.expected_steps);
+        if plan.steps.is_empty() {
+            assert_eq!(plan.total_duration_seconds, 0.0);
+            continue;
+        }
         assert_eq!(plan.steps.last().unwrap().slice_index, c.expected_target);
         assert!((plan.total_duration_seconds - c.duration_seconds).abs() < 1e-3);
     }

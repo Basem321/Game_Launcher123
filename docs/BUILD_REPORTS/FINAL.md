@@ -1,5 +1,7 @@
 # Final Build & Verification Report (Phase F)
 
+> **Historical snapshot:** This report records the Phase F run on 2026-12-02. It is not the current test count or current source-size audit. The 2026-12-05 review addendum is in `Game_Launcher123_Review_Report.md`; current verification is .NET 260/260 and Rust workspace 150/150. `cargo clippy --workspace --all-targets -- -D warnings` passes. The workspace-wide `cargo fmt --check` still reports formatting diffs across the workspace.
+
 - **Date:** 2026-12-02
 - **Branch:** `build/all-phases` (`git remote -v`: `0` remotes)
 - **Overall Status:** VERIFIED_OFFLINE (all automated builds, unit/parity tests, clippy, PowerShell AST checks, and static audits pass; live elevated & interactive desktop checks remain in `LIVE_CHECKLIST.md` and `PENDING_APPROVALS.md`)

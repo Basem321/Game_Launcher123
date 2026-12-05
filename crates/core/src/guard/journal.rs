@@ -98,6 +98,9 @@ impl Journal {
                 remaining.push(change.clone());
             }
         }
+        // `remaining` was collected in rollback order; store it in application
+        // order so the next `rollback_order` pass retries LIFO rather than FIFO.
+        remaining.reverse();
         self.changes = remaining;
         self.state = if errors.is_empty() {
             JournalState::RolledBack
@@ -189,5 +192,45 @@ mod tests {
         assert_eq!(j.state, JournalState::Open);
         assert_eq!(j.changes.len(), 1);
         assert!(matches!(j.changes[0], JournalChange::QosPolicy { .. }));
+    }
+
+    #[test]
+    fn failed_rollback_retries_in_lifo_order_not_fifo() {
+        let mut j = Journal::new(
+            "sess-3".into(),
+            "2026-11-27T12:00:00Z".into(),
+            "balanced".into(),
+            GameRef {
+                pid: Some(4120),
+                exe: "game.exe".into(),
+            },
+        );
+        j.changes.push(JournalChange::Registry {
+            key: "HKLM\\A".into(),
+            value: "First".into(),
+            original: Some(1),
+        });
+        j.changes.push(JournalChange::Registry {
+            key: "HKLM\\B".into(),
+            value: "Second".into(),
+            original: Some(2),
+        });
+
+        let mut first_pass = Vec::new();
+        j.rollback_with(|change| {
+            first_pass.push(change.clone());
+            Err("transient".into())
+        });
+        assert!(matches!(first_pass[0], JournalChange::Registry { ref value, .. } if value == "Second"));
+        assert!(matches!(first_pass[1], JournalChange::Registry { ref value, .. } if value == "First"));
+
+        let mut retry_pass = Vec::new();
+        j.rollback_with(|change| {
+            retry_pass.push(change.clone());
+            Ok(())
+        });
+        assert!(matches!(retry_pass[0], JournalChange::Registry { ref value, .. } if value == "Second"));
+        assert!(matches!(retry_pass[1], JournalChange::Registry { ref value, .. } if value == "First"));
+        assert!(j.changes.is_empty());
     }
 }

@@ -3,6 +3,14 @@
 use crate::models::ItemConfig;
 use std::f64::consts::PI;
 
+// Interaction envelope kept in parity with the C# wheel implementation.
+const HIT_TEST_OUTER_TOLERANCE: f64 = 64.0;
+const FRANCHISE_INNER_TOLERANCE: f64 = 6.0;
+const FRANCHISE_OUTER_TOLERANCE: f64 = 62.0;
+const FAN_DEGREES_PER_CHILD: f64 = 11.0;
+const MINIMUM_FAN_DEGREES: f64 = 26.0;
+const MAXIMUM_FAN_DEGREES: f64 = 68.0;
+
 pub struct WheelGeometry;
 
 impl WheelGeometry {
@@ -39,7 +47,7 @@ impl WheelGeometry {
         let dx = px - cx;
         let dy = py - cy;
         let dist = (dx * dx + dy * dy).sqrt();
-        if count <= 0 || dist < dead_zone || dist > outer_radius + 64.0 {
+        if count <= 0 || dist < dead_zone || dist > outer_radius + HIT_TEST_OUTER_TOLERANCE {
             return -1;
         }
         let a = dy.atan2(dx) * 180.0 / PI;
@@ -52,7 +60,8 @@ impl WheelGeometry {
     }
 
     pub fn fan_span(child_count: i32) -> f64 {
-        (f64::from(child_count) * 11.0).clamp(26.0, 68.0)
+        (f64::from(child_count) * FAN_DEGREES_PER_CHILD)
+            .clamp(MINIMUM_FAN_DEGREES, MAXIMUM_FAN_DEGREES)
     }
 
     pub fn fan_child_angle(parent_angle: f64, fan: f64, m: i32, j: i32) -> f64 {
@@ -75,7 +84,9 @@ impl WheelGeometry {
         let dx = px - cx;
         let dy = py - cy;
         let distance = (dx * dx + dy * dy).sqrt();
-        if distance < outer_radius + 6.0 || distance > outer_radius + 62.0 {
+        if distance < outer_radius + FRANCHISE_INNER_TOLERANCE
+            || distance > outer_radius + FRANCHISE_OUTER_TOLERANCE
+        {
             return None;
         }
 

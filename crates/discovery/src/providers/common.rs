@@ -46,19 +46,85 @@ pub fn child_dirs(path: &Path) -> Vec<PathBuf> {
 
 pub fn top_level_exe(path: &Path) -> Option<PathBuf> {
     let entries = std::fs::read_dir(path).ok()?;
-    entries.filter_map(Result::ok).map(|entry| entry.path()).find(|entry| {
-        entry.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) && !is_helper_exe(entry)
-    })
+    select_primary_exe(entries.filter_map(Result::ok).map(|entry| entry.path()).collect(), None)
 }
 
 pub fn first_exe(path: &Path, one_level: bool) -> Option<PathBuf> {
-    top_level_exe(path).or_else(|| one_level.then(|| child_dirs(path).into_iter().find_map(|child| top_level_exe(&child))).flatten())
+    let mut candidates = exe_files(path);
+    if one_level {
+        for child in child_dirs(path) {
+            candidates.extend(exe_files(&child));
+        }
+    }
+    select_primary_exe(candidates, Some(path.file_name()?.to_str()?))
+}
+
+pub fn primary_game_exe(path: &Path, game_name: &str) -> Option<PathBuf> {
+    let mut candidates = exe_files(path);
+    let mut binary_dirs = vec![path.join("Binaries").join("Win64")];
+    binary_dirs.extend(child_dirs(path).into_iter().map(|child| child.join("Binaries").join("Win64")));
+    for binary_dir in binary_dirs {
+        if let Ok(entries) = std::fs::read_dir(binary_dir) {
+            candidates.extend(entries.filter_map(Result::ok).map(|entry| entry.path()).filter(|exe| {
+                exe.file_name().and_then(|name| name.to_str())
+                    .is_some_and(|name| name.to_ascii_lowercase().ends_with("-shipping.exe"))
+            }));
+        }
+    }
+    select_primary_exe(candidates, Some(game_name))
+}
+
+fn exe_files(path: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|entry| entry.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")))
+        .collect()
+}
+
+pub fn select_primary_exe(mut candidates: Vec<PathBuf>, preferred_name: Option<&str>) -> Option<PathBuf> {
+    let preferred = normalize_name(preferred_name.unwrap_or_default());
+    candidates.retain(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) && !is_helper_exe(path));
+    candidates.sort_by(|left, right| {
+        let score = |path: &Path| {
+            let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or_default();
+            let normalized_stem = normalize_name(stem);
+            let shipping = is_shipping_binary(path);
+            let name_match = !preferred.is_empty() && normalized_stem.starts_with(&preferred);
+            let non_launcher = !stem.to_ascii_lowercase().contains("launcher");
+            let size = path.metadata().map(|metadata| metadata.len()).unwrap_or_default();
+            (shipping, name_match, non_launcher, size)
+        };
+        let left_score = score(left);
+        let right_score = score(right);
+        right_score.cmp(&left_score).then_with(|| {
+            left.to_string_lossy().to_lowercase().cmp(&right.to_string_lossy().to_lowercase())
+        })
+    });
+    candidates.into_iter().next()
+}
+
+fn normalize_name(value: &str) -> String {
+    value.chars().filter(|character| character.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+fn is_shipping_binary(path: &Path) -> bool {
+    let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let shipping_name = stem.ends_with("-win64-shipping") || stem.ends_with("-shipping");
+    shipping_name && path.to_string_lossy().replace('\\', "/").to_ascii_lowercase().contains("/binaries/win64/")
 }
 
 pub fn is_helper_exe(path: &Path) -> bool {
-    let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
-    ["unins", "uninstall", "crashreport", "crash_report", "crashhandler", "dxsetup", "vcredist", "easyanticheat", "installer"]
-        .iter().any(|part| stem.contains(part))
+    let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+    stem.starts_with("unins") || stem.starts_with("uninstall") || stem.contains("crashhandler") ||
+        stem.starts_with("crashreport") || stem.starts_with("bugreport") || stem.starts_with("crashpad") ||
+        stem.starts_with("vcredist") || stem.starts_with("easyanticheat") || stem.starts_with("battleye") ||
+        stem.starts_with("beservice") || stem.starts_with("belauncher") ||
+        ["dxsetup", "dxwebsetup", "setup", "install", "touchup", "cleanup", "quicksfv", "repair", "updater", "patcher", "helper"]
+            .iter().any(|name| stem == *name || stem.ends_with(name)) ||
+        stem.ends_with("_helper") || stem.ends_with("-helper")
 }
 
 pub fn path_string(path: &Path) -> String { path.to_string_lossy().into_owned() }

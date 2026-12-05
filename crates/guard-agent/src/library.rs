@@ -1,14 +1,21 @@
 //! Read-only loader for RadialLauncher's `library.json` and optional user `guard.json`.
 
-use radial_core::guard::ProtectedList;
+use crate::scorer::{START_DEBOUNCE, STOP_DEBOUNCE};
+use radial_core::guard::{GuardProfiles, ProtectedList};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+pub const DEFAULT_DETECT_DELAY: Duration = START_DEBOUNCE;
+pub const DEFAULT_RESTORE_DELAY: Duration = STOP_DEBOUNCE;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct DetectedGameEntry {
+    #[serde(default)]
+    source: Option<String>,
     #[serde(default)]
     launch_target: Option<String>,
     #[serde(default)]
@@ -19,6 +26,7 @@ struct DetectedGameEntry {
 
 #[derive(Debug, Clone, Deserialize)]
 struct LibraryV2Wrapper {
+    schema: u32,
     #[serde(default)]
     games: Vec<DetectedGameEntry>,
 }
@@ -74,7 +82,7 @@ impl KnownGames {
     pub fn from_library_json(raw: &str) -> Self {
         let entries = if raw.trim_start().starts_with('{') {
             serde_json::from_str::<LibraryV2Wrapper>(raw)
-                .map(|w| w.games)
+                .map(|w| if w.schema == 2 { w.games } else { Vec::new() })
                 .unwrap_or_default()
         } else {
             serde_json::from_str::<Vec<DetectedGameEntry>>(raw).unwrap_or_default()
@@ -84,7 +92,16 @@ impl KnownGames {
         }
         let mut out = Self::default();
         for entry in entries {
-            for p in [entry.exe_path.as_deref(), entry.launch_target.as_deref()]
+            let url_shortcut = entry
+                .source
+                .as_deref()
+                .is_some_and(|source| source.eq_ignore_ascii_case("FolderScan"))
+                && entry
+                    .launch_target
+                    .as_deref()
+                    .is_some_and(|target| target.contains("://"));
+            let exe_path = (!url_shortcut).then_some(entry.exe_path.as_deref()).flatten();
+            for p in [exe_path, entry.launch_target.as_deref()]
                 .into_iter()
                 .flatten()
             {
@@ -109,10 +126,11 @@ impl KnownGames {
         }
         if let Some(p) = full_path {
             let norm_path = ProtectedList::normalize_path(p);
-            return self
-                .install_dirs
-                .iter()
-                .any(|d| norm_path.starts_with(d.as_str()));
+            return self.install_dirs.iter().any(|dir| {
+                let normalized_dir = dir.trim_end_matches('/');
+                norm_path == normalized_dir
+                    || norm_path.starts_with(&format!("{normalized_dir}/"))
+            });
         }
         false
     }
@@ -142,6 +160,45 @@ pub fn launcher_data_dir() -> Option<PathBuf> {
 
 pub fn user_prefs_path() -> Option<PathBuf> {
     launcher_data_dir().map(|p| p.join("guard.json"))
+}
+
+/// Resolves profile timing from the service-owned `profiles.json`, falling
+/// back to the documented 8s detect / 30s restore defaults.
+pub fn profile_delays(profile: &str) -> (Duration, Duration) {
+    let Some(dir) = guard_data_dir() else {
+        return (DEFAULT_DETECT_DELAY, DEFAULT_RESTORE_DELAY);
+    };
+    profile_delays_from_file(&dir.join("profiles.json"), profile)
+}
+
+fn profile_delays_from_file(path: &Path, profile: &str) -> (Duration, Duration) {
+    let defaults = (DEFAULT_DETECT_DELAY, DEFAULT_RESTORE_DELAY);
+    let Ok(raw) = fs::read_to_string(path) else {
+        return defaults;
+    };
+    let Ok(profiles) = serde_json::from_str::<GuardProfiles>(&raw) else {
+        return defaults;
+    };
+    let Some(resolved) = profiles.resolve(profile) else {
+        return defaults;
+    };
+    (
+        Duration::from_secs(u64::from(resolved.detect_delay_s)),
+        Duration::from_secs(u64::from(resolved.restore_delay_s)),
+    )
+}
+
+/// Returns `%ProgramData%\RadialGuard` (or `RADIAL_GUARD_DATA_DIR` when set).
+pub fn guard_data_dir() -> Option<PathBuf> {
+    std::env::var_os("RADIAL_GUARD_DATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("ProgramData")
+                .map(PathBuf::from)
+                .or_else(|| Some(PathBuf::from(r"C:\ProgramData")))
+                .map(|p| p.join("RadialGuard"))
+        })
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -219,6 +276,66 @@ mod tests {
         let games_v2 = KnownGames::from_library_json(v2_json);
         assert!(games_v2.is_discovered_exe("GameTwo.exe", None));
         assert!(games_v2.is_discovered_exe("Other.exe", Some("C:/Games/Game Two/Other.exe")));
+        assert!(!games_v2.is_discovered_exe("Other.exe", Some("C:/Games/Game Two Backup/Other.exe")));
+    }
+
+    #[test]
+    fn library_v2_requires_the_supported_schema_version() {
+        let games = r#"[{"Name":"Game","InstallDir":"C:\\Games\\Game","ExePath":"C:\\Games\\Game\\Game.exe"}]"#;
+        assert!(KnownGames::from_library_json(&format!(r#"{{"schema":1,"games":{games}}}"#))
+            .exe_names
+            .is_empty());
+        assert!(KnownGames::from_library_json(&format!(r#"{{"games":{games}}}"#))
+            .exe_names
+            .is_empty());
+    }
+
+    #[test]
+    fn url_shortcut_icon_executable_is_not_treated_as_a_game_executable() {
+        let raw = r#"[{"Name":"Game","Source":"FolderScan","LaunchTarget":"steam://rungameid/1001","ExePath":"C:\\Program Files\\Steam\\Steam.exe"}]"#;
+        let games = KnownGames::from_library_json(raw);
+        assert!(!games.is_discovered_exe("Steam.exe", None));
+    }
+
+    #[test]
+    fn profile_delays_come_from_resolved_profiles_file() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit")
+            .join(format!("guard-profile-delays-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("profiles.json");
+        fs::write(
+            &path,
+            r#"{
+                "profiles": {
+                    "base": {
+                        "detect_delay_s": 3,
+                        "restore_delay_s": 12
+                    },
+                    "quick": {
+                        "inherits": "base",
+                        "detect_delay_s": 1,
+                        "restore_delay_s": 30
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            profile_delays_from_file(&path, "quick"),
+            (Duration::from_secs(1), Duration::from_secs(30))
+        );
+        assert_eq!(
+            profile_delays_from_file(&path, "base"),
+            (Duration::from_secs(3), Duration::from_secs(12))
+        );
+        assert_eq!(
+            profile_delays_from_file(&path, "missing"),
+            (DEFAULT_DETECT_DELAY, DEFAULT_RESTORE_DELAY)
+        );
+
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

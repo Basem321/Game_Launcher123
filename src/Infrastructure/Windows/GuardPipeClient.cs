@@ -2,6 +2,8 @@
 using System;
 using System.IO;
 using System.IO.Pipes;
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -17,6 +19,7 @@ public static class GuardPipeClient
 {
     private const string PipeName = "RadialGuardAgent";
     private const int ConnectTimeoutMs = 500;
+    private const int IoTimeoutMs = 2_000;
     private const int MaxFrameBytes = 64 * 1024;
 
     /// <summary>Notifies Guard that a game was launched.</summary>
@@ -42,34 +45,44 @@ public static class GuardPipeClient
     {
         try
         {
-            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut);
+            if (json.Length == 0 || json.Length > MaxFrameBytes) return;
+            using var pipe = new NamedPipeClientStream(
+                ".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             pipe.Connect(ConnectTimeoutMs);
-            if (json.Length > MaxFrameBytes) return;
-            byte[] lenBytes = BitConverter.GetBytes((uint)json.Length);
+            pipe.ReadTimeout = IoTimeoutMs;
+            pipe.WriteTimeout = IoTimeoutMs;
+            byte[] lenBytes = new byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(lenBytes, (uint)json.Length);
             pipe.Write(lenBytes, 0, 4);
             pipe.Write(json, 0, json.Length);
             pipe.Flush();
             // Read the ack (best effort — we don't use the result).
             byte[] ackLen = new byte[4];
-            if (pipe.Read(ackLen, 0, 4) == 4)
+            if (ReadExactly(pipe, ackLen, ackLen.Length))
             {
-                int len = BitConverter.ToInt32(ackLen, 0);
+                uint len = BinaryPrimitives.ReadUInt32LittleEndian(ackLen);
                 if (len > 0 && len <= MaxFrameBytes)
                 {
-                    byte[] ackBody = new byte[len];
-                    int read = 0;
-                    while (read < len)
-                    {
-                        int n = pipe.Read(ackBody, read, len - read);
-                        if (n == 0) break;
-                        read += n;
-                    }
+                    byte[] ackBody = new byte[(int)len];
+                    _ = ReadExactly(pipe, ackBody, ackBody.Length);
                 }
             }
         }
-        catch
+        catch (Exception error)
         {
-            // Guard service may not be installed or running — this is fine.
+            Trace.TraceWarning($"Optional Guard IPC request failed ({error.GetType().Name}): {error.Message}");
         }
+    }
+
+    private static bool ReadExactly(Stream stream, byte[] buffer, int count)
+    {
+        int offset = 0;
+        while (offset < count)
+        {
+            int read = stream.Read(buffer, offset, count - offset);
+            if (read == 0) return false;
+            offset += read;
+        }
+        return true;
     }
 }

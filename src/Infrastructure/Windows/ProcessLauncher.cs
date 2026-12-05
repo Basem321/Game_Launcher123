@@ -3,6 +3,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using RadialLauncher.Core.Naming;
 using RadialLauncher.Core.Models;
 
 namespace RadialLauncher.Infrastructure.Windows;
@@ -12,14 +13,7 @@ public static class ProcessLauncher
 {
     public static bool IsHelperExecutable(string? exePath)
     {
-        if (string.IsNullOrEmpty(exePath)) return true;
-        string fn = Path.GetFileName(exePath).ToLowerInvariant();
-        return fn.Contains("unins") || fn.Contains("crash") || fn.Contains("report") ||
-               fn.Contains("setup") || fn.Contains("installer") || fn.Contains("touchup") ||
-               fn.Contains("cleanup") || fn.Contains("update") || fn.Contains("patch") ||
-               fn.Contains("redist") || fn.Contains("dxsetup") || fn.Contains("vcredist") ||
-               fn.Contains("easyanticheat") || fn.Contains("battleye") || fn.Contains("helper") ||
-               fn.Contains("agent");
+        return ExecutableClassifier.IsHelperExecutable(exePath);
     }
 
     public static string? FindExecutableInFolder(string? dir)
@@ -27,15 +21,17 @@ public static class ProcessLauncher
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
         try
         {
-            var exes = Directory.GetFiles(dir, "*.exe", SearchOption.TopDirectoryOnly);
-            var valid = exes.Where(e => !IsHelperExecutable(e)).ToArray();
-            if (valid.Length > 0) return valid[0];
+            var exes = new System.Collections.Generic.List<string>(
+                Directory.GetFiles(dir, "*.exe", SearchOption.TopDirectoryOnly));
             foreach (var sub in Directory.GetDirectories(dir))
             {
-                var subExes = Directory.GetFiles(sub, "*.exe", SearchOption.TopDirectoryOnly);
-                var subValid = subExes.Where(e => !IsHelperExecutable(e)).ToArray();
-                if (subValid.Length > 0) return subValid[0];
+                try { exes.AddRange(Directory.GetFiles(sub, "*.exe", SearchOption.TopDirectoryOnly)); }
+                catch { }
             }
+            return ExecutableClassifier.SelectPrimaryExecutable(
+                exes,
+                Path.GetFileName(Path.TrimEndingDirectorySeparator(dir)),
+                path => new FileInfo(path).Length);
         }
         catch { }
         return null;

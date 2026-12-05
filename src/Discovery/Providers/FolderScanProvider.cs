@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -39,28 +40,31 @@ public partial class FolderScanProvider : IGameProvider
         "crashpad", "logs", "backup", "backup-1", "backup-2", "node_modules", ".git"
     };
 
-    // ─── Executable keywords to skip (installers, redistributables, tools) ───
-    static readonly string[] HelperExeKeywords = new[]
-    {
-        "unins", "setup", "install", "redist", "crash", "vcredist", "dxsetup",
-        "dxwebsetup", "quicksfv", "language", "selector", "changer",
-        "start_protected_game", "easyanticheat", "unitycrashhandler", "patch",
-        "update", "config", "repair", "crashpad", "report", "bugreport"
-    };
+    // App exclusions live in data so personal and common desktop shortcuts are not buried in scan logic.
+    static readonly HashSet<string> ExcludedShortcutNames = LoadExcludedShortcutNames();
 
-    // ─── Non-game apps to skip for desktop shortcuts ─────────────────────────
-    static readonly HashSet<string> ExcludedShortcutNames = new(StringComparer.OrdinalIgnoreCase)
+    private sealed class NameFiltersData
     {
-        "Antigravity", "Antigravity IDE", "Visual Studio", "Visual Studio Code",
-        "Visual Studio 2022", "Cursor", "Flowgorithm", "NetMod",
-        "Google Chrome", "Microsoft Edge", "Personal - Edge",
-        "Telegram", "Discord", "Internet Download Manager", "OBS Studio",
-        "OpenCode", "Firefox", "Opera", "Brave", "Spotify",
-        "VLC media player", "7-Zip", "WinRAR", "Notepad++", "Paint",
-        "Calculator", "Snipping Tool", "PowerShell", "Terminal", "Command Prompt",
-        "Steam", "Epic Games Launcher", "Riot Client", "Battle.net",
-        "EA", "Ubisoft Connect", "GOG GALAXY",
-    };
+        public string[]? ExcludedShortcutNames { get; set; }
+    }
+
+    static HashSet<string> LoadExcludedShortcutNames()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "assets", "data", "name_filters.json");
+        if (!File.Exists(path))
+            path = Path.Combine(Directory.GetCurrentDirectory(), "assets", "data", "name_filters.json");
+        try
+        {
+            if (!File.Exists(path)) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var data = JsonSerializer.Deserialize<NameFiltersData>(File.ReadAllText(path));
+            return new HashSet<string>(data?.ExcludedShortcutNames ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"FolderScan name filters could not be loaded ({ex.GetType().Name}).");
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
 
     static bool IsExcludedShortcutName(string name) =>
         ExcludedShortcutNames.Contains(name) || name.EndsWith(" Studio", StringComparison.OrdinalIgnoreCase);
@@ -93,12 +97,13 @@ public partial class FolderScanProvider : IGameProvider
     static bool IsGameContainerName(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
-        string lower = name.ToLowerInvariant();
-        return lower == "games" ||
-               lower == "game" ||
-               lower.Contains("games") ||
-               lower.Contains("gaming") ||
-               lower == "steamlibrary";
+        return name.Equals("Games", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("Game", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("Gaming", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("SteamLibrary", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("XboxGames", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("PC Games", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("My Games", StringComparison.OrdinalIgnoreCase);
     }
 
     static bool IsExcludedDir(string name) =>

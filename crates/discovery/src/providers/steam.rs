@@ -1,4 +1,4 @@
-use super::common::{game, path_string, top_level_exe};
+use super::common::{game, path_string, primary_game_exe};
 use super::GameProvider;
 use crate::registry::{read_hkcu_string, read_hklm_string};
 use radial_core::parsing::{VdfParser, VdfValue};
@@ -44,7 +44,7 @@ impl SteamProvider {
         if state.get_str("stateflags").and_then(|flags| flags.parse::<u32>().ok()).is_some_and(|flags| flags & 4 == 0) { return None; }
         let install_dir = steamapps.join("common").join(state.get_str("installdir")?);
         if !install_dir.is_dir() { return None; }
-        let exe = top_level_exe(&install_dir).map(|path| path_string(&path)).unwrap_or_default();
+        let exe = primary_game_exe(&install_dir, name).map(|path| path_string(&path)).unwrap_or_default();
         let install = path_string(&install_dir);
         Some(game(name, "Steam", &format!("steam://rungameid/{app_id}"), &install, &exe, app_id, &format!("Steam_{app_id}")))
     }
@@ -65,8 +65,11 @@ impl GameProvider for SteamProvider {
 
 #[cfg(test)]
 mod tests {
+    use crate::providers::common::primary_game_exe;
     use radial_core::parsing::VdfParser;
     use serde::Deserialize;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[derive(Deserialize)] struct Fixture { cases: Vec<Case> }
     #[derive(Deserialize)] struct Case { acf: String, expected: Expected }
@@ -83,5 +86,25 @@ mod tests {
             assert_eq!(state.get_str("installdir"), case.expected.installdir.as_deref());
             assert_eq!(state.get_str("stateflags"), Some(case.expected.state_flags.as_str()));
         }
+    }
+
+    #[test]
+    fn steam_binary_selection_prefers_shipping_over_helper_and_launcher() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/review-audit/launcher")
+            .join(format!(
+                "steam-primary-exe-{}",
+                SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            ));
+        let install = root.join("Game");
+        let shipping_dir = install.join("Binaries").join("Win64");
+        std::fs::create_dir_all(&shipping_dir).unwrap();
+        std::fs::write(install.join("A_UnityCrashHandler64.exe"), [0; 100]).unwrap();
+        std::fs::write(install.join("GameLauncher.exe"), [0; 1000]).unwrap();
+        let shipping = shipping_dir.join("Game-Win64-Shipping.exe");
+        std::fs::write(&shipping, [0; 10]).unwrap();
+
+        assert_eq!(primary_game_exe(&install, "Game").as_deref(), Some(shipping.as_path()));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

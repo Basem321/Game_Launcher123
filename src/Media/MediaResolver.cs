@@ -17,8 +17,7 @@ namespace RadialLauncher.Media;
 /// <summary>Coordinates game media resolution across ordered IMediaSource providers.</summary>
 public class MediaResolver
 {
-    private static MediaResolver? _default;
-    public static MediaResolver Default => _default ??= new MediaResolver();
+    public static MediaResolver Default => RadialLauncher.App.CompositionRoot.Current.MediaResolver;
 
     private readonly IReadOnlyList<IMediaSource> _sources;
     private readonly IMediaSource? _steamSource;
@@ -46,7 +45,7 @@ public class MediaResolver
         {
             var s = new SteamMediaSource();
             var p = new ProxyMediaSource();
-            var i = new IgdbMediaSource();
+            var i = new IgdbMediaSource(RadialLauncher.App.CompositionRoot.Current.IgdbMediaService);
             var sg = new SteamGridDbSource();
             var w = new WikipediaMediaSource();
             var l = new LocalFallbackSource();

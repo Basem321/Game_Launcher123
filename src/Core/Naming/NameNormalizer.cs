@@ -36,6 +36,9 @@ public static class NameNormalizer
     private static readonly Regex EditionRegex = new(
         $@"\b({string.Join("|", EditionWords.OrderByDescending(w => w.Length).Select(Regex.Escape))})\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex KnownForSuffixRegex = new(
+        @"\s+for\s+(?:account|windows|pc)\b.*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
     /// Normalize a game name for dedup comparison:
@@ -52,21 +55,23 @@ public static class NameNormalizer
         // Remove trademark/copyright symbols
         s = s.Replace("™", "").Replace("®", "").Replace("©", "");
 
-        // Remove per-user suffixes such as "Game Player for account".
-        var forIdx = s.IndexOf(" for ", StringComparison.OrdinalIgnoreCase);
-        if (forIdx > 0)
-            s = s.Substring(0, forIdx);
+        // Remove only known platform/account suffixes; "for" is part of titles
+        // such as Need for Speed and must not truncate the game name.
+        s = KnownForSuffixRegex.Replace(s, "");
 
         // Remove edition-related words using word boundaries to avoid partial word destruction
         // (e.g. "Expedition 33" must not have "edition" removed!)
         s = EditionRegex.Replace(s, " ");
 
-        // Remove punctuation (keep letters, digits, spaces)
+        // Turn punctuation into separators so hyphenated titles match their
+        // spaced forms. Drop ASCII apostrophes to keep possessive names stable.
         var sb = new StringBuilder(s.Length);
         foreach (var c in s)
         {
             if (char.IsLetterOrDigit(c) || c == ' ')
                 sb.Append(c);
+            else if (c != '\'')
+                sb.Append(' ');
         }
         s = sb.ToString();
 

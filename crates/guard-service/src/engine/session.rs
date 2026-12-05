@@ -1,12 +1,51 @@
 use super::*;
 
+#[derive(Debug, PartialEq, Eq)]
+enum ApplyFailure {
+    Restored(String),
+    RestorePending { apply: String, restore: String },
+}
+
+/// Immediately undoes an actuator that reports a failure after it may have
+/// partially changed system state. A failed undo remains journaled for retry.
+fn apply_with_immediate_rollback(
+    apply: impl FnOnce() -> Result<(), String>,
+    rollback: impl FnOnce() -> Result<(), String>,
+) -> Result<(), ApplyFailure> {
+    match apply() {
+        Ok(()) => Ok(()),
+        Err(apply_error) => match rollback() {
+            Ok(()) => Err(ApplyFailure::Restored(apply_error)),
+            Err(restore_error) => Err(ApplyFailure::RestorePending {
+                apply: apply_error,
+                restore: restore_error,
+            }),
+        },
+    }
+}
+
 impl GuardEngine {
     pub(super) fn on_game_started(&mut self, exe_hint: String, profile: String) -> Response {
-        if let Some(j) = &self.active_journal {
+        let procs = process::snapshot_processes().unwrap_or_default();
+        let game_pid = process::find_game_pid(&exe_hint, &procs);
+        if let Some(j) = &mut self.active_journal {
             if j.game.exe.eq_ignore_ascii_case(&exe_hint) {
-                return Response::Ack {
-                    message: format!("already active for {}", j.game.exe),
-                };
+                let message = format!("already active for {}", j.game.exe);
+                // The launcher may report the game before ToolHelp can see it;
+                // adopt the PID on the detector's later confirmation.
+                let updated = (j.game.pid.is_none() && game_pid.is_some()).then(|| {
+                    j.game.pid = game_pid;
+                    j.clone()
+                });
+                if let Some(updated) = updated {
+                    if let Err(e) = self.persist_journal(&updated) {
+                        return Response::Error {
+                            code: "JOURNAL_WRITE_FAILED".into(),
+                            msg: format!("failed to persist game PID: {e}"),
+                        };
+                    }
+                }
+                return Response::Ack { message };
             }
             return Response::Error {
                 code: "ALREADY_ACTIVE".into(),
@@ -24,7 +63,6 @@ impl GuardEngine {
             }
         }
 
-        let procs = process::snapshot_processes().unwrap_or_default();
         let runtime_ctx = self.build_runtime_ctx(Some((None, &exe_hint)), &procs);
         let plan = match PolicyEngine::plan(&self.catalog, &self.profiles, &profile, &runtime_ctx) {
             Ok(p) => p,
@@ -42,7 +80,7 @@ impl GuardEngine {
             utc_now_iso(),
             profile.clone(),
             GameRef {
-                pid: None,
+                pid: game_pid,
                 exe: exe_hint.clone(),
             },
         );
@@ -64,11 +102,23 @@ impl GuardEngine {
                                 original_start: snap.original_start,
                                 was_running: snap.was_running,
                             };
-                            if self.push_and_sync(&mut journal, pre).is_ok() {
-                                if let Err(e) = services::disable_and_stop(&name, &snap) {
-                                    journal.changes.pop();
-                                    let _ = self.persist_journal(&journal);
-                                    notes.push(format!("service {name} skipped: {e}"));
+                            if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
+                                notes.push(format!(
+                                    "service {name} skipped: journal write failed: {e}"
+                                ));
+                            } else if let Err(failure) = apply_with_immediate_rollback(
+                                || services::disable_and_stop(&name, &snap).map(|_| ()),
+                                || self.restore_change(&pre),
+                            ) {
+                                match failure {
+                                    ApplyFailure::Restored(e) => {
+                                        journal.changes.pop();
+                                        let _ = self.persist_journal(&journal);
+                                        notes.push(format!("service {name} skipped: {e}"));
+                                    }
+                                    ApplyFailure::RestorePending { apply, restore } => notes.push(format!(
+                                        "service {name} failed: {apply}; restore retry pending: {restore}"
+                                    )),
                                 }
                             }
                         }
@@ -83,11 +133,23 @@ impl GuardEngine {
                                 value: value.clone(),
                                 original: orig,
                             };
-                            if self.push_and_sync(&mut journal, pre).is_ok() {
-                                if let Err(e) = registry::set_or_restore_hklm_dword(&key, &value, Some(desired)) {
-                                    journal.changes.pop();
-                                    let _ = self.persist_journal(&journal);
-                                    notes.push(format!("registry {value} failed: {e}"));
+                            if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
+                                notes.push(format!(
+                                    "registry {value} skipped: journal write failed: {e}"
+                                ));
+                            } else if let Err(failure) = apply_with_immediate_rollback(
+                                || registry::set_or_restore_hklm_dword(&key, &value, Some(desired)),
+                                || self.restore_change(&pre),
+                            ) {
+                                match failure {
+                                    ApplyFailure::Restored(e) => {
+                                        journal.changes.pop();
+                                        let _ = self.persist_journal(&journal);
+                                        notes.push(format!("registry {value} failed: {e}"));
+                                    }
+                                    ApplyFailure::RestorePending { apply, restore } => notes.push(format!(
+                                        "registry {value} failed: {apply}; restore retry pending: {restore}"
+                                    )),
                                 }
                             }
                         }
@@ -103,11 +165,25 @@ impl GuardEngine {
                             exe: target.clone(),
                             start_time,
                         };
-                        if self.push_and_sync(&mut journal, pre).is_ok() {
-                            if let Err(e) = process::suspend_pid(cand_pid, &target, start_time) {
-                                journal.changes.pop();
-                                let _ = self.persist_journal(&journal);
-                                notes.push(format!("suspend {target}({cand_pid}) failed: {e}"));
+                        if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
+                            notes.push(format!(
+                                "suspend {target}({cand_pid}) skipped: journal write failed: {e}"
+                            ));
+                        } else if let Err(failure) = apply_with_immediate_rollback(
+                            || process::suspend_pid(cand_pid, &target, start_time).map(|_| ()),
+                            || self.restore_change(&pre),
+                        ) {
+                            match failure {
+                                ApplyFailure::Restored(e) => {
+                                    journal.changes.pop();
+                                    let _ = self.persist_journal(&journal);
+                                    notes.push(format!(
+                                        "suspend {target}({cand_pid}) failed: {e}"
+                                    ));
+                                }
+                                ApplyFailure::RestorePending { apply, restore } => notes.push(format!(
+                                    "suspend {target}({cand_pid}) failed: {apply}; restore retry pending: {restore}"
+                                )),
                             }
                         }
                     }
@@ -116,14 +192,49 @@ impl GuardEngine {
                     let pre = JournalChange::QosPolicy {
                         name: policy_name.clone(),
                     };
-                    if self.push_and_sync(&mut journal, pre).is_ok() {
-                        if let Err(e) = qos::apply_throttle(&policy_name, &target, kbps) {
-                            journal.changes.pop();
-                            let _ = self.persist_journal(&journal);
-                            notes.push(format!("qos {target} failed: {e}"));
+                    if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
+                        notes.push(format!(
+                            "qos {target} skipped: journal write failed: {e}"
+                        ));
+                    } else if let Err(failure) = apply_with_immediate_rollback(
+                        || qos::apply_throttle(&policy_name, &target, kbps),
+                        || self.restore_change(&pre),
+                    ) {
+                        match failure {
+                            ApplyFailure::Restored(e) => {
+                                journal.changes.pop();
+                                let _ = self.persist_journal(&journal);
+                                notes.push(format!("qos {target} failed: {e}"));
+                            }
+                            ApplyFailure::RestorePending { apply, restore } => notes.push(format!(
+                                "qos {target} failed: {apply}; restore retry pending: {restore}"
+                            )),
                         }
                     }
                 }
+            }
+
+            // A manual Off may arrive while an actuator is running. Finish
+            // the current mutation, then stop applying new actions and roll
+            // back the already journaled work before releasing the engine.
+            if self
+                .manual_off_requested
+                .swap(false, std::sync::atomic::Ordering::AcqRel)
+            {
+                self.active_journal = Some(journal);
+                *self.active_game_exe.lock().unwrap() = Some(exe_hint.clone());
+                let errors = self.rollback_active();
+                *self.active_game_exe.lock().unwrap() = None;
+                return if errors.is_empty() {
+                    Response::Ack {
+                        message: "Guard activation cancelled by Off; changes rolled back".into(),
+                    }
+                } else {
+                    Response::Error {
+                        code: "PARTIAL_ROLLBACK".into(),
+                        msg: errors.join("; "),
+                    }
+                };
             }
         }
 
@@ -131,6 +242,7 @@ impl GuardEngine {
         *self.active_game_exe.lock().unwrap() = Some(journal.game.exe.clone());
         self.active_journal = Some(journal);
         self.agent_last_seen = Some(Instant::now());
+        self.session_started = Some(Instant::now());
         if let Some(telemetry) = &self.telemetry {
             telemetry.set_session_active(true);
         }
@@ -144,6 +256,8 @@ impl GuardEngine {
     }
 
     pub(super) fn on_game_stopped(&mut self) -> Response {
+        self.manual_off_requested
+            .store(false, std::sync::atomic::Ordering::Release);
         if self.active_journal.is_none() {
             self.recover_open_journal();
             if let Some(telemetry) = &self.telemetry {
@@ -177,5 +291,42 @@ impl GuardEngine {
     }
 
 
+}
+
+#[cfg(test)]
+mod apply_failure_tests {
+    use super::{apply_with_immediate_rollback, ApplyFailure};
+    use std::cell::Cell;
+
+    #[test]
+    fn failed_actuation_runs_immediate_rollback() {
+        let restored = Cell::new(false);
+        let result = apply_with_immediate_rollback(
+            || Err("injected partial failure".into()),
+            || {
+                restored.set(true);
+                Ok(())
+            },
+        );
+
+        assert_eq!(result, Err(ApplyFailure::Restored("injected partial failure".into())));
+        assert!(restored.get());
+    }
+
+    #[test]
+    fn failed_immediate_rollback_is_reported_as_retryable() {
+        let result = apply_with_immediate_rollback(
+            || Err("actuation failed".into()),
+            || Err("restore failed".into()),
+        );
+
+        assert_eq!(
+            result,
+            Err(ApplyFailure::RestorePending {
+                apply: "actuation failed".into(),
+                restore: "restore failed".into(),
+            })
+        );
+    }
 }
 

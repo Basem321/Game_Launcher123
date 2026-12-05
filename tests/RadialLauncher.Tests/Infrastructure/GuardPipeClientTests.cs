@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.IO;
 using System.Text.Json;
 using RadialLauncher.Infrastructure.Windows;
 using Xunit;
@@ -7,6 +8,19 @@ namespace RadialLauncher.Tests.Infrastructure;
 
 public sealed class GuardPipeClientTests
 {
+    [Fact]
+    public void GuardAckReaderHandlesShortPipeReads()
+    {
+        var method = typeof(GuardPipeClient).GetMethod(
+            "ReadExactly",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        using var stream = new ChunkedReadStream(new byte[] { 1, 2, 3, 4 });
+        byte[] buffer = new byte[4];
+
+        Assert.True((bool)method.Invoke(null, new object[] { stream, buffer, buffer.Length })!);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, buffer);
+    }
+
     [Fact]
     public void LauncherGuardClientTargetsTheUserAgentPipe()
     {
@@ -58,5 +72,11 @@ public sealed class GuardPipeClientTests
             method.Invoke(null, new object[] { Array.Empty<byte>(), missingPipeName }));
 
         Assert.Null(exception);
+    }
+
+    private sealed class ChunkedReadStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override int Read(byte[] buffer, int offset, int count) =>
+            base.Read(buffer, offset, Math.Min(2, count));
     }
 }

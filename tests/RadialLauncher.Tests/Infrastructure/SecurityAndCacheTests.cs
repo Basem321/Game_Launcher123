@@ -16,9 +16,25 @@ public class SecurityAndCacheTests
 
         Assert.NotEmpty(encrypted);
         Assert.NotEqual(secret, encrypted);
+        Assert.StartsWith("dpapi:v1:", encrypted, StringComparison.Ordinal);
 
         string decrypted = AppSettings.UnprotectString(encrypted);
         Assert.Equal(secret, decrypted);
+    }
+
+    [Fact]
+    public void AppSettings_UnprotectDoesNotReturnMalformedCiphertextAsPlaintext()
+    {
+        Assert.Throws<System.Security.Cryptography.CryptographicException>(
+            () => AppSettings.UnprotectString("dpapi:v1:not-base64"));
+    }
+
+    [Fact]
+    public void AppSettings_MediaProxyAcceptsOnlyHttpSchemes()
+    {
+        Assert.True(new AppSettings { MediaProxyUrl = "https://proxy.example" }.HasMediaProxy);
+        Assert.False(new AppSettings { MediaProxyUrl = "file:///tmp/proxy" }.HasMediaProxy);
+        Assert.False(new AppSettings { MediaProxyUrl = "javascript:alert(1)" }.HasMediaProxy);
     }
 
     [Fact]

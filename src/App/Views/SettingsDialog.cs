@@ -649,7 +649,7 @@ public class SettingsDialog : Window
             !string.Equals(oldSgdb, settings.SteamGridDbApiKey, StringComparison.Ordinal);
         bool proxyChanged = !string.Equals(oldProxy, settings.MediaProxyUrl, StringComparison.Ordinal);
 
-        IgdbMediaService.InvalidateToken();
+        RadialLauncher.App.CompositionRoot.Current.IgdbMediaService.InvalidateToken();
         if (!settings.Save())
         {
             MessageBox.Show("Failed to save settings. Please check directory permissions.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -685,7 +685,7 @@ public class SettingsDialog : Window
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-            Task<(bool ok, string msg)> igdbTask = IgdbMediaService.TestConnectionAsync(id, sec, cts.Token);
+            Task<(bool ok, string msg)> igdbTask = RadialLauncher.App.CompositionRoot.Current.IgdbMediaService.TestConnectionAsync(id, sec, cts.Token);
             Task<(bool ok, string msg)> sgdbTask = SteamGridDbService.TestConnectionAsync(sgdb, cts.Token);
             await Task.WhenAll(igdbTask, sgdbTask);
 

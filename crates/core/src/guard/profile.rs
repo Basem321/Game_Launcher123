@@ -22,18 +22,12 @@ pub struct ProfileConfig {
     pub suspend_apps: Vec<String>,
     #[serde(default)]
     pub throttle_apps: Vec<ThrottleSpec>,
-    #[serde(default = "default_restore_delay")]
-    pub restore_delay_s: u32,
-    #[serde(default = "default_detect_delay")]
-    pub detect_delay_s: u32,
-}
-
-fn default_restore_delay() -> u32 {
-    30
-}
-
-fn default_detect_delay() -> u32 {
-    8
+    /// `None` inherits from the parent profile (or the 30s default).
+    #[serde(default)]
+    pub restore_delay_s: Option<u32>,
+    /// `None` inherits from the parent profile (or the 8s default).
+    #[serde(default)]
+    pub detect_delay_s: Option<u32>,
 }
 
 /// Concrete resolved profile after merging inherited base fields.
@@ -74,8 +68,8 @@ impl Default for GuardProfiles {
                     exe: "steamwebhelper.exe".into(),
                     kbps: 256,
                 }],
-                restore_delay_s: 30,
-                detect_delay_s: 8,
+                restore_delay_s: Some(30),
+                detect_delay_s: Some(8),
             },
         );
         profiles.insert(
@@ -90,8 +84,8 @@ impl Default for GuardProfiles {
                 ],
                 suspend_apps: Vec::new(),
                 throttle_apps: Vec::new(),
-                restore_delay_s: 30,
-                detect_delay_s: 8,
+                restore_delay_s: Some(30),
+                detect_delay_s: Some(8),
             },
         );
         Self {
@@ -155,10 +149,10 @@ impl GuardProfiles {
                     services.extend(parent.services.iter().cloned());
                     suspend_apps.extend(parent.suspend_apps.iter().cloned());
                     throttle_apps.extend(parent.throttle_apps.iter().cloned());
-                    if cfg.restore_delay_s == 30 {
+                    if restore_delay_s.is_none() {
                         restore_delay_s = parent.restore_delay_s;
                     }
-                    if cfg.detect_delay_s == 8 {
+                    if detect_delay_s.is_none() {
                         detect_delay_s = parent.detect_delay_s;
                     }
                 }
@@ -191,8 +185,8 @@ impl GuardProfiles {
             services,
             suspend_apps,
             throttle_apps,
-            restore_delay_s,
-            detect_delay_s,
+            restore_delay_s: restore_delay_s.unwrap_or(30),
+            detect_delay_s: detect_delay_s.unwrap_or(8),
         })
     }
 }
@@ -212,6 +206,36 @@ mod tests {
             .throttle_apps
             .iter()
             .any(|t| t.exe == "steamwebhelper.exe" && t.kbps == 256));
+    }
+
+    #[test]
+    fn child_profile_can_explicitly_override_default_valued_delays() {
+        let mut profiles = GuardProfiles::default();
+        profiles.profiles.get_mut("balanced").unwrap().restore_delay_s = Some(12);
+        profiles.profiles.get_mut("balanced").unwrap().detect_delay_s = Some(3);
+        profiles.profiles.insert(
+            "explicit".into(),
+            ProfileConfig {
+                inherits: Some("balanced".into()),
+                restore_delay_s: Some(30),
+                detect_delay_s: Some(8),
+                ..Default::default()
+            },
+        );
+        let resolved = profiles.resolve("explicit").expect("explicit exists");
+        assert_eq!(resolved.restore_delay_s, 30);
+        assert_eq!(resolved.detect_delay_s, 8);
+
+        profiles.profiles.insert(
+            "inherited".into(),
+            ProfileConfig {
+                inherits: Some("balanced".into()),
+                ..Default::default()
+            },
+        );
+        let inherited = profiles.resolve("inherited").expect("inherited exists");
+        assert_eq!(inherited.restore_delay_s, 12);
+        assert_eq!(inherited.detect_delay_s, 3);
     }
 
     #[test]

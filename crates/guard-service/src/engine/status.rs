@@ -1,6 +1,55 @@
 use super::*;
 use super::formatting::{summarize_action, summarize_change};
 
+/// Builds a non-blocking status snapshot from the atomically persisted journal.
+/// This lets IPC Status requests remain responsive while an actuator holds the
+/// engine mutex.
+pub(crate) fn status_response_from_disk(paths: &GuardPaths, base_warnings: &[String]) -> Response {
+    let mut warnings = base_warnings.to_vec();
+    let raw = match fs::read_to_string(&paths.journal_file) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return inactive_status(false, warnings);
+        }
+        Err(error) => {
+            warnings.push(format!("journal status unavailable: {error}"));
+            return inactive_status(true, warnings);
+        }
+    };
+
+    let journal = match serde_json::from_str::<Journal>(&raw) {
+        Ok(journal) => journal,
+        Err(error) => {
+            warnings.push(format!("journal status unavailable: invalid journal: {error}"));
+            return inactive_status(true, warnings);
+        }
+    };
+    match journal.state {
+        JournalState::Open => Response::Status {
+            active: true,
+            profile: Some(journal.profile),
+            game_pid: journal.game.pid,
+            game_exe: Some(journal.game.exe),
+            changes: journal.changes.iter().map(summarize_change).collect(),
+            rollback_pending: false,
+            warnings,
+        },
+        JournalState::RolledBack => inactive_status(false, warnings),
+    }
+}
+
+fn inactive_status(rollback_pending: bool, warnings: Vec<String>) -> Response {
+    Response::Status {
+        active: false,
+        profile: None,
+        game_pid: None,
+        game_exe: None,
+        changes: Vec::new(),
+        rollback_pending,
+        warnings,
+    }
+}
+
 impl GuardEngine {
     pub(super) fn status_response(&self) -> Response {
         match &self.active_journal {
@@ -112,12 +161,21 @@ impl GuardEngine {
             ),
             None => (None, None, Vec::new()),
         };
+        let protected_folders = game_pid
+            .and_then(process::process_image_path)
+            .and_then(|path| {
+                let normalized = ProtectedList::normalize_path(&path);
+                let (folder, _) = normalized.rsplit_once('/')?;
+                (!folder.is_empty()).then(|| folder.to_owned())
+            })
+            .into_iter()
+            .collect();
         RuntimeContext {
             protected: ProtectedContext {
                 game_pid,
                 game_exe,
                 game_tree_pids,
-                protected_folders: Vec::new(),
+                protected_folders,
                 user_protected: self.profiles.user_protected.clone(),
             },
             service_dependents,
@@ -125,5 +183,51 @@ impl GuardEngine {
     }
 
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::status_response_from_disk;
+    use crate::paths::{new_session_id, GuardPaths};
+    use radial_core::guard::{GameRef, Journal};
+    use radial_ipc::Response;
+    use std::fs;
+    use std::path::PathBuf;
+
+    #[test]
+    fn disk_status_reads_open_journal_and_marks_corrupt_journal_pending() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit")
+            .join(format!("status-{}", new_session_id(900)));
+        let paths = GuardPaths::from_data_dir(data_dir.clone());
+        fs::create_dir_all(&data_dir).unwrap();
+        let journal = Journal::new(
+            "status-session".into(),
+            "2026-12-05T00:00:00Z".into(),
+            "balanced".into(),
+            GameRef { pid: Some(42), exe: "game.exe".into() },
+        );
+        fs::write(&paths.journal_file, serde_json::to_vec(&journal).unwrap()).unwrap();
+
+        assert!(matches!(
+            status_response_from_disk(&paths, &[]),
+            Response::Status {
+                active: true,
+                profile: Some(profile),
+                game_pid: Some(42),
+                game_exe: Some(exe),
+                ..
+            } if profile == "balanced" && exe == "game.exe"
+        ));
+
+        fs::write(&paths.journal_file, b"not-json").unwrap();
+        assert!(matches!(
+            status_response_from_disk(&paths, &[]),
+            Response::Status { active: false, rollback_pending: true, warnings, .. }
+                if warnings.iter().any(|warning| warning.contains("invalid journal"))
+        ));
+
+        fs::remove_dir_all(data_dir).unwrap();
+    }
 }
 

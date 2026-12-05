@@ -334,7 +334,7 @@ public class FixMatchDialog : Window
     private async Task<List<(string Id, string Name, string ImageUrl)>> SearchIgdbOptions(string query, CancellationToken ct)
     {
         var list = new List<(string, string, string)>();
-        foreach (var option in await IgdbMediaService.SearchIdOptionsAsync(query, ct))
+        foreach (var option in await RadialLauncher.App.CompositionRoot.Current.IgdbMediaService.SearchIdOptionsAsync(query, ct))
             list.Add((option.Id, option.Name, ""));
         return list;
     }

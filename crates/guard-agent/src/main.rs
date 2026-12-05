@@ -36,12 +36,16 @@ fn main() {
         ..Default::default()
     }));
 
-    let _pipe_server = agent_pipe_server::spawn(Arc::clone(&stop), Arc::clone(&status));
+    let pipe_server = agent_pipe_server::spawn(Arc::clone(&stop), Arc::clone(&status));
     let heartbeat = pipe_client::spawn_heartbeat(Arc::clone(&stop));
     let handle = detector::spawn_detector(Arc::clone(&stop), Arc::clone(&status), profile.clone());
     let _ = tray::run_tray(status, profile);
-
     stop.store(true, Ordering::Relaxed);
     handle.stop();
+    let _ = pipe_server.join();
+
+    // No agent means no event-driven detector; never leave Guard active
+    // without a process that can turn it off when the game exits.
+    let _ = pipe_client::send_request(radial_ipc::Request::Off);
     let _ = heartbeat.join();
 }

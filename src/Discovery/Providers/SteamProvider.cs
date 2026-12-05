@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using RadialLauncher.Core.Naming;
 
 namespace RadialLauncher.Discovery.Providers;
 
@@ -127,17 +128,46 @@ public class SteamProvider : IGameProvider
         var fullInstallDir = !string.IsNullOrEmpty(installDir)
             ? Path.Combine(steamappsDir, "common", installDir) : "";
         if (string.IsNullOrEmpty(fullInstallDir) || !Directory.Exists(fullInstallDir)) return null;
-        string exePath = "";
-        try
-        {
-            var exes = Directory.GetFiles(fullInstallDir, "*.exe", SearchOption.TopDirectoryOnly);
-            if (exes.Length > 0) exePath = exes[0];
-        }
-        catch { }
+        string exePath = FindPrimaryExecutable(fullInstallDir, name);
         return new DetectedGame(
             Name: NameNormalizer.CleanDisplay(name), Source: "Steam",
             LaunchTarget: $"steam://rungameid/{appId}", LaunchArgs: "",
             InstallDir: fullInstallDir, ExePath: exePath,
             SteamAppId: appId, UniqueId: $"Steam_{appId}");
+    }
+
+    private static string FindPrimaryExecutable(string installDir, string gameName)
+    {
+        var candidates = new List<string>();
+        try { candidates.AddRange(Directory.GetFiles(installDir, "*.exe", SearchOption.TopDirectoryOnly)); }
+        catch { }
+
+        // Unreal games commonly keep the playable binary under Binaries\Win64.
+        // Search only that known location at the install root and one folder below it.
+        var binaryDirectories = new List<string>
+        {
+            Path.Combine(installDir, "Binaries", "Win64"),
+        };
+        try
+        {
+            foreach (string subdirectory in Directory.GetDirectories(installDir))
+                binaryDirectories.Add(Path.Combine(subdirectory, "Binaries", "Win64"));
+        }
+        catch { }
+
+        foreach (string binaryDirectory in binaryDirectories.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if (Directory.Exists(binaryDirectory))
+                    candidates.AddRange(Directory.GetFiles(binaryDirectory, "*-Shipping.exe", SearchOption.TopDirectoryOnly));
+            }
+            catch { }
+        }
+
+        return ExecutableClassifier.SelectPrimaryExecutable(
+            candidates,
+            gameName,
+            path => new FileInfo(path).Length) ?? string.Empty;
     }
 }

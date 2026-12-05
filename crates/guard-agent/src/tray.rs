@@ -152,6 +152,11 @@ unsafe extern "system" fn wnd_proc(
                 CMD_RECOVER => rollback::retry_recovery(hwnd),
                 CMD_OPEN_LAUNCHER => open_launcher(),
                 CMD_EXIT => {
+                    let active = with_tray_state(|(st, _)| st.lock().unwrap().active)
+                        .unwrap_or(false);
+                    if active {
+                        let _ = send_request(Request::Off);
+                    }
                     let _ = DestroyWindow(hwnd);
                 }
                 _ => {}

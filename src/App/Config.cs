@@ -857,33 +857,12 @@ namespace RadialLauncher
 
         public static bool IsHelperExecutable(string exePath)
         {
-            if (string.IsNullOrEmpty(exePath)) return true;
-            string fn = Path.GetFileName(exePath).ToLowerInvariant();
-            return fn.Contains("unins") || fn.Contains("crash") || fn.Contains("report") ||
-                   fn.Contains("setup") || fn.Contains("installer") || fn.Contains("touchup") ||
-                   fn.Contains("cleanup") || fn.Contains("update") || fn.Contains("patch") ||
-                   fn.Contains("redist") || fn.Contains("dxsetup") || fn.Contains("vcredist") ||
-                   fn.Contains("easyanticheat") || fn.Contains("battleye") || fn.Contains("helper") ||
-                   fn.Contains("agent");
+            return RadialLauncher.Core.Naming.ExecutableClassifier.IsHelperExecutable(exePath);
         }
 
         public static string FindExecutableInFolder(string dir)
         {
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
-            try
-            {
-                var exes = Directory.GetFiles(dir, "*.exe", SearchOption.TopDirectoryOnly);
-                var valid = exes.Where(e => !IsHelperExecutable(e)).ToArray();
-                if (valid.Length > 0) return valid[0];
-                foreach (var sub in Directory.GetDirectories(dir))
-                {
-                    var subExes = Directory.GetFiles(sub, "*.exe", SearchOption.TopDirectoryOnly);
-                    var subValid = subExes.Where(e => !IsHelperExecutable(e)).ToArray();
-                    if (subValid.Length > 0) return subValid[0];
-                }
-            }
-            catch { }
-            return null;
+            return RadialLauncher.Infrastructure.Windows.ProcessLauncher.FindExecutableInFolder(dir);
         }
 
         public static void Launch(ItemConfig item)

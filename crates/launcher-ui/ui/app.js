@@ -303,7 +303,13 @@
     const localHeroPath = media.LocalHeroPath || localArtCache[artKey] || "";
     setBackdrop(media.HeroUrl || media.PosterUrl || media.CoverUrl || localHeroPath);
     metaEl.textContent = `${activeWheel.name || "Games"} · ${game.Source || "Local"} • ${visibleGames.length} games`;
-    titleEl.textContent = game.Name || "Game";
+    const titleWords = String(game.Name || "Game").trim().split(/\s+/);
+    if (titleWords.length > 1) {
+      const finalWord = titleWords.pop();
+      titleEl.innerHTML = `${escapeHtml(titleWords.join(" "))} <span class="accent-word">${escapeHtml(finalWord)}</span>`;
+    } else {
+      titleEl.textContent = titleWords[0] || "Game";
+    }
     const description = media.Description || game.Desc || media.Genre || game.Genre || "Resolving artwork and game details…";
     const playtime = formatPlaytime(game);
     descEl.textContent = playtime ? `${description} · ${playtime}` : description;

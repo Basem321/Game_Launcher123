@@ -31,6 +31,7 @@ public static class GameDiscoveryService
     static readonly SemaphoreSlim _scanSemaphore = new(1, 1);
     static long _latestScanRequestId = 0;
     static CancellationTokenSource _currentScanCts;
+    static CancellationTokenSource _currentResolveCts;
 
     // Current discovered library
     static List<DetectedGame> _library = new();
@@ -41,6 +42,8 @@ public static class GameDiscoveryService
 
     // FileSystemWatchers
     static readonly List<FileSystemWatcher> _watchers = new();
+    static readonly HashSet<string> _watcherKeys = new(StringComparer.OrdinalIgnoreCase);
+    static readonly object _watchersLock = new();
 
     // Debounce timer for watcher events
     static System.Threading.Timer _debounceTimer;
@@ -166,23 +169,17 @@ public static class GameDiscoveryService
         lock (_lock)
         {
             try { _currentScanCts?.Cancel(); } catch { }
-            try { _currentScanCts?.Dispose(); } catch { }
+            try { _currentResolveCts?.Cancel(); } catch { }
             _currentScanCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             linkedCts = _currentScanCts;
         }
 
+        bool semaphoreAcquired = false;
         try
         {
             await _scanSemaphore.WaitAsync(linkedCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            Log($"Scan {myScanId} cancelled while waiting for scan lock.");
-            return GetLibrary();
-        }
+            semaphoreAcquired = true;
 
-        try
-        {
             // If a newer scan request was made while waiting for the lock, yield
             if (myScanId < Interlocked.Read(ref _latestScanRequestId))
             {
@@ -191,7 +188,7 @@ public static class GameDiscoveryService
             }
 
             Log($"Starting full rescan (scanId={myScanId})...");
-            var results = await RunAllProvidersAsync(linkedCts.Token);
+            var scan = await RunAllProvidersAsync(linkedCts.Token);
 
             if (linkedCts.Token.IsCancellationRequested || myScanId < Interlocked.Read(ref _latestScanRequestId))
             {
@@ -199,21 +196,27 @@ public static class GameDiscoveryService
                 return GetLibrary();
             }
 
+            List<DetectedGame> results;
             lock (_lock)
             {
+                results = MergePreservingFailedProviderGames(scan.Games, _library, scan.FailedProviders);
                 _library = results;
             }
+            if (scan.FailedProviders.Count > 0)
+                Log($"Retained cached games for failed providers: {string.Join(", ", scan.FailedProviders)}");
             SaveCache();
             Log($"Rescan complete (scanId={myScanId}). {results.Count} games in library.");
 
             try { LibraryChanged?.Invoke(); }
             catch (Exception ex) { Log($"LibraryChanged event handler error: {ex.Message}"); }
 
+            StartMetadataResolution(results, myScanId);
+
             return results.AsReadOnly();
         }
         catch (OperationCanceledException)
         {
-            Log($"Scan {myScanId} cancelled.");
+            Log($"Scan {myScanId} cancelled before publishing results.");
             return GetLibrary();
         }
         catch (Exception ex)
@@ -223,7 +226,14 @@ public static class GameDiscoveryService
         }
         finally
         {
-            _scanSemaphore.Release();
+            if (semaphoreAcquired)
+                _scanSemaphore.Release();
+            lock (_lock)
+            {
+                if (ReferenceEquals(_currentScanCts, linkedCts))
+                    _currentScanCts = null;
+            }
+            linkedCts.Dispose();
         }
     }
 
@@ -293,10 +303,12 @@ public static class GameDiscoveryService
 
     // ──────────────────────── Private Methods ────────────────────────
 
-    static async Task<List<DetectedGame>> RunAllProvidersAsync(CancellationToken ct)
+    sealed record ProviderResult(string Name, DetectedGame[] Games, bool Succeeded);
+    sealed record ProviderScan(List<DetectedGame> Games, HashSet<string> FailedProviders);
+
+    static async Task<ProviderScan> RunAllProvidersAsync(CancellationToken ct)
     {
-        var allResults = new List<DetectedGame[]>();
-        var tasks = new List<Task<DetectedGame[]>>();
+        var tasks = new List<Task<ProviderResult>>();
         int total = _providers.Count;
         int completed = 0;
 
@@ -323,15 +335,17 @@ public static class GameDiscoveryService
                     int pct = 5 + (int)((c / (double)total) * 85);
                     ReportProgress(pct, $"Scanning {p.Name}...");
 
-                    return list;
+                    return new ProviderResult(p.Name, list, true);
                 }
                 catch (OperationCanceledException)
                 {
+                    if (ct.IsCancellationRequested)
+                        throw;
                     Log($"  [{p.Name}] timed out after 10s");
                     int c = Interlocked.Increment(ref completed);
                     int pct = 5 + (int)((c / (double)total) * 85);
                     ReportProgress(pct, $"Scanning {p.Name}...");
-                    return Array.Empty<DetectedGame>();
+                    return new ProviderResult(p.Name, Array.Empty<DetectedGame>(), false);
                 }
                 catch (Exception ex)
                 {
@@ -339,25 +353,17 @@ public static class GameDiscoveryService
                     int c = Interlocked.Increment(ref completed);
                     int pct = 5 + (int)((c / (double)total) * 85);
                     ReportProgress(pct, $"Scanning {p.Name}...");
-                    return Array.Empty<DetectedGame>();
+                    return new ProviderResult(p.Name, Array.Empty<DetectedGame>(), false);
                 }
             }, ct));
         }
 
-        try
-        {
-            var results = await Task.WhenAll(tasks);
-            allResults.AddRange(results);
-        }
-        catch (Exception ex)
-        {
-            Log($"RunAllProvidersAsync WhenAll error: {ex.Message}");
-        }
+        var providerResults = await Task.WhenAll(tasks);
 
         ReportProgress(92, "Organizing library...");
 
         // Merge & dedup
-        var merged = MergeAndDedup(allResults.ToArray());
+        var merged = MergeAndDedup(providerResults.Select(result => result.Games).ToArray());
 
         // Steam's sandbox demo (AppID 480 "Spacewar") is not a game — never keep it.
         int beforePlaceholder = merged.Count;
@@ -369,56 +375,131 @@ public static class GameDiscoveryService
         var hidden = new HashSet<string>(LoadHiddenIds(), StringComparer.OrdinalIgnoreCase);
         merged.RemoveAll(g => hidden.Contains(g.UniqueId));
 
-        ReportProgress(95, "Resolving Steam IDs & game covers...");
-
-        var sem = new SemaphoreSlim(4, 4);
-        var resolveTasks = merged.Select(async game =>
-        {
-            await sem.WaitAsync(ct);
-            try
-            {
-                var res = await SteamIdResolver.ResolveAsync(game, ct);
-
-                string finalAppId = res.AppId ?? "";
-                string finalName = !string.IsNullOrWhiteSpace(res.DisplayName) ? res.DisplayName : game.Name;
-
-                if (!string.IsNullOrEmpty(finalAppId))
-                {
-                    SteamMediaService.RegisterAppId(finalName, finalAppId);
-                }
-
-                return game with
-                {
-                    Name = finalName,
-                    SteamAppId = finalAppId
-                };
-            }
-            catch { return game; }
-            finally
-            {
-                sem.Release();
-            }
-        });
-
-        var resolvedArray = await Task.WhenAll(resolveTasks);
-        var finalGames = resolvedArray.Where(g => g != null).ToList()!;
-
-        // Re-check placeholders after resolution (display name may have changed).
-        finalGames.RemoveAll(g => GameIdentityGate.IsPlaceholderTitle(g.Name, g.SteamAppId));
-
         // Identity gate: drop cached "not a game" verdicts (Steam AND IGDB answered unknown).
         // Manual entries and everything without a verdict stay — this check never touches the network.
-        int beforeGate = finalGames.Count;
-        finalGames.RemoveAll(g =>
+        int beforeGate = merged.Count;
+        merged.RemoveAll(g =>
             !string.IsNullOrWhiteSpace(g.UniqueId) &&
             !g.UniqueId.StartsWith("Manual_", StringComparison.OrdinalIgnoreCase) &&
             MediaFailureCache.IsBlocked(g.UniqueId, GameIdentityGate.GateSource, out _));
-        if (finalGames.Count != beforeGate)
-            Log($"Identity gate removed {beforeGate - finalGames.Count} title(s) unknown to both Steam and IGDB.");
+        if (merged.Count != beforeGate)
+            Log($"Identity gate removed {beforeGate - merged.Count} title(s) unknown to both Steam and IGDB.");
 
         ReportProgress(100, "Ready!");
 
-        return finalGames;
+        return new ProviderScan(
+            merged,
+            providerResults
+                .Where(result => !result.Succeeded)
+                .Select(result => result.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static void StartMetadataResolution(List<DetectedGame> games, long scanId)
+    {
+        if (games.Count == 0) return;
+        var cts = new CancellationTokenSource();
+        lock (_lock)
+        {
+            if (scanId != Interlocked.Read(ref _latestScanRequestId))
+            {
+                cts.Dispose();
+                return;
+            }
+            try { _currentResolveCts?.Cancel(); } catch { }
+            _currentResolveCts = cts;
+        }
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
+        _ = Task.Run(() => ResolveMetadataInBackgroundAsync(games.ToArray(), scanId, cts));
+    }
+
+    private static async Task ResolveMetadataInBackgroundAsync(
+        DetectedGame[] games, long scanId, CancellationTokenSource cts)
+    {
+        var semaphore = new SemaphoreSlim(4, 4);
+        try
+        {
+            var tasks = games.Select(async game =>
+            {
+                bool acquired = false;
+                try
+                {
+                    await semaphore.WaitAsync(cts.Token);
+                    acquired = true;
+                    using var itemCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                    itemCts.CancelAfter(TimeSpan.FromSeconds(10));
+                    var resolution = await SteamIdResolver.ResolveAsync(game, itemCts.Token);
+                    string appId = resolution.AppId ?? string.Empty;
+                    string name = !string.IsNullOrWhiteSpace(resolution.DisplayName) ? resolution.DisplayName : game.Name;
+                    if (!string.IsNullOrEmpty(appId)) SteamMediaService.RegisterAppId(name, appId);
+                    return game with { Name = name, SteamAppId = appId };
+                }
+                catch (OperationCanceledException) { return game; }
+                catch (Exception ex)
+                {
+                    Log($"Background metadata resolution failed for '{game.Name}' ({ex.GetType().Name}).");
+                    return game;
+                }
+                finally
+                {
+                    if (acquired) semaphore.Release();
+                }
+            });
+
+            var resolved = await Task.WhenAll(tasks);
+            if (cts.IsCancellationRequested || scanId != Interlocked.Read(ref _latestScanRequestId)) return;
+
+            var resolvedByKey = resolved.ToDictionary(GetGameKey, StringComparer.OrdinalIgnoreCase);
+            List<DetectedGame> snapshot;
+            lock (_lock)
+            {
+                if (cts.IsCancellationRequested || scanId != Interlocked.Read(ref _latestScanRequestId)) return;
+                var updated = _library.Select(current =>
+                    resolvedByKey.TryGetValue(GetGameKey(current), out var replacement)
+                        ? current with { Name = replacement.Name, SteamAppId = replacement.SteamAppId }
+                        : current).ToArray();
+                _library = MergeAndDedup(new[] { updated });
+                _library.RemoveAll(game =>
+                    GameIdentityGate.IsPlaceholderTitle(game.Name, game.SteamAppId) ||
+                    (!string.IsNullOrWhiteSpace(game.UniqueId) &&
+                     !game.UniqueId.StartsWith("Manual_", StringComparison.OrdinalIgnoreCase) &&
+                     MediaFailureCache.IsBlocked(game.UniqueId, GameIdentityGate.GateSource, out _)));
+                snapshot = _library.ToList();
+            }
+
+            SaveCache();
+            Log($"Background metadata resolution completed (scanId={scanId}). {snapshot.Count} games in library.");
+            try { LibraryChanged?.Invoke(); }
+            catch (Exception ex) { Log($"LibraryChanged event handler error: {ex.Message}"); }
+        }
+        catch (Exception ex)
+        {
+            Log($"Background metadata resolution stopped ({ex.GetType().Name}).");
+        }
+        finally
+        {
+            semaphore.Dispose();
+            lock (_lock)
+            {
+                if (ReferenceEquals(_currentResolveCts, cts)) _currentResolveCts = null;
+            }
+            cts.Dispose();
+        }
+    }
+
+    private static string GetGameKey(DetectedGame game) =>
+        !string.IsNullOrWhiteSpace(game.UniqueId)
+            ? $"{game.Source}|{game.UniqueId}"
+            : $"{game.Source}|{game.LaunchTarget}|{game.InstallDir}|{game.Name}";
+
+    public static List<DetectedGame> MergePreservingFailedProviderGames(
+        IEnumerable<DetectedGame> freshGames,
+        IEnumerable<DetectedGame> previousGames,
+        IEnumerable<string> failedProviders)
+    {
+        var failed = new HashSet<string>(failedProviders, StringComparer.OrdinalIgnoreCase);
+        var retained = previousGames.Where(game => failed.Contains(game.Source ?? ""));
+        return MergeAndDedup(new[] { freshGames.Concat(retained).ToArray() });
     }
 
     static void ReportProgress(int pct, string status)
@@ -454,7 +535,7 @@ public static class GameDiscoveryService
             bool dominated = false;
 
             // 2. Dedup by exact ExePath
-            if (!string.IsNullOrWhiteSpace(game.ExePath))
+            if (HasUsableExecutablePath(game))
             {
                 var normExe = game.ExePath.Trim().ToLowerInvariant();
                 if (seenExePaths.TryGetValue(normExe, out var existing))
@@ -538,6 +619,19 @@ public static class GameDiscoveryService
         }
 
         return deduped;
+    }
+
+    private static bool HasUsableExecutablePath(DetectedGame game)
+    {
+        if (string.IsNullOrWhiteSpace(game.ExePath) ||
+            !Path.GetExtension(game.ExePath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // .url shortcuts store IconFile in ExePath for artwork fallback. The icon is not
+        // the executable launched by the shortcut and must not drive executable dedup.
+        return !(game.Source.Equals("FolderScan", StringComparison.OrdinalIgnoreCase) &&
+                 Uri.TryCreate(game.LaunchTarget, UriKind.Absolute, out var targetUri) &&
+                 !targetUri.IsFile);
     }
 
     static bool IsOfficialStore(string source)
@@ -645,7 +739,7 @@ public static class GameDiscoveryService
             };
             var json = JsonSerializer.Serialize(payload, JsonOpts);
             Directory.CreateDirectory(Path.GetDirectoryName(LibraryCachePath));
-            File.WriteAllText(LibraryCachePath, json);
+            AtomicFile.WriteAllText(LibraryCachePath, json);
         }
         catch (Exception ex)
         {
@@ -683,7 +777,7 @@ public static class GameDiscoveryService
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(HiddenGamesPath));
                 var json = JsonSerializer.Serialize(ids, JsonOpts);
-                File.WriteAllText(HiddenGamesPath, json);
+                AtomicFile.WriteAllText(HiddenGamesPath, json);
             }
             catch (Exception ex)
             {
@@ -735,12 +829,21 @@ public static class GameDiscoveryService
 
     static void AddWatcher(string directory, string filter)
     {
+        string key = null;
+        FileSystemWatcher watcher = null;
         try
         {
             if (!Directory.Exists(directory))
                 return;
 
-            var watcher = new FileSystemWatcher(directory)
+            key = $"{Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory))}|{filter}";
+            lock (_watchersLock)
+            {
+                if (!_watcherKeys.Add(key))
+                    return;
+            }
+
+            watcher = new FileSystemWatcher(directory)
             {
                 Filter = filter,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.CreationTime,
@@ -753,10 +856,17 @@ public static class GameDiscoveryService
             watcher.Changed += OnWatcherEvent;
             watcher.Renamed += OnWatcherRenamed;
 
-            _watchers.Add(watcher);
+            lock (_watchersLock)
+                _watchers.Add(watcher);
         }
         catch (Exception ex)
         {
+            watcher?.Dispose();
+            if (key != null)
+            {
+                lock (_watchersLock)
+                    _watcherKeys.Remove(key);
+            }
             Log($"AddWatcher error for {directory}: {ex.Message}");
         }
     }

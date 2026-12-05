@@ -12,6 +12,9 @@ pub const AGENT_PIPE_NAME: &str = r"\\.\pipe\RadialGuardAgent";
 pub const EVENTS_PIPE_NAME: &str = r"\\.\pipe\RadialGuardEvents";
 pub const PROTOCOL_VERSION: u8 = 1;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
+const MAX_EXE_NAME_BYTES: usize = 260;
+const MAX_PROFILE_NAME_BYTES: usize = 64;
+const MAX_THROTTLE_KBPS: u32 = 1_000_000;
 
 /// Versioned request envelope matching Master Plan Section 6.5.
 /// Clients may only pass an executable hint, profile, executable name, and throttle rate.
@@ -34,7 +37,7 @@ impl RequestEnvelope {
 
 /// Client-to-service command variants.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type")]
+#[serde(tag = "type", deny_unknown_fields)]
 pub enum Request {
     GameStarted {
         exe_hint: String,
@@ -62,39 +65,67 @@ impl Request {
     /// Rejects executable paths at the wire boundary; actuator targets are executable names only.
     pub fn validate(&self) -> Result<(), &'static str> {
         let exe = match self {
-            Self::GameStarted { exe_hint: exe, .. }
-            | Self::AddUserProtected { exe }
-            | Self::AddUserThrottle { exe, .. } => Some(exe),
+            Self::GameStarted { exe_hint, .. } => Some(exe_hint),
+            Self::AddUserProtected { exe } | Self::AddUserThrottle { exe, .. } => Some(exe),
             _ => None,
         };
-        if exe.is_some_and(|name| {
-            name.trim().is_empty() || name.contains(['\\', '/', ':']) || name != name.trim()
-        }) {
+        if exe.is_some_and(|name| !valid_wire_name(name, MAX_EXE_NAME_BYTES)) {
             return Err("exe must be a file name without a path");
         }
         let profile = match self {
             Self::GameStarted { profile, .. } | Self::DryRun { profile } => Some(profile),
             _ => None,
         };
-        if profile.is_some_and(|name| {
-            name.trim().is_empty() || name.contains(['\\', '/', ':']) || name != name.trim()
-        }) {
+        if profile.is_some_and(|name| !valid_wire_name(name, MAX_PROFILE_NAME_BYTES)) {
             return Err("profile must be a name, not a path");
+        }
+        if let Self::AddUserThrottle { kbps, .. } = self {
+            if !(1..=MAX_THROTTLE_KBPS).contains(kbps) {
+                return Err("kbps must be between 1 and 1000000");
+            }
         }
         Ok(())
     }
 }
 
+fn valid_wire_name(value: &str, max_bytes: usize) -> bool {
+    !value.trim().is_empty()
+        && value.len() <= max_bytes
+        && value == value.trim()
+        && !value.contains(['\\', '/', ':'])
+        && !value.chars().any(char::is_control)
+}
+
 /// Reads a client request while rejecting any client-supplied process ID field.
 pub fn read_request_frame<R: Read>(reader: &mut R) -> io::Result<RequestEnvelope> {
     let value: serde_json::Value = read_frame(reader)?;
-    if value
-        .as_object()
-        .is_some_and(|object| object.contains_key("pid"))
-    {
+    let Some(object) = value.as_object() else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "request envelope must be a JSON object",
+        ));
+    };
+    if object.contains_key("pid") {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "client-supplied pid is forbidden",
+        ));
+    }
+    let request_type = object.get("type").and_then(serde_json::Value::as_str);
+    let fields: &[&str] = match request_type {
+        Some("GameStarted") => &["v", "type", "exe_hint", "profile"],
+        Some("Off" | "Status" | "Recover" | "RecoverForceClear" | "GetMetrics" | "AgentHeartbeat") => {
+            &["v", "type"]
+        }
+        Some("DryRun") => &["v", "type", "profile"],
+        Some("AddUserProtected") => &["v", "type", "exe"],
+        Some("AddUserThrottle") => &["v", "type", "exe", "kbps"],
+        _ => &["v", "type"],
+    };
+    if let Some(field) = object.keys().find(|field| !fields.contains(&field.as_str())) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("unknown request field '{field}'"),
         ));
     }
     serde_json::from_value(value)
@@ -281,6 +312,43 @@ mod tests {
         }
         .validate()
         .is_err());
+        assert!(Request::AddUserProtected {
+            exe: format!("{}.exe", "a".repeat(MAX_EXE_NAME_BYTES)),
+        }
+        .validate()
+        .is_err());
+        assert!(Request::GameStarted {
+            exe_hint: "game\n.exe".into(),
+            profile: "balanced".into(),
+        }
+        .validate()
+        .is_err());
+        assert!(Request::DryRun {
+            profile: "p".repeat(MAX_PROFILE_NAME_BYTES + 1),
+        }
+        .validate()
+        .is_err());
+        assert!(Request::AddUserThrottle {
+            exe: "game.exe".into(),
+            kbps: 0,
+        }
+        .validate()
+        .is_err());
+        assert!(Request::AddUserThrottle {
+            exe: "game.exe".into(),
+            kbps: MAX_THROTTLE_KBPS + 1,
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn request_frame_rejects_unknown_fields() {
+        let value = serde_json::json!({"v": 1, "type": "Status", "unexpected": "value"});
+        let mut cursor = Cursor::new(encode_frame(&value).unwrap());
+        let error = read_request_frame(&mut cursor).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("unknown request field"));
     }
 
 }

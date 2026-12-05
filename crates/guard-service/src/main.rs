@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::Threading::{CreateEventW, SetEvent};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 use windows_service::service::{
     ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
     ServiceType,
@@ -50,11 +50,8 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     let stop_event: HANDLE = unsafe { CreateEventW(None, true, false, None)? };
     let stop_raw = stop_event.0 as usize;
 
-    let engine = Arc::new(Mutex::new(GuardEngine::init_and_recover()));
-    let (log_path, active_game_exe) = {
-        let g = engine.lock().unwrap();
-        (g.paths.log_file.clone(), g.active_game_exe_shared())
-    };
+    // Register the control handler before Slow init/recovery so a Stop request
+    // during startup is observed instead of being silently ignored.
     let status_handle = service_control_handler::register(SERVICE_NAME, move |ctl| match ctl {
         ServiceControl::Stop | ServiceControl::Shutdown => {
             unsafe { let _ = SetEvent(HANDLE(stop_raw as *mut _)); }
@@ -63,6 +60,68 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
         ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
         _ => ServiceControlHandlerResult::NotImplemented,
     })?;
+
+    status_handle.set_service_status(ServiceStatus {
+        service_type: ServiceType::OWN_PROCESS,
+        current_state: ServiceState::StartPending,
+        controls_accepted: ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+        exit_code: ServiceExitCode::Win32(0),
+        checkpoint: 1,
+        wait_hint: Duration::from_secs(30),
+        process_id: None,
+    })?;
+
+    // Fail closed when writable Guard inputs are not owned by SYSTEM/Admins.
+    let preflight = paths::GuardPaths::from_program_data();
+    preflight
+        .ensure_dir()
+        .map_err(|e| format!("create data directory failed: {e}"))?;
+    preflight.verify_secure_dir().map_err(|e| {
+        log_msg(
+            &preflight.log_file,
+            &format!("REFUSING TO START with insecure data directory: {e}"),
+        );
+        e
+    })?;
+    preflight.verify_secure_input_files().map_err(|e| {
+        log_msg(
+            &preflight.log_file,
+            &format!("REFUSING TO START with insecure Guard input: {e}"),
+        );
+        e
+    })?;
+
+    let engine = Arc::new(Mutex::new(GuardEngine::init_and_recover()));
+    let (log_path, active_game_exe, off_signal) = {
+        let g = engine.lock().unwrap();
+        (
+            g.paths.log_file.clone(),
+            g.active_game_exe_shared(),
+            g.manual_off_signal(),
+        )
+    };
+
+    if unsafe { WaitForSingleObject(stop_event, 0) }.0 == WAIT_OBJECT_0.0 {
+        let errs = engine.lock().unwrap().rollback_for_service_stop();
+        if !errs.is_empty() {
+            log_msg(
+                &log_path,
+                &format!("Stop-during-start rollback errors: {}", errs.join("; ")),
+            );
+        }
+        log_msg(&log_path, "RadialGuard service stopped during startup");
+        unsafe { let _ = CloseHandle(stop_event); }
+        status_handle.set_service_status(ServiceStatus {
+            service_type: ServiceType::OWN_PROCESS,
+            current_state: ServiceState::Stopped,
+            controls_accepted: ServiceControlAccept::empty(),
+            exit_code: ServiceExitCode::Win32(0),
+            checkpoint: 0,
+            wait_hint: Duration::default(),
+            process_id: None,
+        })?;
+        return Ok(());
+    }
 
     status_handle.set_service_status(ServiceStatus {
         service_type: ServiceType::OWN_PROCESS,
@@ -103,11 +162,23 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     log_msg(&log_path, "RadialGuard service RUNNING");
-    pipe_server::run_pipe_loop(engine.clone(), stop_event);
+    pipe_server::run_pipe_loop(engine.clone(), stop_event, off_signal);
     watchdog_stop.store(true, Ordering::Relaxed);
     let _ = watchdog.join();
     telem.stop();
     kernel_process.stop();
+
+    // Report StopPending while rollback runs; SCM otherwise assumes the stop
+    // is hung once the default wait hint expires.
+    status_handle.set_service_status(ServiceStatus {
+        service_type: ServiceType::OWN_PROCESS,
+        current_state: ServiceState::StopPending,
+        controls_accepted: ServiceControlAccept::empty(),
+        exit_code: ServiceExitCode::Win32(0),
+        checkpoint: 2,
+        wait_hint: Duration::from_secs(30),
+        process_id: None,
+    })?;
 
     // Ensure any active session is cleanly rolled back on service stop/shutdown.
     let errs = engine.lock().unwrap().rollback_for_service_stop();

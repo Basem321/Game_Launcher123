@@ -1,9 +1,10 @@
 //! Core data models matching C# `library.json`, `ItemConfig`, and `settings.json` schemas.
 
 use crate::naming::{NameCleaner, NameNormalizer};
-use serde::ser::SerializeStruct;
+use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use std::path::Path;
+use serde_json::{Map, Value};
 
 /// Matches C# `RadialLauncher.Core.Models.DetectedGame` (`library.json` schema).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,6 +171,8 @@ pub struct LauncherSettings {
     pub mascot_easter_egg_voice: bool,
     #[serde(default)]
     pub game_guard_enabled: bool,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 impl Serialize for LauncherSettings {
@@ -177,24 +180,29 @@ impl Serialize for LauncherSettings {
     where
         S: Serializer,
     {
-        let mut state = serializer.serialize_struct("AppSettings", 17)?;
-        state.serialize_field("IgdbCredentialsConfigured", &self.igdb_credentials_configured)?;
-        state.serialize_field("SteamGridDbKeyConfigured", &self.steam_grid_db_key_configured)?;
-        state.serialize_field("IgdbClientId", &self.igdb_client_id)?;
-        state.serialize_field("MediaProxyUrl", &self.media_proxy_url)?;
-        state.serialize_field("SoundsEnabled", &self.sounds_enabled)?;
-        state.serialize_field("SoundVolume", &self.sound_volume)?;
-        state.serialize_field("AccentColors", &self.accent_colors)?;
-        state.serialize_field("SlideArtwork", &self.slide_artwork)?;
-        state.serialize_field("SpinEnabled", &self.spin_enabled)?;
-        state.serialize_field("MascotAnimationEnabled", &self.mascot_animation_enabled)?;
-        state.serialize_field("MascotEasterEggVoice", &self.mascot_easter_egg_voice)?;
-        state.serialize_field("GameGuardEnabled", &self.game_guard_enabled)?;
-        state.serialize_field("IgdbClientSecretEncrypted", &self.igdb_client_secret_encrypted)?;
-        state.serialize_field("SteamGridDbApiKeyEncrypted", &self.steam_grid_db_api_key_encrypted)?;
-        state.serialize_field("HasMediaProxy", &self.has_media_proxy())?;
-        state.serialize_field("HasIgdbCredentials", &self.has_igdb_credentials)?;
-        state.serialize_field("HasSteamGridDbKey", &self.has_steam_grid_db_key)?;
+        let mut state = serializer.serialize_map(Some(17 + self.extra.len()))?;
+        state.serialize_entry("IgdbCredentialsConfigured", &self.igdb_credentials_configured)?;
+        state.serialize_entry("SteamGridDbKeyConfigured", &self.steam_grid_db_key_configured)?;
+        state.serialize_entry("IgdbClientId", &self.igdb_client_id)?;
+        state.serialize_entry("MediaProxyUrl", &self.media_proxy_url)?;
+        state.serialize_entry("SoundsEnabled", &self.sounds_enabled)?;
+        state.serialize_entry("SoundVolume", &self.sound_volume)?;
+        state.serialize_entry("AccentColors", &self.accent_colors)?;
+        state.serialize_entry("SlideArtwork", &self.slide_artwork)?;
+        state.serialize_entry("SpinEnabled", &self.spin_enabled)?;
+        state.serialize_entry("MascotAnimationEnabled", &self.mascot_animation_enabled)?;
+        state.serialize_entry("MascotEasterEggVoice", &self.mascot_easter_egg_voice)?;
+        state.serialize_entry("GameGuardEnabled", &self.game_guard_enabled)?;
+        state.serialize_entry("IgdbClientSecretEncrypted", &self.igdb_client_secret_encrypted)?;
+        state.serialize_entry("SteamGridDbApiKeyEncrypted", &self.steam_grid_db_api_key_encrypted)?;
+        state.serialize_entry("HasMediaProxy", &self.has_media_proxy())?;
+        state.serialize_entry("HasIgdbCredentials", &self.has_igdb_credentials)?;
+        state.serialize_entry("HasSteamGridDbKey", &self.has_steam_grid_db_key)?;
+        for (key, value) in &self.extra {
+            if key != "HasMediaProxy" {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -214,12 +222,14 @@ impl LauncherSettings {
             return false;
         };
         let mut scheme_chars = scheme.chars();
-        scheme_chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        let valid_scheme = scheme_chars.next().is_some_and(|c| c.is_ascii_alphabetic())
             && scheme_chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-            && !rest.trim().is_empty()
-            && !rest.chars().any(char::is_whitespace)
-            && (!matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
-                || rest.starts_with("//") && rest[2..].split(['/', '?', '#']).next().is_some_and(|host| !host.is_empty()))
+            && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https");
+        valid_scheme
+            && rest.starts_with("//")
+            && rest[2..].split(['/', '?', '#']).next().is_some_and(|host| {
+                !host.is_empty() && !host.chars().any(char::is_whitespace)
+            })
     }
 }
 
@@ -249,6 +259,7 @@ impl Default for LauncherSettings {
             mascot_animation_enabled: true,
             mascot_easter_egg_voice: false,
             game_guard_enabled: false,
+            extra: Map::new(),
         }
     }
 }
@@ -279,5 +290,28 @@ mod fixture_tests {
         actual.sort();
         expected.sort();
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn launcher_settings_round_trip_unknown_fields_without_overwriting_them() {
+        let raw = r#"{"SoundVolume":0.4,"FutureLauncherOption":{"enabled":true,"label":"keep"}}"#;
+        let settings: LauncherSettings = serde_json::from_str(raw).unwrap();
+        let written = serde_json::to_value(settings).unwrap();
+
+        assert_eq!(written["FutureLauncherOption"]["enabled"], true);
+        assert_eq!(written["FutureLauncherOption"]["label"], "keep");
+    }
+
+    #[test]
+    fn media_proxy_matches_csharp_http_scheme_validation() {
+        let mut settings = LauncherSettings::default();
+        for value in ["ftp://proxy.example", "file:///tmp/proxy", "http:/proxy", "http://"] {
+            settings.media_proxy_url = value.into();
+            assert!(!settings.has_media_proxy(), "accepted {value}");
+        }
+        for value in ["http://proxy.example", "https://proxy.example/path"] {
+            settings.media_proxy_url = value.into();
+            assert!(settings.has_media_proxy(), "rejected {value}");
+        }
     }
 }

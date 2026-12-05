@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using RadialLauncher.Core.Naming;
 
 namespace RadialLauncher.Discovery.Providers;
 
@@ -230,41 +231,7 @@ public partial class FolderScanProvider
     // ─── Pick the most likely main game executable ───────────────────────────
     string? PickBestExecutable(string folderName, List<string> candidates)
     {
-        // 1. Filter out known helpers/installers/crash handlers
-        var filtered = candidates.Where(c =>
-        {
-            string baseName = Path.GetFileNameWithoutExtension(c).ToLowerInvariant();
-            return !HelperExeKeywords.Any(k => baseName.Contains(k));
-        }).ToList();
-
-        if (filtered.Count == 0) filtered = candidates;
-
-        // 2. Check for name match with folder
-        string normFolder = NormalizeForMatching(folderName);
-        var match = filtered.FirstOrDefault(c =>
-        {
-            string normExe = NormalizeForMatching(Path.GetFileNameWithoutExtension(c));
-            return normFolder.Contains(normExe) || normExe.Contains(normFolder);
-        });
-
-        if (!string.IsNullOrEmpty(match))
-            return match;
-
-        // 3. Prefer an executable with "play" or "launcher" in its name if present
-        var launcherMatch = filtered.FirstOrDefault(c =>
-        {
-            string lower = Path.GetFileNameWithoutExtension(c).ToLowerInvariant();
-            return lower.StartsWith("play") || lower.Contains("launcher");
-        });
-        if (!string.IsNullOrEmpty(launcherMatch))
-            return launcherMatch;
-
-        // 4. Otherwise pick the largest .exe by file size
-        return filtered.OrderByDescending(c =>
-        {
-            try { return new FileInfo(c).Length; }
-            catch { return 0L; }
-        }).FirstOrDefault();
+        return ExecutableClassifier.SelectPrimaryExecutable(candidates, folderName, path => new FileInfo(path).Length);
     }
 
     static string NormalizeForMatching(string s)

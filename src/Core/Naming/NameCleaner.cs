@@ -15,9 +15,6 @@ public static class NameCleaner
     private static HashSet<string> _junkWords = new(StringComparer.OrdinalIgnoreCase);
     private static HashSet<string> _genericExeNames = new(StringComparer.OrdinalIgnoreCase);
 
-    // Regex for bracketed blocks: [CODEX], (Build 123), {Repack}
-    private static readonly Regex BracketPattern = new(@"\[.*?\]|\(.*?\)|(\{.*?\})", RegexOptions.Compiled);
-
     // Regex for version patterns: v1.0, v1.2.3, Build.1234.28, Update 5, Patch 2, etc.
     // Uses (^|[\s._\-\(\[\{]) because '_' is treated as \w by \b in regex
     private static readonly Regex VersionPattern = new(
@@ -119,7 +116,7 @@ public static class NameCleaner
         string s = rawName;
 
         // 1. Strip bracketed blocks: [CODEX], (2020), etc.
-        s = BracketPattern.Replace(s, " ");
+        s = StripBracketedBlocks(s);
 
         // 2. Remove version numbers: v1.0, Build.1234.28, Update 5, etc. (before dot/underscore replacement)
         s = VersionPattern.Replace(s, " ");
@@ -150,6 +147,53 @@ public static class NameCleaner
         // 6. Clean multiple spaces and trim
         result = MultiSpacePattern.Replace(result, " ").Trim(' ', '-', ':', ';', ',', '|');
         return result;
+    }
+
+    private static string StripBracketedBlocks(string value)
+    {
+        var stack = new Stack<(char Close, int Start)>();
+        var blocks = new List<(int Start, int End)>();
+        for (int i = 0; i < value.Length; i++)
+        {
+            char close = value[i] switch
+            {
+                '[' => ']',
+                '(' => ')',
+                '{' => '}',
+                _ => '\0'
+            };
+            if (close != '\0')
+            {
+                stack.Push((close, i));
+                continue;
+            }
+
+            if (stack.Count > 0 && value[i] == stack.Peek().Close)
+            {
+                var open = stack.Pop();
+                if (stack.Count == 0)
+                    blocks.Add((open.Start, i));
+            }
+        }
+
+        if (blocks.Count == 0) return value;
+        blocks.Sort((left, right) => left.Start.CompareTo(right.Start));
+        var result = new System.Text.StringBuilder(value.Length);
+        int blockIndex = 0;
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (blockIndex < blocks.Count && i == blocks[blockIndex].Start)
+            {
+                result.Append(' ');
+                i = blocks[blockIndex].End;
+                blockIndex++;
+            }
+            else
+            {
+                result.Append(value[i]);
+            }
+        }
+        return result.ToString();
     }
 
     /// <summary>

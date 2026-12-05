@@ -76,19 +76,24 @@ pub fn remove_throttle(policy_name: &str) -> Result<(), String> {
     loop {
         unsafe {
             let hr = enumerator.Next(WBEM_INFINITE, &mut objs, &mut returned);
-            if returned == 0 || hr.is_err() {
+            if hr.is_err() {
+                return Err(format!("WMI enumerator Next failed: {hr:?}"));
+            }
+            if returned == 0 {
                 break;
             }
         }
         for slot in objs.iter_mut().take(returned as usize) {
             if let Some(obj) = slot.take() {
                 let mut rel = VARIANT::default();
-                if unsafe { obj.Get(w!("__RELPATH"), 0, &mut rel, None, None) }.is_ok()
-                    && unsafe { rel.Anonymous.Anonymous.vt == VT_BSTR }
-                {
-                    let path: &BSTR = unsafe { &rel.Anonymous.Anonymous.Anonymous.bstrVal };
-                    let _ = unsafe { svc.DeleteInstance(path, WBEM_GENERIC_FLAG_TYPE(0), &ctx, None) };
+                unsafe { obj.Get(w!("__RELPATH"), 0, &mut rel, None, None) }
+                    .map_err(|e| format!("WMI get policy __RELPATH failed: {e}"))?;
+                if unsafe { rel.Anonymous.Anonymous.vt != VT_BSTR } {
+                    return Err(String::from("WMI policy __RELPATH was not a string"));
                 }
+                let path: &BSTR = unsafe { &rel.Anonymous.Anonymous.Anonymous.bstrVal };
+                unsafe { svc.DeleteInstance(path, WBEM_GENERIC_FLAG_TYPE(0), &ctx, None) }
+                    .map_err(|e| format!("WMI DeleteInstance({path}) failed: {e}"))?;
             }
         }
         if returned < 8 {

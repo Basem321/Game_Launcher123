@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
@@ -40,6 +41,9 @@ public class XboxProvider : IGameProvider
                         string launchTarget = null;
                         string exePath = null;
                         string displayName = name;
+                        string packageFamilyName = null;
+                        string identityName = null;
+                        string packageVersion = null;
 
                         // Check for MicrosoftGame.config in root or Content
                         string configPath = Path.Combine(gameDir, "MicrosoftGame.config");
@@ -69,15 +73,21 @@ public class XboxProvider : IGameProvider
                                 }
 
                                 var idElem = doc.Descendants().FirstOrDefault(d => d.Name.LocalName == "Identity");
-                                string pfn = doc.Descendants().FirstOrDefault(d => d.Name.LocalName == "MainPackageFamilyName")?.Value?.Trim();
+                                identityName = idElem?.Attribute("Name")?.Value?.Trim();
+                                packageVersion = idElem?.Attribute("Version")?.Value?.Trim();
+                                packageFamilyName = doc.Descendants()
+                                    .FirstOrDefault(d => d.Name.LocalName == "MainPackageFamilyName")?.Value?.Trim();
                                 string appId = exeElem?.Attribute("Id")?.Value?.Trim() ?? "App";
 
-                                if (!string.IsNullOrEmpty(pfn))
+                                if (!string.IsNullOrEmpty(packageFamilyName))
                                 {
-                                    launchTarget = $"shell:AppsFolder\\{pfn}!{appId}";
+                                    launchTarget = $"shell:AppsFolder\\{packageFamilyName}!{appId}";
                                 }
                             }
-                            catch { }
+                            catch (Exception ex)
+                            {
+                                Trace.TraceWarning($"Xbox game metadata could not be read ({ex.GetType().Name}).");
+                            }
                         }
 
                         // Fallback: look for game executables inside gameDir or Content
@@ -100,7 +110,7 @@ public class XboxProvider : IGameProvider
                             InstallDir: gameDir,
                             ExePath: exePath ?? "",
                             SteamAppId: "",
-                            UniqueId: $"Xbox_{NameNormalizer.Normalize(name)}"));
+                            UniqueId: BuildUniqueId(name, packageFamilyName, identityName, packageVersion)));
                     }
                 }
                 catch { }
@@ -108,6 +118,20 @@ public class XboxProvider : IGameProvider
         }
         catch { }
         return Task.FromResult<IReadOnlyList<DetectedGame>>(games);
+    }
+
+    private static string BuildUniqueId(string folderName, string packageFamilyName, string identityName, string version)
+    {
+        string stablePackageId = NameNormalizer.Normalize(packageFamilyName ?? string.Empty);
+        if (!string.IsNullOrEmpty(stablePackageId))
+            return $"Xbox_PFN_{stablePackageId}";
+
+        string stableIdentity = NameNormalizer.Normalize(identityName ?? string.Empty);
+        string stableVersion = NameNormalizer.Normalize(version ?? string.Empty);
+        if (!string.IsNullOrEmpty(stableIdentity) && !string.IsNullOrEmpty(stableVersion))
+            return $"Xbox_{stableIdentity}_v{stableVersion}";
+
+        return $"Xbox_{NameNormalizer.Normalize(folderName)}";
     }
 
     private static string FindGameExecutable(string dir)

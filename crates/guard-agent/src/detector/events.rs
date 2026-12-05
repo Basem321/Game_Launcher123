@@ -59,6 +59,7 @@ mod tests {
     fn subscriber_forwards_only_lifecycle_events() {
         let started = GuardEvent::ProcessStarted {
             pid: 42,
+            parent_pid: 1,
             image_path: String::new(),
             exe_name: String::new(),
             start_time: 1,

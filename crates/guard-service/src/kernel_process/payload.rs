@@ -67,10 +67,10 @@ fn parse_payload(
     match event_id {
         1 => {
             let started = parse_start(payload, event_timestamp)?;
-            let _parent_process_id = started.parent_process_id;
             starts.insert(started.pid, started.start_time);
             Some(GuardEventEnvelope::new(GuardEvent::ProcessStarted {
                 pid: started.pid,
+                parent_pid: started.parent_process_id,
                 image_path: started.image_path,
                 exe_name: started.exe_name,
                 start_time: started.start_time,
@@ -152,6 +152,7 @@ mod tests {
             event.event,
             GuardEvent::ProcessStarted {
                 pid: 4242,
+                parent_pid: 1200,
                 image_path: r"C:\Games\Example\example.exe".into(),
                 exe_name: "example.exe".into(),
                 start_time: 123_456,

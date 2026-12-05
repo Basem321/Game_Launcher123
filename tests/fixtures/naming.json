@@ -12,7 +12,7 @@
     { "input": "Sekiro.Shadows.Die.Twice.GOTY.Edition.v1.06-CODEX", "expected": "Sekiro Shadows Die Twice" },
     { "input": "GamePatchwork v1.0", "expected": "GamePatchwork" },
     { "input": "Build123 Game", "expected": "Game" },
-    { "input": "Game [old [release]] edition", "expected": "Game ]" },
+    { "input": "Game [old [release]] edition", "expected": "Game" },
     { "input": "Foo_build.2-extra", "expected": "Foo extra" }
   ],
   "genericExe": [
@@ -34,7 +34,15 @@
     { "input": "Dark Souls™: Remastered", "expected": "dark souls" },
     { "input": "Hollow Knight", "expected": "hollow knight" },
     { "input": "VALORANT", "expected": "valorant" },
-    { "input": "Expedition 33", "expected": "expedition 33" }
+    { "input": "Expedition 33", "expected": "expedition 33" },
+    { "input": "Need for Speed Heat", "expected": "need for speed heat" },
+    { "input": "Need for Speed Unbound", "expected": "need for speed unbound" },
+    { "input": "Game Player for account", "expected": "game player" },
+    { "input": "Game Name for Windows", "expected": "game name" },
+    { "input": "Spider-Man", "expected": "spider man" },
+    { "input": "Half-Life 2", "expected": "half life 2" },
+    { "input": "Baldur's Gate 3", "expected": "baldurs gate 3" },
+    { "input": "Pokémon®", "expected": "pokémon" }
   ],
   "sameGame": [
     { "a": "The Witcher 3", "b": "The Witcher 3: Game of the Year Edition", "expected": true },

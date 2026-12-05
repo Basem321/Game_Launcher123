@@ -11,6 +11,9 @@ pub enum GuardEvent {
     },
     ProcessStarted {
         pid: u32,
+        /// Parent PID from the kernel process event; 0 when unavailable.
+        #[serde(default)]
+        parent_pid: u32,
         image_path: String,
         exe_name: String,
         start_time: u64,
@@ -47,6 +50,7 @@ mod tests {
             GuardEventEnvelope::new(GuardEvent::Subscribe),
             GuardEventEnvelope::new(GuardEvent::ProcessStarted {
                 pid: 4120,
+                parent_pid: 1234,
                 image_path: r"C:\Games\Example\game.exe".into(),
                 exe_name: "game.exe".into(),
                 start_time: 987654,

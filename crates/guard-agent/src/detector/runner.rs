@@ -2,7 +2,7 @@ use super::events;
 use super::foreground;
 use super::scoring::{best_candidate, foreground_state, update_processes, ProcessInfo};
 use super::AgentStatus;
-use crate::library::KnownGames;
+use crate::library::{profile_delays, KnownGames};
 use crate::pipe_client::send_request;
 use crate::scorer::{DebounceAction, GameDebounce};
 use radial_ipc::{GuardEventEnvelope, Request, Response};
@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const MIN_EVALUATION_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(super) enum DetectorSignal {
     Process(GuardEventEnvelope),
@@ -55,9 +57,20 @@ fn run_loop(
     foreground_handle: JoinHandle<()>,
 ) {
     let mut processes = HashMap::<u32, ProcessInfo>::new();
-    let mut debounce = GameDebounce::new();
+    let (detect_delay, restore_delay) = profile_delays(&profile);
+    let mut debounce = GameDebounce::with_delays(detect_delay, restore_delay);
+    let mut last_evaluation = None;
+    let mut evaluation_pending = false;
     while !stop.load(Ordering::Relaxed) {
-        let message = match debounce.next_deadline() {
+        let coalesce_deadline = evaluation_pending
+            .then(|| last_evaluation.map(|last| last + MIN_EVALUATION_INTERVAL))
+            .flatten();
+        let deadline = match (debounce.next_deadline(), coalesce_deadline) {
+            (Some(debounce), Some(coalesce)) => Some(debounce.min(coalesce)),
+            (Some(deadline), None) | (None, Some(deadline)) => Some(deadline),
+            (None, None) => None,
+        };
+        let message = match deadline {
             Some(deadline) => receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())),
             None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
@@ -67,25 +80,31 @@ fn run_loop(
             Ok(DetectorSignal::Process(envelope)) if envelope.v == radial_ipc::PROTOCOL_VERSION => {
                 apply_action(debounce.advance(now), &mut debounce, &status, &profile);
                 update_processes(&mut processes, &envelope.event);
-                let known = KnownGames::load_default();
-                let candidate = best_candidate(&processes, &known, foreground_state());
-                debounce.observe(candidate, now);
-                apply_action(debounce.advance(now), &mut debounce, &status, &profile);
+                evaluation_pending = true;
             }
             Ok(DetectorSignal::ForegroundChanged) => {
                 apply_action(debounce.advance(now), &mut debounce, &status, &profile);
-                let known = KnownGames::load_default();
-                let candidate = best_candidate(&processes, &known, foreground_state());
-                debounce.observe(candidate, now);
-                apply_action(debounce.advance(now), &mut debounce, &status, &profile);
+                evaluation_pending = true;
             }
             Ok(DetectorSignal::Process(_)) => {}
             Err(RecvTimeoutError::Timeout) => {
                 apply_action(debounce.advance(now), &mut debounce, &status, &profile);
             }
         }
+        if evaluation_pending && evaluation_due(now, last_evaluation) {
+            let known = KnownGames::load_default();
+            let candidate = best_candidate(&processes, &known, foreground_state());
+            debounce.observe(candidate, now);
+            apply_action(debounce.advance(now), &mut debounce, &status, &profile);
+            last_evaluation = Some(now);
+            evaluation_pending = false;
+        }
     }
     foreground::stop(foreground_thread, foreground_handle);
+}
+
+fn evaluation_due(now: Instant, last_evaluation: Option<Instant>) -> bool {
+    last_evaluation.is_none_or(|last| now.duration_since(last) >= MIN_EVALUATION_INTERVAL)
 }
 
 fn apply_action(
@@ -152,5 +171,19 @@ fn refresh_service_state(status: &Arc<Mutex<AgentStatus>>) {
             }
             state.last_note = rollback_pending.then(|| "Rollback pending; run guard-cli recover".into());
         }
+    }
+}
+
+#[cfg(test)]
+mod coalescing_tests {
+    use super::{evaluation_due, MIN_EVALUATION_INTERVAL};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn process_event_bursts_are_coalesced_for_at_least_half_a_second() {
+        let last = Instant::now();
+        assert!(!evaluation_due(last + Duration::from_millis(499), Some(last)));
+        assert!(evaluation_due(last + MIN_EVALUATION_INTERVAL, Some(last)));
+        assert!(evaluation_due(last, None));
     }
 }

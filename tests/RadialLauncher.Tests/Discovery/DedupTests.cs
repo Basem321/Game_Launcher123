@@ -5,6 +5,37 @@ namespace RadialLauncher.Tests;
 public class DedupTests
 {
     [Fact]
+    public void FailedProviderKeepsItsPreviouslyDiscoveredGames()
+    {
+        var cachedSteam = new DetectedGame(
+            Name: "Old Steam Game",
+            Source: "Steam",
+            LaunchTarget: "steam://rungameid/100",
+            LaunchArgs: "",
+            InstallDir: @"C:\Games\OldSteamGame",
+            ExePath: @"C:\Games\OldSteamGame\game.exe",
+            SteamAppId: "100",
+            UniqueId: "Steam_100");
+        var freshEpic = new DetectedGame(
+            Name: "New Epic Game",
+            Source: "Epic",
+            LaunchTarget: "com.epicgames.launcher://apps/new",
+            LaunchArgs: "",
+            InstallDir: @"C:\Games\NewEpicGame",
+            ExePath: @"C:\Games\NewEpicGame\game.exe",
+            SteamAppId: "",
+            UniqueId: "Epic_new");
+
+        var merged = GameDiscoveryService.MergePreservingFailedProviderGames(
+            new[] { freshEpic },
+            new[] { cachedSteam },
+            new[] { "Steam" });
+
+        Assert.Contains(merged, game => game.UniqueId == "Steam_100");
+        Assert.Contains(merged, game => game.UniqueId == "Epic_new");
+    }
+
+    [Fact]
     public void SteamTakesPriorityOverRegistryAndFolderScan()
     {
         var steamGame = new DetectedGame(

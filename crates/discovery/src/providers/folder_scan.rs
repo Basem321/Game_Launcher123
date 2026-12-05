@@ -2,7 +2,9 @@ use super::common::{child_dirs, fixed_drive_roots, game, path_string};
 use super::GameProvider;
 use radial_core::models::DetectedGame;
 use radial_core::naming::{NameCleaner, NameNormalizer, TitleSanity};
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 pub struct FolderScanProvider;
 
@@ -66,13 +68,8 @@ impl FolderScanProvider {
     fn scan_game_dir(&self, dir: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
         let Some(raw) = dir.file_name().and_then(|value| value.to_str()) else { return };
         if is_excluded(raw) { return; }
-        let mut candidates = child_exes(dir, 2);
-        candidates.retain(|path| !super::common::is_helper_exe(path));
-        if candidates.is_empty() { return; }
-        let exe = candidates.iter().find(|path| {
-            let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("");
-            normalize(raw).contains(&normalize(stem)) || normalize(stem).contains(&normalize(raw))
-        }).cloned().or_else(|| candidates.first().cloned()).unwrap();
+        let candidates = child_exes(dir, 2);
+        let Some(exe) = super::common::select_primary_exe(candidates, Some(raw)) else { return };
         let clean = if TitleSanity::is_sane_name(Some(raw)) { NameCleaner::clean(raw) } else { raw.to_owned() };
         if clean.trim().is_empty() { return; }
         let uid = format!("FS_{}", NameNormalizer::normalize(&clean));
@@ -140,8 +137,8 @@ fn child_exes(root: &Path, depth: usize) -> Vec<PathBuf> {
 }
 
 fn is_game_container(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower == "game" || lower == "games" || lower.contains("games") || lower.contains("gaming") || lower == "steamlibrary"
+    ["game", "games", "gaming", "steamlibrary", "xboxgames", "pc games", "my games"]
+        .iter().any(|container| name.eq_ignore_ascii_case(container))
 }
 
 fn is_excluded(name: &str) -> bool {
@@ -151,22 +148,27 @@ fn is_excluded(name: &str) -> bool {
 }
 
 fn is_excluded_shortcut(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(" studio") || [
-        "Antigravity", "Antigravity IDE", "Visual Studio", "Visual Studio Code", "Visual Studio 2022",
-        "Cursor", "Flowgorithm", "NetMod", "Google Chrome", "Microsoft Edge", "Personal - Edge",
-        "Telegram", "Discord", "Internet Download Manager", "OBS Studio", "OpenCode", "Firefox",
-        "Opera", "Brave", "Spotify", "VLC media player", "7-Zip", "WinRAR", "Notepad++", "Paint",
-        "Calculator", "Snipping Tool", "PowerShell", "Terminal", "Command Prompt", "Steam",
-        "Epic Games Launcher", "Riot Client", "Battle.net", "EA", "Ubisoft Connect", "GOG GALAXY",
-    ]
-        .iter().any(|value| value.eq_ignore_ascii_case(name))
+    name.to_ascii_lowercase().ends_with(" studio") || excluded_shortcut_names().contains(&name.to_lowercase())
 }
 
-fn normalize(value: &str) -> String { value.chars().filter(|ch| ch.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
+#[derive(Deserialize)]
+struct NameFilters {
+    #[serde(default, rename = "ExcludedShortcutNames")]
+    excluded_shortcut_names: Vec<String>,
+}
+
+fn excluded_shortcut_names() -> &'static std::collections::HashSet<String> {
+    static FILTERS: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
+    FILTERS.get_or_init(|| {
+        serde_json::from_str::<NameFilters>(include_str!("../../../../assets/data/name_filters.json"))
+            .map(|filters| filters.excluded_shortcut_names.into_iter().map(|name| name.to_lowercase()).collect())
+            .unwrap_or_default()
+    })
+}
 
 #[cfg(test)]
 mod tests {
-    use super::FolderScanProvider;
+    use super::{is_excluded_shortcut, is_game_container, FolderScanProvider};
     use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
 
     #[test]
@@ -189,5 +191,14 @@ mod tests {
         assert_eq!(games[0].raw_name.as_deref(), Some("ExampleTitle"));
         assert!(PathBuf::from(&games[0].install_dir).ends_with("ExampleTitle"));
         fs::remove_dir_all(scratch).unwrap();
+    }
+
+    #[test]
+    fn container_and_shortcut_filters_match_shared_csharp_data() {
+        assert!(is_game_container("Games"));
+        assert!(!is_game_container("Epic Games"));
+        assert!(!is_game_container("Riot Games"));
+        assert!(is_excluded_shortcut("Cursor"));
+        assert!(is_excluded_shortcut("Visual Studio"));
     }
 }

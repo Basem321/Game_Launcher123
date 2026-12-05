@@ -6,6 +6,14 @@ namespace RadialLauncher.Core.Wheel;
 /// <summary>Pure mathematical functions for radial wheel layout, trigonometry, and hit-testing.</summary>
 public static class WheelGeometry
 {
+    // Interaction envelope kept in parity with the Rust wheel implementation.
+    private const double HitTestOuterTolerance = 64.0;
+    private const double FranchiseInnerTolerance = 6.0;
+    private const double FranchiseOuterTolerance = 62.0;
+    private const double FanDegreesPerChild = 11.0;
+    private const double MinimumFanDegrees = 26.0;
+    private const double MaximumFanDegrees = 68.0;
+
     public static (double X, double Y) Polar(double cx, double cy, double r, double degrees)
     {
         double rad = degrees * Math.PI / 180.0;
@@ -25,7 +33,7 @@ public static class WheelGeometry
         double dx = px - cx;
         double dy = py - cy;
         double dist = Math.Sqrt(dx * dx + dy * dy);
-        if (count <= 0 || dist < deadZone || dist > outerRadius + 64.0) return -1;
+        if (count <= 0 || dist < deadZone || dist > outerRadius + HitTestOuterTolerance) return -1;
 
         double a = Math.Atan2(dy, dx) * 180.0 / Math.PI;
         double sliceSpan = 360.0 / count;
@@ -45,7 +53,7 @@ public static class WheelGeometry
         double dx = px - cx;
         double dy = py - cy;
         double dist = Math.Sqrt(dx * dx + dy * dy);
-        if (dist < outerRadius + 6.0 || dist > outerRadius + 62.0) return false;
+        if (dist < outerRadius + FranchiseInnerTolerance || dist > outerRadius + FranchiseOuterTolerance) return false;
 
         double a = Math.Atan2(dy, dx) * 180.0 / Math.PI;
         double sliceSpan = 360.0 / count;
@@ -70,7 +78,7 @@ public static class WheelGeometry
         return true;
     }
 
-    public static double FanSpan(int childCount) => Math.Clamp(childCount * 11.0, 26.0, 68.0);
+    public static double FanSpan(int childCount) => Math.Clamp(childCount * FanDegreesPerChild, MinimumFanDegrees, MaximumFanDegrees);
 
     public static double FanChildAngle(double parentAngle, double fan, int m, int j)
     {

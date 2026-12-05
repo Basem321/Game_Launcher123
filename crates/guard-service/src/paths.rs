@@ -1,14 +1,22 @@
 //! Service filesystem paths, atomic fsync writes, and lightweight file logging.
 
+mod security;
+
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use windows::core::PCWSTR;
 use windows::Win32::Storage::FileSystem::{
     MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
 use windows::Win32::System::SystemInformation::GetSystemTime;
+
+const MAX_LOG_BYTES: u64 = 1024 * 1024;
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+static LOG_MUTEX: Mutex<()> = Mutex::new(());
 
 /// Standard directories and data files under `%ProgramData%\RadialGuard`.
 #[derive(Debug, Clone)]
@@ -52,6 +60,17 @@ impl GuardPaths {
     pub fn ensure_dir(&self) -> std::io::Result<()> {
         fs::create_dir_all(&self.data_dir)
     }
+
+    /// Fails closed when the data directory owner or DACL lets a non-admin
+    /// principal rewrite the catalog/journal/profile inputs consumed as SYSTEM.
+    pub fn verify_secure_dir(&self) -> Result<(), String> {
+        security::verify_secure_path(&self.data_dir, "data directory")
+    }
+
+    /// Verifies existing SYSTEM-consumed files in addition to the parent directory.
+    pub fn verify_secure_input_files(&self) -> Result<(), String> {
+        security::verify_secure_input_files(self)
+    }
 }
 
 /// Returns current UTC timestamp in ISO-8601 format (`YYYY-MM-DDTHH:MM:SSZ`).
@@ -78,16 +97,27 @@ pub fn write_atomic_fsync(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = dest.with_extension("json.tmp");
-    {
-        let mut f = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
+    let file_name = dest.file_name().and_then(|name| name.to_str()).unwrap_or("data");
+    let (tmp, mut file) = (0..100)
+        .find_map(|_| {
+            let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let name = format!("{file_name}.tmp-{}-{sequence}", std::process::id());
+            let path = dest.with_file_name(name);
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => Some(Ok((path, file))),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(error) => Some(Err(error)),
+            }
+        })
+        .unwrap_or_else(|| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "could not reserve a unique atomic-write temporary file",
+            ))
+        })?;
+    let _cleanup = TempFileCleanup(tmp.clone());
+    file.write_all(bytes)?;
+    file.sync_all()?;
     let source_w: Vec<u16> = tmp.as_os_str().encode_wide().chain(Some(0)).collect();
     let dest_w: Vec<u16> = dest.as_os_str().encode_wide().chain(Some(0)).collect();
     unsafe {
@@ -100,10 +130,26 @@ pub fn write_atomic_fsync(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     .map_err(std::io::Error::other)
 }
 
+struct TempFileCleanup(PathBuf);
+
+impl Drop for TempFileCleanup {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 /// Appends one timestamped diagnostic line to `guard-service.log` (best effort).
 pub fn log_msg(log_path: &Path, msg: &str) {
+    let _guard = LOG_MUTEX.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(parent) = log_path.parent() {
         let _ = fs::create_dir_all(parent);
+    }
+    if fs::metadata(log_path).is_ok_and(|metadata| metadata.len() >= MAX_LOG_BYTES) {
+        let rotated = log_path.with_extension("log.1");
+        let _ = fs::remove_file(&rotated);
+        if fs::rename(log_path, &rotated).is_err() {
+            return;
+        }
     }
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_path) {
         let _ = writeln!(f, "[{}] {msg}", utc_now_iso());
@@ -125,8 +171,27 @@ mod tests {
         assert_eq!(fs::read(&dest).unwrap(), b"first");
         write_atomic_fsync(&dest, b"second").unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"second");
-        assert!(!dest.with_extension("json.tmp").exists());
+        assert!(!fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().contains("journal.json.tmp-")));
 
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn log_msg_rotates_a_large_log_before_appending() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit")
+            .join(format!("radial-guard-log-{}", new_session_id(2)));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("guard-service.log");
+        fs::write(&log, vec![b'x'; (MAX_LOG_BYTES + 1) as usize]).unwrap();
+
+        log_msg(&log, "after rotation");
+
+        assert!(log.with_extension("log.1").metadata().unwrap().len() >= MAX_LOG_BYTES);
+        assert!(fs::read_to_string(&log).unwrap().contains("after rotation"));
         fs::remove_dir_all(dir).unwrap();
     }
 

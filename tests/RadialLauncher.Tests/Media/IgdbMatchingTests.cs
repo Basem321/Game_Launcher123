@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
 using RadialLauncher;
 using Xunit;
 
@@ -6,6 +9,39 @@ namespace RadialLauncher.Tests;
 
 public class IgdbMatchingTests
 {
+    [Fact]
+    public async Task IgdbServiceUsesItsInjectedHttpClientAndSettingsProvider()
+    {
+        var handler = new StubIgdbHandler();
+        using var client = new HttpClient(handler);
+        var service = new IgdbMediaService(client, () => new AppSettings());
+
+        var (success, message) = await service.TestConnectionAsync("test-client", "test-secret", CancellationToken.None);
+
+        Assert.True(success, message);
+        Assert.Equal(1, handler.TokenRequests);
+        Assert.Equal(1, handler.GameRequests);
+    }
+
+    [Fact]
+    public void SearchLiteralEscapesBackslashesQuotesAndNewlines()
+    {
+        string escaped = IgdbMediaService.EscapeSearchLiteral("Game\\ \"One\"\n");
+        string expected = "Game" + "\\\\" + " " + "\\\"" + "One" + "\\\"" + " ";
+
+        Assert.Equal(expected, escaped);
+    }
+
+    [Fact]
+    public void RequestFailureUsesHttpStatusInsteadOfExceptionText()
+    {
+        var exception = new HttpRequestException("provider request failed", null, HttpStatusCode.TooManyRequests);
+        var method = typeof(IgdbMediaService).GetMethod(
+            "DescribeRequestFailure", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+        Assert.Equal("rate limited (429)", method.Invoke(null, new object[] { exception }));
+    }
+
     [Fact]
     public void PickBestMatch_SelectsHighestSimilarity_WhenAboveThreshold()
     {
@@ -94,6 +130,30 @@ public class IgdbMatchingTests
         Assert.NotNull(media);
         Assert.Equal("https://images.igdb.com/igdb/image/upload/t_1080p/sc_indie_hero.jpg", media.HeroUrl);
         Assert.Equal("IGDB", media.Source);
+    }
+
+    private sealed class StubIgdbHandler : HttpMessageHandler
+    {
+        public int TokenRequests { get; private set; }
+        public int GameRequests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.Host == "id.twitch.tv")
+            {
+                TokenRequests++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"access_token\":\"synthetic-test-token\",\"expires_in\":3600}")
+                });
+            }
+
+            GameRequests++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]")
+            });
+        }
     }
 }
 

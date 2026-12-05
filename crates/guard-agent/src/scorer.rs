@@ -9,7 +9,7 @@ pub const STOP_DEBOUNCE: Duration = Duration::from_secs(30);
 /// Signals collected for a candidate foreground/running process.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DetectionSignals {
-    /// Exe or install folder matches `library.json` (+3).
+    /// Exe or install folder matches `library.json` (+4).
     pub in_discovered_library: bool,
     /// Known anti-cheat process is currently active (+3).
     pub anti_cheat_active: bool,
@@ -25,7 +25,7 @@ impl DetectionSignals {
     pub fn score(self) -> u32 {
         let mut total = 0;
         if self.in_discovered_library {
-            total += 3;
+            total += 4;
         }
         if self.anti_cheat_active {
             total += 3;
@@ -72,14 +72,26 @@ enum Phase {
     },
 }
 
-/// Enforces 8s start debounce and 30s stop debounce (e.g. Alt+F4 and quick relaunch).
+/// Enforces the profile's start/stop debounce (e.g. Alt+F4 and quick relaunch).
 pub struct GameDebounce {
     phase: Phase,
+    start_debounce: Duration,
+    stop_debounce: Duration,
 }
 
 impl GameDebounce {
+    #[cfg(test)]
     pub fn new() -> Self {
-        Self { phase: Phase::Idle }
+        Self::with_delays(START_DEBOUNCE, STOP_DEBOUNCE)
+    }
+
+    /// Builds a debounce using `detect_delay_s` and `restore_delay_s` from a profile.
+    pub fn with_delays(start_debounce: Duration, stop_debounce: Duration) -> Self {
+        Self {
+            phase: Phase::Idle,
+            start_debounce,
+            stop_debounce,
+        }
     }
 
     /// Records an event-derived candidate without polling process state.
@@ -128,7 +140,7 @@ impl GameDebounce {
     pub fn advance(&mut self, now: Instant) -> DebounceAction {
         match &self.phase {
             Phase::PendingStart { pid, exe, since }
-                if now.duration_since(*since) >= START_DEBOUNCE =>
+                if now.duration_since(*since) >= self.start_debounce =>
             {
                 let action = DebounceAction::Activate {
                     pid: *pid,
@@ -138,7 +150,7 @@ impl GameDebounce {
                 action
             }
             Phase::PendingStop { pid, since }
-                if now.duration_since(*since) >= STOP_DEBOUNCE =>
+                if now.duration_since(*since) >= self.stop_debounce =>
             {
                 let action = DebounceAction::Deactivate { pid: *pid };
                 self.phase = Phase::Idle;
@@ -151,8 +163,8 @@ impl GameDebounce {
     /// Returns the next pending deadline so the event loop can block instead of polling.
     pub fn next_deadline(&self) -> Option<Instant> {
         match self.phase {
-            Phase::PendingStart { since, .. } => Some(since + START_DEBOUNCE),
-            Phase::PendingStop { since, .. } => Some(since + STOP_DEBOUNCE),
+            Phase::PendingStart { since, .. } => Some(since + self.start_debounce),
+            Phase::PendingStop { since, .. } => Some(since + self.stop_debounce),
             Phase::Idle | Phase::Active { .. } => None,
         }
     }
@@ -192,15 +204,22 @@ mod tests {
     #[test]
     fn discovered_game_with_d3d_or_fullscreen_triggers() {
         let sig = DetectionSignals {
-            in_discovered_library: true, // +3
-            graphics_dll_loaded: true, // +1
+            in_discovered_library: true, // +4
             ..Default::default()
         };
         assert_eq!(sig.score(), 4);
         assert!(sig.is_game());
 
+        let sig_graphics = DetectionSignals {
+            in_discovered_library: true, // +4
+            graphics_dll_loaded: true, // +1
+            ..Default::default()
+        };
+        assert_eq!(sig_graphics.score(), 5);
+        assert!(sig_graphics.is_game());
+
         let sig_ac = DetectionSignals {
-            in_discovered_library: true, // +3
+            in_discovered_library: true, // +4
             anti_cheat_active: true, // +3
             ..Default::default()
         };
@@ -250,6 +269,30 @@ mod tests {
             DebounceAction::Deactivate { pid: 101 }
         );
         assert!(!db.is_active());
+    }
+
+    #[test]
+    fn custom_profile_delays_replace_the_default_constants() {
+        let mut db =
+            GameDebounce::with_delays(Duration::from_secs(3), Duration::from_secs(12));
+        let t0 = Instant::now();
+        db.observe(Some((55, "game.exe".into())), t0);
+        assert_eq!(db.next_deadline(), Some(t0 + Duration::from_secs(3)));
+        assert_eq!(
+            db.advance(t0 + Duration::from_secs(3)),
+            DebounceAction::Activate {
+                pid: 55,
+                exe: "game.exe".into()
+            }
+        );
+
+        let stopped_at = t0 + Duration::from_secs(5);
+        db.observe(None, stopped_at);
+        assert_eq!(db.next_deadline(), Some(stopped_at + Duration::from_secs(12)));
+        assert_eq!(
+            db.advance(stopped_at + Duration::from_secs(12)),
+            DebounceAction::Deactivate { pid: 55 }
+        );
     }
 
     #[test]

@@ -10,25 +10,15 @@ impl GuardEngine {
             return Vec::new();
         };
         self.agent_last_seen = None;
+        self.session_started = None;
         if let Some(telemetry) = &self.telemetry {
             telemetry.set_session_active(false);
         }
-        let mut errs = journal.rollback_with(|ch| match ch {
-            JournalChange::ProcessSuspended { pid, start_time, .. } => {
-                process::resume_pid(*pid, *start_time)
-            }
-            JournalChange::QosPolicy { name } => qos::remove_throttle(name),
-            JournalChange::Registry { key, value, original } => {
-                registry::set_or_restore_hklm_dword(key, value, *original)
-            }
-            JournalChange::Service { name, original_start, was_running } => {
-                services::restore_service(name, *original_start, *was_running)
-            }
-        });
+        let mut errs = journal.rollback_with(|ch| self.restore_change(ch));
 
-        // Keep a retryable journal on disk before reporting the session inactive.
-        // An empty open journal is also safe if cleanup itself fails: startup can retry deletion.
-        journal.state = JournalState::Open;
+        // Persist retryable progress (Open with only failed changes) or a
+        // completed RolledBack marker if removal below fails. Startup treats
+        // RolledBack as cleanup-only instead of retrying rollback.
         if let Err(e) = self.persist_journal(&journal) {
             errs.push(format!("failed to persist rollback progress: {e}"));
         }
@@ -46,23 +36,62 @@ impl GuardEngine {
         errs
     }
 
-    /// Rolls back after a stale agent heartbeat only when a process snapshot shows no game.
-    pub fn rollback_after_agent_disconnect(&mut self) -> Vec<String> {
-        let Some(last_seen) = self.agent_last_seen else { return Vec::new() };
-        let elapsed_ms = last_seen.elapsed().as_millis().min(u64::MAX as u128) as u64;
-        if self.active_journal.is_none() || !rollback_triggers::agent_timeout_elapsed(elapsed_ms) {
-            return Vec::new();
+    /// Restores a single journaled change. Shared by rollback and by the
+    /// engine's failure path so a partially applied action is undone at once.
+    pub(super) fn restore_change(&self, change: &JournalChange) -> Result<(), String> {
+        match change {
+            JournalChange::ProcessSuspended { pid, start_time, .. } => {
+                process::resume_pid(*pid, *start_time)
+            }
+            JournalChange::QosPolicy { name } => qos::remove_throttle(name),
+            JournalChange::Registry { key, value, original } => {
+                registry::set_or_restore_hklm_dword(key, value, *original)
+            }
+            JournalChange::Service { name, original_start, was_running } => {
+                services::restore_service(name, *original_start, *was_running)
+            }
         }
-        let Some(game_exe) = self.active_journal.as_ref().map(|j| j.game.exe.clone()) else {
+    }
+
+    /// Watchdog tick: rolls back on an expired session TTL, or after a stale
+    /// agent heartbeat when a PID+exe snapshot shows the game is gone.
+    pub fn rollback_after_agent_disconnect(&mut self) -> Vec<String> {
+        self.rollback_after_agent_disconnect_at(Instant::now())
+    }
+
+    pub(super) fn rollback_after_agent_disconnect_at(&mut self, now: Instant) -> Vec<String> {
+        let Some(journal) = &self.active_journal else {
             return Vec::new();
         };
+        let game_pid = journal.game.pid;
+        let game_exe = journal.game.exe.clone();
+
+        if let Some(started) = self.session_started {
+            let session_ms = now.duration_since(started).as_millis().min(u64::MAX as u128) as u64;
+            if rollback_triggers::session_ttl_elapsed(session_ms) {
+                log_msg(
+                    &self.paths.log_file,
+                    &format!("SESSION TTL reached ({session_ms} ms); forcing rollback"),
+                );
+                *self.active_game_exe.lock().unwrap() = None;
+                return self.rollback_active();
+            }
+        }
+
+        let Some(last_seen) = self.agent_last_seen else {
+            return Vec::new();
+        };
+        let elapsed_ms = now.duration_since(last_seen).as_millis().min(u64::MAX as u128) as u64;
+        if !rollback_triggers::agent_timeout_elapsed(elapsed_ms) {
+            return Vec::new();
+        }
         let processes = match process::snapshot_processes() {
             Ok(processes) => processes,
             Err(error) => return vec![format!("agent-timeout rollback deferred: {error}")],
         };
-        let game_running = processes
-            .iter()
-            .any(|entry| entry.exe.eq_ignore_ascii_case(&game_exe));
+        let game_running = processes.iter().any(|entry| {
+            rollback_triggers::game_process_matches(game_pid, &game_exe, entry.pid, &entry.exe)
+        });
         if !rollback_triggers::should_rollback(
             rollback_triggers::RollbackTrigger::AgentDisconnected,
             elapsed_ms,

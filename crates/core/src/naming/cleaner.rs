@@ -124,29 +124,42 @@ impl NameCleaner {
 }
 
 fn strip_brackets(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
     let chars: Vec<char> = s.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let close = match chars[i] {
+    let mut stack = Vec::<(char, usize)>::new();
+    let mut blocks = Vec::<(usize, usize)>::new();
+    for (index, ch) in chars.iter().copied().enumerate() {
+        let close = match ch {
             '[' => Some(']'),
             '(' => Some(')'),
             '{' => Some('}'),
             _ => None,
         };
         if let Some(close) = close {
-            if let Some(offset) = chars[i + 1..]
-                .iter()
-                .position(|c| *c == close)
-                .filter(|offset| !chars[i + 1..i + 1 + offset].contains(&'\n'))
-            {
-                out.push(' ');
-                i += offset + 2;
-                continue;
+            stack.push((close, index));
+        } else if stack.last().is_some_and(|(close, _)| *close == ch) {
+            let (_, start) = stack.pop().expect("stack checked above");
+            if stack.is_empty() {
+                blocks.push((start, index));
             }
         }
-        out.push(chars[i]);
-        i += 1;
+    }
+
+    if blocks.is_empty() {
+        return s.to_string();
+    }
+    blocks.sort_unstable_by_key(|(start, _)| *start);
+    let mut out = String::with_capacity(s.len());
+    let mut block_index = 0;
+    let mut index = 0;
+    while index < chars.len() {
+        if block_index < blocks.len() && index == blocks[block_index].0 {
+            out.push(' ');
+            index = blocks[block_index].1 + 1;
+            block_index += 1;
+        } else {
+            out.push(chars[index]);
+            index += 1;
+        }
     }
     out
 }

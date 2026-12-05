@@ -11,18 +11,25 @@ using System.Threading.Tasks;
 
 namespace RadialLauncher;
 
-public static class IgdbMediaService
+public sealed class IgdbMediaService
 {
-    private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
-    private static readonly SemaphoreSlim _rateLock = new(1, 1);
-    private static DateTime _lastRequestTime = DateTime.MinValue;
+    private readonly HttpClient _http;
+    private readonly Func<AppSettings> _settingsProvider;
+    private readonly SemaphoreSlim _rateLock = new(1, 1);
+    private DateTime _lastRequestTime = DateTime.MinValue;
 
-    private static string? _token;
-    private static string? _tokenClientId;
-    private static DateTime _tokenExpiresAt = DateTime.MinValue;
-    private static readonly SemaphoreSlim _tokenSemaphore = new(1, 1);
+    private string? _token;
+    private string? _tokenClientId;
+    private DateTime _tokenExpiresAt = DateTime.MinValue;
+    private readonly SemaphoreSlim _tokenSemaphore = new(1, 1);
 
-    public static void InvalidateToken()
+    public IgdbMediaService(HttpClient httpClient, Func<AppSettings>? settingsProvider = null)
+    {
+        _http = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+        _settingsProvider = settingsProvider ?? (() => AppSettings.Current);
+    }
+
+    public void InvalidateToken()
     {
         _tokenSemaphore.Wait();
         try
@@ -37,7 +44,7 @@ public static class IgdbMediaService
         }
     }
 
-    public static async Task EnsureTokenAsync(string clientId, string clientSecret, CancellationToken ct)
+    public async Task EnsureTokenAsync(string clientId, string clientSecret, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             throw new ArgumentException("Client ID and Client Secret cannot be empty.");
@@ -63,7 +70,7 @@ public static class IgdbMediaService
                 Content = new FormUrlEncodedContent(form)
             };
 
-            var res = await _http.SendAsync(req, ct);
+            using var res = await _http.SendAsync(req, ct);
             res.EnsureSuccessStatusCode();
 
             using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
@@ -83,10 +90,10 @@ public static class IgdbMediaService
     }
 
     /// <summary>Looks a game up by its numeric IGDB id ("Fix match" manual override).</summary>
-    public static async Task<GameMediaInfo?> SearchByIdAsync(
+    public async Task<GameMediaInfo?> SearchByIdAsync(
         string igdbGameId, string rawName, CancellationToken ct, MediaLookupTrace? trace)
     {
-        var settings = AppSettings.Current;
+        var settings = _settingsProvider();
         if (!settings.HasIgdbCredentials)
         {
             trace?.SetSource("IGDB", "skipped: missing key");
@@ -102,7 +109,8 @@ public static class IgdbMediaService
         {
             await EnsureTokenAsync(settings.IgdbClientId, settings.IgdbClientSecret, ct);
             string body = $"fields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id;\nwhere id = {id};";
-            using var response = await ExecuteWithRateLimitAsync("https://api.igdb.com/v4/games", body, settings.IgdbClientId, ct);
+            using var response = await ExecuteWithRateLimitAsync(
+                "https://api.igdb.com/v4/games", body, settings.IgdbClientId, settings.IgdbClientSecret, ct);
             if (response == null)
             {
                 trace?.SetSource("IGDB", "rate limited (429 after retries)");
@@ -144,10 +152,10 @@ public static class IgdbMediaService
             _ => $"HTTP {(int)status}"
         };
 
-    public static async Task<GameMediaInfo?> SearchCandidatesAsync(
+    public async Task<GameMediaInfo?> SearchCandidatesAsync(
         string rawName, IReadOnlyList<NameCandidate> candidates, CancellationToken ct, MediaLookupTrace? trace)
     {
-        var settings = AppSettings.Current;
+        var settings = _settingsProvider();
         if (!settings.HasIgdbCredentials)
         {
             trace?.SetSource("IGDB", "skipped: missing key");
@@ -167,13 +175,14 @@ public static class IgdbMediaService
                 if (clean.Length < 2) continue;
                 queried++;
 
-                string escaped = clean.Replace("\"", "\\\"");
+                string escaped = EscapeSearchLiteral(clean);
                 string body = $"search \"{escaped}\";\n" +
                               "fields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id;\n" +
                               "where version_parent = null;\n" +
                               "limit 5;";
 
-                using var response = await ExecuteWithRateLimitAsync("https://api.igdb.com/v4/games", body, settings.IgdbClientId, ct);
+                using var response = await ExecuteWithRateLimitAsync(
+                    "https://api.igdb.com/v4/games", body, settings.IgdbClientId, settings.IgdbClientSecret, ct);
                 if (response == null)
                 {
                     trace?.SetSource("IGDB", "rate limited (429 after retries)");
@@ -210,10 +219,10 @@ public static class IgdbMediaService
 
     /// <summary>Searches IGDB for candidate entries and returns (id, name) options for
     /// the "Fix match" dialog. Lighter than a full media lookup: one search per call.</summary>
-    public static async Task<List<(string Id, string Name)>> SearchIdOptionsAsync(string query, CancellationToken ct)
+    public async Task<List<(string Id, string Name)>> SearchIdOptionsAsync(string query, CancellationToken ct)
     {
         var options = new List<(string Id, string Name)>();
-        var settings = AppSettings.Current;
+        var settings = _settingsProvider();
         if (!settings.HasIgdbCredentials) return options;
 
         string clean = NameCleaner.Clean(query);
@@ -222,10 +231,10 @@ public static class IgdbMediaService
         try
         {
             await EnsureTokenAsync(settings.IgdbClientId, settings.IgdbClientSecret, ct);
-            string escaped = clean.Replace("\"", "\\\"");
+            string escaped = EscapeSearchLiteral(clean);
             string body = $"search \"{escaped}\";\nfields name;\nlimit 10;";
             using var response = await ExecuteWithRateLimitAsync(
-                "https://api.igdb.com/v4/games", body, settings.IgdbClientId, ct);
+                "https://api.igdb.com/v4/games", body, settings.IgdbClientId, settings.IgdbClientSecret, ct);
             if (response == null || !response.IsSuccessStatusCode) return options;
 
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
@@ -266,14 +275,18 @@ public static class IgdbMediaService
 
     private static string DescribeRequestFailure(Exception exception)
     {
-        string message = exception.Message;
-        if (message.Contains("401", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("unauthorized", StringComparison.OrdinalIgnoreCase)) return "invalid key (401)";
-        if (message.Contains("429", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("too many requests", StringComparison.OrdinalIgnoreCase)) return "rate limited (429)";
+        if (exception is HttpRequestException httpRequest && httpRequest.StatusCode is { } status)
+            return DescribeHttpStatus(status);
         if (exception is HttpRequestException || exception is TaskCanceledException) return $"network: {exception.GetType().Name}";
         return $"request failed: {exception.GetType().Name}";
     }
+
+    public static string EscapeSearchLiteral(string value) =>
+        (value ?? string.Empty)
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal)
+            .Replace("\r", " ", StringComparison.Ordinal)
+            .Replace("\n", " ", StringComparison.Ordinal);
 
     public static JsonElement? PickBestMatch(JsonElement root, string cleanName)
         => PickBestMatch(root, cleanName, 0.80);
@@ -412,10 +425,12 @@ public static class IgdbMediaService
         }
     }
 
-    private static async Task<HttpResponseMessage?> ExecuteWithRateLimitAsync(
-        string url, string body, string clientId, CancellationToken ct)
+    private async Task<HttpResponseMessage?> ExecuteWithRateLimitAsync(
+        string url, string body, string clientId, string clientSecret, CancellationToken ct)
     {
-        for (int retry = 0; retry < 3; retry++)
+        int rateLimitRetries = 0;
+        bool authenticationRetried = false;
+        while (true)
         {
             ct.ThrowIfCancellationRequested();
 
@@ -438,30 +453,84 @@ public static class IgdbMediaService
                 _rateLock.Release();
             }
 
+            string token = await GetTokenSnapshotAsync(clientId, clientSecret, ct);
             using var req = new HttpRequestMessage(HttpMethod.Post, url)
             {
                 Content = new StringContent(body)
             };
             req.Headers.Add("Client-ID", clientId);
-            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 
             var res = await _http.SendAsync(req, ct);
 
             if (res.StatusCode == (HttpStatusCode)429) // Too Many Requests
             {
-                // Exponential backoff: 1000ms, 2000ms
-                int waitMs = (retry + 1) * 1000;
+                if (rateLimitRetries >= 2)
+                {
+                    res.Dispose();
+                    return null;
+                }
+                // Exponential backoff: 1000ms, 2000ms.
+                int waitMs = (rateLimitRetries + 1) * 1000;
+                rateLimitRetries++;
+                res.Dispose();
                 await Task.Delay(waitMs, ct);
+                continue;
+            }
+
+            if (res.StatusCode == HttpStatusCode.Unauthorized && !authenticationRetried)
+            {
+                res.Dispose();
+                await InvalidateTokenIfCurrentAsync(token, ct);
+                authenticationRetried = true;
+                await EnsureTokenAsync(clientId, clientSecret, ct);
                 continue;
             }
 
             return res;
         }
-
-        return null;
     }
 
-    public static async Task<(bool success, string message)> TestConnectionAsync(
+    private async Task<string> GetTokenSnapshotAsync(
+        string clientId, string clientSecret, CancellationToken ct)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            await EnsureTokenAsync(clientId, clientSecret, ct);
+            await _tokenSemaphore.WaitAsync(ct);
+            try
+            {
+                if (!string.IsNullOrEmpty(_token) && _tokenClientId == clientId.Trim() &&
+                    DateTime.UtcNow < _tokenExpiresAt)
+                    return _token;
+            }
+            finally
+            {
+                _tokenSemaphore.Release();
+            }
+        }
+        throw new InvalidOperationException("IGDB token is unavailable.");
+    }
+
+    private async Task InvalidateTokenIfCurrentAsync(string token, CancellationToken ct)
+    {
+        await _tokenSemaphore.WaitAsync(ct);
+        try
+        {
+            if (string.Equals(_token, token, StringComparison.Ordinal))
+            {
+                _token = null;
+                _tokenClientId = null;
+                _tokenExpiresAt = DateTime.MinValue;
+            }
+        }
+        finally
+        {
+            _tokenSemaphore.Release();
+        }
+    }
+
+    public async Task<(bool success, string message)> TestConnectionAsync(
         string clientId, string clientSecret, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
@@ -471,20 +540,16 @@ public static class IgdbMediaService
         {
             await EnsureTokenAsync(clientId.Trim(), clientSecret.Trim(), ct);
 
-            using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/games")
-            {
-                Content = new StringContent("fields id; limit 1;")
-            };
-            req.Headers.Add("Client-ID", clientId.Trim());
-            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
-
-            var res = await _http.SendAsync(req, ct);
-            if (res.IsSuccessStatusCode)
+            using var response = await ExecuteWithRateLimitAsync(
+                "https://api.igdb.com/v4/games", "fields id; limit 1;", clientId.Trim(), clientSecret.Trim(), ct);
+            if (response == null)
+                return (false, "rate limited (429)");
+            if (response.IsSuccessStatusCode)
             {
                 return (true, "OK");
             }
 
-            int status = (int)res.StatusCode;
+            int status = (int)response.StatusCode;
             return (false, ClassifyHttpStatus(status, $"HTTP {status}"));
         }
         catch (OperationCanceledException)

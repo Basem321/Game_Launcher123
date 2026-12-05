@@ -16,3 +16,7 @@ pub fn discover_all() -> Vec<Vec<DetectedGame>> {
 pub fn discover_and_deduplicate() -> Vec<DetectedGame> {
     dedup::merge_and_dedup(&discover_all())
 }
+
+pub fn discover_and_deduplicate_with_diagnostics() -> (Vec<DetectedGame>, Vec<String>) {
+    dedup::merge_and_dedup_with_diagnostics(&discover_all())
+}

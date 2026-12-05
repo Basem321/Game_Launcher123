@@ -5,9 +5,8 @@ use std::os::windows::ffi::OsStrExt;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
-    RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD,
-    REG_OPTION_NON_VOLATILE, REG_VALUE_TYPE,
+    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+    HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_VALUE_TYPE,
 };
 
 fn to_wide(s: &str) -> Vec<u16> {
@@ -55,8 +54,20 @@ pub fn read_hklm_dword(subkey: &str, value_name: &str) -> Result<Option<u32>, St
     } else if q_status.is_err() {
         Err(format!("RegQueryValueExW({value_name}) failed: {:?}", q_status))
     } else {
-        Ok(Some(data))
+        validate_dword_query(kind, size, data)
+            .map(Some)
+            .map_err(|reason| format!("registry {subkey}\\{value_name}: {reason}"))
     }
+}
+
+fn validate_dword_query(kind: REG_VALUE_TYPE, size: u32, data: u32) -> Result<u32, String> {
+    if kind != REG_DWORD {
+        return Err(format!("expected REG_DWORD, found registry type {}", kind.0));
+    }
+    if size != std::mem::size_of::<u32>() as u32 {
+        return Err(format!("expected 4-byte DWORD, found {size} bytes"));
+    }
+    Ok(data)
 }
 
 /// Sets or restores a `REG_DWORD` value in `HKLM\<subkey>`. Deletes the value when `value` is `None`.
@@ -70,20 +81,19 @@ pub fn set_or_restore_hklm_dword(
     let mut hkey = HKEY::default();
 
     let status = unsafe {
-        RegCreateKeyExW(
+        RegOpenKeyExW(
             HKEY_LOCAL_MACHINE,
             PCWSTR(key_w.as_ptr()),
             Some(0),
-            None,
-            REG_OPTION_NON_VOLATILE,
             KEY_SET_VALUE,
-            None,
             &mut hkey,
-            None,
         )
     };
+    if status == ERROR_FILE_NOT_FOUND && value.is_none() {
+        return Ok(());
+    }
     if status.is_err() {
-        return Err(format!("RegCreateKeyExW({subkey}) failed: {:?}", status));
+        return Err(format!("RegOpenKeyExW({subkey}) for write failed: {:?}", status));
     }
 
     let op_res = unsafe {
@@ -108,5 +118,18 @@ pub fn set_or_restore_hklm_dword(
         Err(format!("registry write/delete({value_name}) failed: {:?}", op_res))
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_dword_query;
+    use windows::Win32::System::Registry::{REG_DWORD, REG_SZ};
+
+    #[test]
+    fn registry_reads_require_an_exact_dword_type_and_size() {
+        assert_eq!(validate_dword_query(REG_DWORD, 4, 123), Ok(123));
+        assert!(validate_dword_query(REG_SZ, 4, 123).is_err());
+        assert!(validate_dword_query(REG_DWORD, 8, 123).is_err());
     }
 }

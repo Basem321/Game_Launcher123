@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Net.Http;
+using System.Reflection;
 using System.Threading;
 using System.Windows;
 using RadialLauncher.Core.Abstractions;
@@ -28,6 +29,7 @@ public sealed class CompositionRoot : IDisposable
     public IOverrideRepository Overrides { get; }
     public ISteamIdResolver SteamIdResolver { get; }
     public MediaResolver MediaResolver { get; }
+    public IgdbMediaService IgdbMediaService { get; }
 
     public CompositionRoot(
         HttpClient httpClient,
@@ -35,7 +37,8 @@ public sealed class CompositionRoot : IDisposable
         IAppPaths paths,
         IOverrideRepository overrides,
         ISteamIdResolver steamIdResolver,
-        MediaResolver mediaResolver)
+        MediaResolver mediaResolver,
+        IgdbMediaService igdbMediaService)
     {
         HttpClient = httpClient;
         Clock = clock;
@@ -43,6 +46,7 @@ public sealed class CompositionRoot : IDisposable
         Overrides = overrides;
         SteamIdResolver = steamIdResolver;
         MediaResolver = mediaResolver;
+        IgdbMediaService = igdbMediaService;
     }
 
     public static CompositionRoot CreateDefault()
@@ -55,7 +59,8 @@ public sealed class CompositionRoot : IDisposable
 
         var steamSource = new SteamMediaSource(http);
         var proxySource = new ProxyMediaSource();
-        var igdbSource = new IgdbMediaSource();
+        var igdbMediaService = new IgdbMediaService(http, () => AppSettings.Current);
+        var igdbSource = new IgdbMediaSource(igdbMediaService);
         var steamGridDbSource = new SteamGridDbSource();
         var wikiSource = new WikipediaMediaSource();
         var localSource = new LocalFallbackSource();
@@ -71,7 +76,7 @@ public sealed class CompositionRoot : IDisposable
         };
 
         var mediaResolver = new MediaResolver(sources);
-        return new CompositionRoot(http, clock, paths, overrides, steamIdResolver, mediaResolver);
+        return new CompositionRoot(http, clock, paths, overrides, steamIdResolver, mediaResolver, igdbMediaService);
     }
 
     public int Run(string[] args)
@@ -98,7 +103,13 @@ public sealed class CompositionRoot : IDisposable
             }
             if (args.Length > 0 && (HasFlag(args, "--version") || HasFlag(args, "-v")))
             {
-                Config.MessageBox("Radial Launcher v4.0\nCreated by ashen.exe\nhttps://github.com/ashen-exe/radial-launcher", false);
+                string version = typeof(CompositionRoot).Assembly
+                    .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                    ?? typeof(CompositionRoot).Assembly.GetName().Version?.ToString()
+                    ?? "unknown";
+                int metadataSeparator = version.IndexOf('+');
+                if (metadataSeparator >= 0) version = version[..metadataSeparator];
+                Config.MessageBox($"Radial Launcher v{version}", false);
                 return 0;
             }
 
@@ -214,13 +225,22 @@ public sealed class CompositionRoot : IDisposable
             "  RadialLauncher.exe                  open the game launcher\n" +
             "  RadialLauncher.exe <folder>         wheel for that folder's contents\n" +
             "  RadialLauncher.exe <group.json>     wheel from a config file\n" +
+            "  RadialLauncher.exe --open <path>    open a folder or group config\n" +
+            "  RadialLauncher.exe --demo          open the demo library\n" +
+            "  RadialLauncher.exe --help          show this help\n" +
+            "  RadialLauncher.exe --version       show the application version\n" +
             "  RadialLauncher.exe --rescan         rescan all 10 game providers\n" +
             "  RadialLauncher.exe --generate       run full game discovery scan and exit\n" +
-            "  RadialLauncher.exe --mascot-spike    show the local 3D overlay proof of concept\n" +
-            "  RadialLauncher.exe --mascot-spike-disable-webgl test the overlay fallback without WebGL\n" +
-            "  RadialLauncher.exe --media-report  resolve artwork and report non-Steam library titles\n" +
+            "  RadialLauncher.exe --media-report   resolve artwork and report non-Steam library titles\n" +
             "  RadialLauncher.exe --install        add \"Open Radial Menu\" to folder right-click\n" +
             "  RadialLauncher.exe --uninstall      remove the right-click entry\n\n" +
+            "Developer mascot diagnostics (automated UI probes require both hidden flags):\n" +
+            "  --mascot-hidden-test --mascot-offscreen-probe --mascot-stage-probe\n" +
+            "  --mascot-hidden-test --mascot-offscreen-probe --mascot-stress-probe\n" +
+            "  --mascot-hidden-test --mascot-offscreen-probe --mascot-ui-probe\n" +
+            "  --mascot-debug enables diagnostics; --mascot-capture saves canvas snapshots.\n" +
+            "  --mascot-spike shows the local 3D overlay; --mascot-spike-disable-webgl\n" +
+            "  exercises renderer fallback when used together with --mascot-spike.\n\n" +
             "Controls: click a slice to launch · mouse wheel = pages · 1-9 = direct launch\n" +
             "Esc = back/close · C = chronological order · W = gaming wrapped.";
     }

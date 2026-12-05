@@ -42,14 +42,14 @@ Radial Launcher automatically discovers games installed across your entire PC wi
 ### 🧠 Smart SteamIdResolver & NameCleaner
 - **Spacewar (AppID 480) blocking**: Never mistakes Steam-emulated or cracked games for Spacewar — and any library entry named "Spacewar" or claiming AppID 480 is removed entirely.
 - **Emulator Config Parser**: Inspects local game directories for `steam_appid.txt`, `steam_emu.ini`, `ColdClientLoader.ini`, `cream_api.ini`, and `configs.app.ini`.
-- **Externalized Name Cleaning (`assets/name_filters.json`)**: Cleans release group tags (CODEX, FitGirl, EMPRESS, SKIDROW, etc.), version numbers, and junk keywords.
+- **Externalized Name Cleaning (`assets/data/name_filters.json`)**: Cleans release group tags (CODEX, FitGirl, EMPRESS, SKIDROW, etc.), version numbers, and junk keywords.
 - **Levenshtein Fuzzy Matching**: Queries Steam Store search with normalized similarity scoring (≥ 0.80 confidence threshold).
 - **Right-Click "Fix Steam Match"**: Live search Steam inside a dedicated dialog to manually re-link any game, saved permanently to `%APPDATA%\RadialLauncher\overrides.json`.
 
 ### 🌐 Dynamic Multi-Source Game Media
 - Resolution chain with first-complete-wins semantics: **Steam → Media Proxy → IGDB → SteamGridDB → Wikipedia → Local fallback**; later sources only fill missing pieces.
 - **Game identity gate**: Steam and IGDB are the two authorities that decide whether an installed title is a game. When both definitively answer "unknown" (no manual override, not a manual entry, no network error), the title is marked "not a game" for 30 days and removed from the library on the next scan. Any network error, rate limit, or key problem keeps the game — never delete on doubt.
-- Builds up to five generic title candidates from separators and configurable search-noise words in `assets/name_filters.json`.
+- Builds up to five generic title candidates from separators and configurable search-noise words in `assets/data/name_filters.json`.
 - Checks Steam results against app type and title similarity before accepting them; reduced title candidates require a stricter match.
 - **Spacewar (AppID 480) is rejected at every resolution path** — a trusted AppID from emulator files must never be 480.
 - Fetches IGDB artworks + multiple YouTube trailers, SteamGridDB heroes/logos/grids, and Wikipedia fallback artwork when upstream sources come up short.
@@ -121,11 +121,24 @@ dotnet build RadialLauncher.csproj -c Release
 ```
 
 ### Running Unit Tests
-The test suite includes **140 automated xUnit tests** (all passing) covering pure wheel math geometry, architecture dependency guard rules via reflection, VDF parsing, name normalization and candidate generation, title sanity, the game identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein matching, IGDB/SteamGridDB selection, media failure caching, secret masking/DPAPI behavior, AppID 480 rejection, MediaResolver pipeline and fallback degradation, and live machine discovery:
+The test suite includes **260 automated xUnit tests** (all passing in the current working tree) covering pure wheel math geometry, architecture dependency guard rules via reflection, VDF parsing, name normalization and candidate generation, title sanity, the game identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein matching, IGDB/SteamGridDB selection, media failure caching, secret masking/DPAPI behavior, AppID 480 rejection, MediaResolver pipeline and fallback degradation, and live machine discovery:
 
 ```powershell
 dotnet test -c Release
 ```
+
+## Rust Workspace and Optional Game Guard
+
+The repository also contains a Windows Rust workspace with shared core contracts, game discovery providers, media sources, the optional `RadialGuard` service and user agent, a CLI, and a Tauri launcher. The C# launcher remains the default UI. Game Guard is opt-in in launcher settings and requires the elevated installer to deploy its service and interactive agent.
+
+Build and test the Rust workspace from the repository root:
+
+```powershell
+cargo build --workspace --release
+cargo test --workspace --release
+```
+
+The elevated installer and user-run live checks are documented in `installer/install.ps1` and [`docs/BUILD_REPORTS/LIVE_CHECKLIST.md`](docs/BUILD_REPORTS/LIVE_CHECKLIST.md). Automated Rust tests do not replace those administrator and interactive desktop checks. Architecture and process-detection notes are in [`docs/GUARD_DESIGN.md`](docs/GUARD_DESIGN.md).
 
 ---
 
@@ -135,6 +148,9 @@ dotnet test -c Release
 |---|---|
 | `RadialLauncher.exe` | Open the main games radial hub (launches background discovery) |
 | `RadialLauncher.exe --demo` | Launch demo wheel with Windows system utilities |
+| `RadialLauncher.exe --open <path>` | Open a folder or group configuration file |
+| `RadialLauncher.exe --help` | Show command-line usage |
+| `RadialLauncher.exe --version` | Show the application version |
 | `RadialLauncher.exe --rescan` | Force a full re-scan of all 10 game providers on startup |
 | `RadialLauncher.exe --generate` | Run full game discovery scan and exit |
 | `RadialLauncher.exe --media-report` | Re-run the media chain for every local title and write `logs\media-report.md` |
@@ -191,6 +207,7 @@ RadialLauncher/
 ├── build.ps1                    # Release single-file publish script
 ├── RadialLauncher.csproj        # .NET 8 WPF project file
 ├── assets/                      # Static web assets (hero.html), sounds, name filters, app icon
+├── crates/                      # Rust workspace: core, discovery, media, Guard, CLI, and Tauri UI
 ├── docs/                        # Architecture guides, CODEMAP.md, refactor plan, screenshots
 ├── src/
 │   ├── Core/                    # Pure domain logic (0 WPF, 0 Registry, 0 Drawing dependencies)
@@ -221,7 +238,7 @@ RadialLauncher/
 │       ├── Theming/             # ColorHelper & UITheme
 │       └── Views/               # RadialWindow, WheelView, HeroCardView, BackgroundTransitionManager...
 └── tests/
-    └── RadialLauncher.Tests/    # 140 automated xUnit tests (Core, Discovery, Media, Infrastructure, Guards)
+    └── RadialLauncher.Tests/    # 260 automated xUnit tests (Core, Discovery, Media, Infrastructure, Guards)
 ```
 
 ---

@@ -9,6 +9,11 @@ namespace RadialLauncher.Media.Sources;
 /// <summary>Media source resolving cover, metadata, and trailers from IGDB.</summary>
 public class IgdbMediaSource : IMediaSource
 {
+    private readonly IgdbMediaService _service;
+
+    public IgdbMediaSource(IgdbMediaService service) =>
+        _service = service ?? throw new System.ArgumentNullException(nameof(service));
+
     public string Name => "IGDB";
 
     public async Task<MediaResult?> ResolveAsync(MediaQuery query, CancellationToken ct)
@@ -17,8 +22,8 @@ public class IgdbMediaSource : IMediaSource
         string igdbOverrideId = query.Override?.IgdbGameId ?? "";
         if (!string.IsNullOrWhiteSpace(igdbOverrideId))
         {
-            return await IgdbMediaService.SearchByIdAsync(igdbOverrideId, query.Title, ct, trace);
+            return await _service.SearchByIdAsync(igdbOverrideId, query.Title, ct, trace);
         }
-        return await IgdbMediaService.SearchCandidatesAsync(query.Title, query.Candidates, ct, trace);
+        return await _service.SearchCandidatesAsync(query.Title, query.Candidates, ct, trace);
     }
 }

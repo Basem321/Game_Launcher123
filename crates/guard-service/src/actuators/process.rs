@@ -4,11 +4,14 @@
 use radial_core::guard::{JournalChange, ProtectedContext, ProtectedList};
 use std::collections::{HashMap, HashSet, VecDeque};
 use windows::core::{s, w, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::RemoteDesktop::{
+    ProcessIdToSessionId, WTSGetActiveConsoleSessionId,
+};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME,
@@ -67,6 +70,24 @@ pub fn snapshot_processes() -> Result<Vec<ProcEntry>, String> {
     Ok(out)
 }
 
+/// Resolves a PID's full image path with query-limited access only.
+pub fn process_image_path(pid: u32) -> Option<String> {
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let _guard = HandleGuard(handle);
+    query_image_path(handle)
+}
+
+/// Selects the most likely active game PID for an executable name. Windows
+/// allocates increasing PIDs, so the highest match is the newest instance.
+pub fn find_game_pid(exe: &str, procs: &[ProcEntry]) -> Option<u32> {
+    let want = ProtectedList::normalize_name(exe);
+    procs
+        .iter()
+        .filter(|entry| ProtectedList::normalize_name(&entry.exe) == want)
+        .map(|entry| entry.pid)
+        .max()
+}
+
 /// Computes `root_pid` plus all descendant child PIDs from a ToolHelp snapshot (zero handles).
 pub fn collect_process_tree(root_pid: u32, procs: &[ProcEntry]) -> Vec<u32> {
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -99,6 +120,7 @@ pub fn find_suspend_candidates(
     pctx: &ProtectedContext,
 ) -> Vec<(u32, u64)> {
     let want = ProtectedList::normalize_name(target_exe);
+    let active_session = unsafe { WTSGetActiveConsoleSessionId() };
     let mut out = Vec::new();
     for p in procs {
         if ProtectedList::normalize_name(&p.exe) != want {
@@ -107,12 +129,20 @@ pub fn find_suspend_candidates(
         if ProtectedList::is_protected_exe(&p.exe, None, Some(p.pid), pctx) {
             continue;
         }
+        if !is_in_active_console_session(p.pid, active_session) {
+            continue;
+        }
         let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, p.pid) }) else {
             continue;
         };
         let _guard = HandleGuard(handle);
-        let full_path = query_image_path(handle);
-        if ProtectedList::is_protected_exe(&p.exe, full_path.as_deref(), Some(p.pid), pctx) {
+        let Some(full_path) = query_image_path(handle) else {
+            continue;
+        };
+        if !is_expected_suspend_path(&p.exe, &full_path) {
+            continue;
+        }
+        if ProtectedList::is_protected_exe(&p.exe, Some(&full_path), Some(p.pid), pctx) {
             continue;
         }
         if let Some(start_time) = query_start_time(handle) {
@@ -120,6 +150,36 @@ pub fn find_suspend_candidates(
         }
     }
     out
+}
+
+fn is_in_active_console_session(pid: u32, active_session: u32) -> bool {
+    if active_session == u32::MAX {
+        return true;
+    }
+    let mut session = 0u32;
+    unsafe { ProcessIdToSessionId(pid, &mut session) }.is_ok() && session == active_session
+}
+
+/// Rejects same-named binaries outside their vendor's known install layout.
+fn is_expected_suspend_path(exe: &str, full_path: &str) -> bool {
+    let stem = ProtectedList::normalize_name(exe);
+    let path = ProtectedList::normalize_path(full_path);
+    match stem.as_str() {
+        "onedrive" => {
+            path.ends_with("/microsoft/onedrive/onedrive.exe")
+                || path.ends_with("/program files/microsoft onedrive/onedrive.exe")
+                || path.ends_with("/program files (x86)/microsoft onedrive/onedrive.exe")
+        }
+        "dropbox" => {
+            path.ends_with("/dropbox/dropbox.exe")
+                || path.ends_with("/dropbox/client/dropbox.exe")
+        }
+        "googledrivefs" => path.contains("/google/drive file stream/"),
+        "microsoftedgeupdate" => path.contains("/microsoft/edgeupdate/"),
+        "googleupdate" => path.contains("/google/update/"),
+        "adobeupdateservice" | "ccxprocess" => path.contains("/adobe/"),
+        _ => false,
+    }
 }
 
 /// Suspends a pre-verified process by PID + creation timestamp.
@@ -156,20 +216,24 @@ pub fn suspend_pid(pid: u32, exe: &str, expected_start_time: u64) -> Result<Jour
 /// Resumes a suspended process only if PID creation `start_time` still matches the journal.
 pub fn resume_pid(pid: u32, expected_start_time: u64) -> Result<(), String> {
     let (_, resume_fn) = load_nt_functions()?;
-    let Ok(handle) = (unsafe {
+    let handle = match unsafe {
         OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SUSPEND_RESUME,
             false,
             pid,
         )
-    }) else {
-        // Process already exited while suspended; nothing left to resume.
-        return Ok(());
+    } {
+        Ok(handle) => handle,
+        // The PID no longer exists, so there is nothing left to resume.
+        Err(e) if is_gone_process_error(&e) => return Ok(()),
+        // Access denied or another transient failure: keep the journal entry so
+        // recovery can retry instead of losing a still-suspended process.
+        Err(e) => return Err(format!("OpenProcess({pid}) failed before resume: {e}")),
     };
     let _guard = HandleGuard(handle);
 
     let Some(actual_start) = query_start_time(handle) else {
-        return Ok(());
+        return Err(format!("GetProcessTimes({pid}) failed before resume"));
     };
     if actual_start != expected_start_time {
         // PID was recycled by the OS; never touch the new unrelated process.
@@ -181,6 +245,10 @@ pub fn resume_pid(pid: u32, expected_start_time: u64) -> Result<(), String> {
         return Err(format!("NtResumeProcess({pid}) returned NTSTATUS 0x{status:08X}"));
     }
     Ok(())
+}
+
+fn is_gone_process_error(error: &windows::core::Error) -> bool {
+    error.code() == ERROR_INVALID_PARAMETER.into()
 }
 
 fn query_image_path(handle: HANDLE) -> Option<String> {
@@ -221,5 +289,80 @@ fn load_nt_functions() -> Result<(NtSuspendFn, NtResumeFn), String> {
             std::mem::transmute::<unsafe extern "system" fn() -> isize, NtSuspendFn>(s_ptr),
             std::mem::transmute::<unsafe extern "system" fn() -> isize, NtResumeFn>(r_ptr),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_game_pid_normalizes_names_and_prefers_the_newest_instance() {
+        let procs = vec![
+            ProcEntry { pid: 100, parent_pid: 1, exe: "Game.exe".into() },
+            ProcEntry { pid: 200, parent_pid: 1, exe: "game.exe".into() },
+            ProcEntry { pid: 300, parent_pid: 1, exe: "other.exe".into() },
+        ];
+        assert_eq!(find_game_pid("GAME.EXE", &procs), Some(200));
+        assert_eq!(find_game_pid("missing.exe", &procs), None);
+    }
+
+    #[test]
+    fn suspend_paths_accept_only_vendor_layouts() {
+        assert!(is_expected_suspend_path(
+            "OneDrive.exe",
+            r"C:\Users\me\AppData\Local\Microsoft\OneDrive\OneDrive.exe"
+        ));
+        assert!(is_expected_suspend_path(
+            "Dropbox.exe",
+            r"C:\Program Files (x86)\Dropbox\Client\Dropbox.exe"
+        ));
+        assert!(is_expected_suspend_path(
+            "GoogleDriveFS.exe",
+            r"C:\Program Files\Google\Drive File Stream\105.0\GoogleDriveFS.exe"
+        ));
+        assert!(is_expected_suspend_path(
+            "MicrosoftEdgeUpdate.exe",
+            r"C:\Program Files (x86)\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe"
+        ));
+        assert!(is_expected_suspend_path(
+            "AdobeUpdateService.exe",
+            r"C:\Program Files (x86)\Common Files\Adobe\AdobeUpdateService.exe"
+        ));
+    }
+
+    #[test]
+    fn suspend_paths_reject_lookalikes_and_unknown_executables() {
+        // Same file name from an unrelated folder must not be suspended.
+        assert!(!is_expected_suspend_path(
+            "Dropbox.exe",
+            r"C:\Games\Dropbox.exe"
+        ));
+        assert!(!is_expected_suspend_path(
+            "OneDrive.exe",
+            r"C:\Temp\OneDrive\OneDrive.exe"
+        ));
+        assert!(!is_expected_suspend_path(
+            "GoogleDriveFS.exe",
+            r"C:\Program Files\Google\Chrome\GoogleDriveFS.exe"
+        ));
+        // Executables outside the allowlisted suspend set are always rejected.
+        assert!(!is_expected_suspend_path(
+            "explorer.exe",
+            r"C:\Windows\explorer.exe"
+        ));
+    }
+
+    #[test]
+    fn only_missing_pid_is_treated_as_already_gone() {
+        let gone = windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(
+            ERROR_INVALID_PARAMETER.0,
+        ));
+        assert!(is_gone_process_error(&gone));
+
+        let denied = windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(
+            windows::Win32::Foundation::ERROR_ACCESS_DENIED.0,
+        ));
+        assert!(!is_gone_process_error(&denied));
     }
 }

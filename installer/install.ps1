@@ -8,7 +8,8 @@
   4) Registers RadialGuard (delayed-auto + failure restart actions) and starts it.
 #>
 param(
-    [string]$SourceDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'target\release')
+    [string]$SourceDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'target\release'),
+    [string]$UserSid
 )
 $ErrorActionPreference = 'Stop'
 
@@ -19,13 +20,69 @@ $svcSrc     = Join-Path $SourceDir 'guard-service.exe'
 $cliSrc     = Join-Path $SourceDir 'guard-cli.exe'
 $agentSrc   = Join-Path $SourceDir 'guard-agent.exe'
 $uiSrc      = Join-Path $SourceDir 'launcher-ui.exe'
+$agentExe   = Join-Path $installDir 'guard-agent.exe'
 
 if (-not (Test-Path $svcSrc)) { throw "Missing $svcSrc (build with: cargo build --workspace --release)" }
 if (-not (Test-Path $cliSrc)) { throw "Missing $cliSrc (build with: cargo build --workspace --release)" }
+if (-not (Test-Path $agentSrc)) { throw "Missing $agentSrc; RadialGuard requires its interactive agent." }
+
+function Resolve-AllowedUserSid {
+    if (-not [string]::IsNullOrWhiteSpace($UserSid)) {
+        try { return ([System.Security.Principal.SecurityIdentifier]::new($UserSid)).Value }
+        catch { throw "Invalid -UserSid '$UserSid': $($_.Exception.Message)" }
+    }
+
+    try {
+        $csUser = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName
+        if ($csUser) {
+            $nt = [System.Security.Principal.NTAccount]::new($csUser)
+            return $nt.Translate([System.Security.Principal.SecurityIdentifier]).Value
+        }
+    } catch {
+        throw "Could not resolve the interactive desktop user SID. Re-run install.ps1 with -UserSid '<user SID>'."
+    }
+    throw "No interactive desktop user was found. Re-run install.ps1 with -UserSid '<user SID>'."
+}
+
+function Stop-InstalledAgent {
+    $expectedPath = [System.IO.Path]::GetFullPath($agentExe)
+    $matches = @(Get-CimInstance Win32_Process -Filter "Name = 'guard-agent.exe'" -ErrorAction Stop |
+        Where-Object { $_.ExecutablePath -and ([System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $expectedPath) })
+    foreach ($processInfo in $matches) {
+        $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($processInfo.ProcessId)" -ErrorAction Stop
+        if ($current -and $current.ExecutablePath -and
+            ([System.IO.Path]::GetFullPath($current.ExecutablePath) -ieq $expectedPath)) {
+            Stop-Process -Id $processInfo.ProcessId -Force -ErrorAction Stop
+        }
+    }
+    $deadline = (Get-Date).AddSeconds(5)
+    do {
+        $remaining = @(Get-CimInstance Win32_Process -Filter "Name = 'guard-agent.exe'" -ErrorAction Stop |
+            Where-Object { $_.ExecutablePath -and ([System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $expectedPath) })
+        if ($remaining.Count -eq 0) { return ($matches.Count -gt 0) }
+        Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $deadline)
+    throw "Refusing upgrade: installed guard-agent is still running (PID $($remaining[0].ProcessId))."
+}
+
+$userSid = Resolve-AllowedUserSid
+$existingSvc = Get-Service $svcName -ErrorAction SilentlyContinue
+$existingServiceWasRunning = $existingSvc -and $existingSvc.Status -eq 'Running'
+$existingAgentWasRunning = $false
+trap {
+    $failure = $_
+    if ($existingServiceWasRunning) {
+        try { & sc.exe start $svcName 2>&1 | Out-Null } catch { }
+    }
+    if ($existingAgentWasRunning -and (Test-Path -LiteralPath $agentExe)) {
+        try { Start-Process -FilePath $agentExe -WorkingDirectory $installDir -WindowStyle Hidden } catch { }
+    }
+    throw $failure
+}
 
 # Stop existing installation cleanly before overwriting binaries
 $existingCli = Join-Path $installDir 'guard-cli.exe'
-$existingSvc = Get-Service $svcName -ErrorAction SilentlyContinue
+$existingAgentWasRunning = Stop-InstalledAgent
 if ($existingSvc) {
     if ($existingSvc.Status -eq 'Running' -and (Test-Path $existingCli)) {
         $offOutput = & $existingCli off 2>&1
@@ -48,9 +105,7 @@ if ($existingSvc) {
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 Copy-Item $svcSrc (Join-Path $installDir 'guard-service.exe') -Force
 Copy-Item $cliSrc (Join-Path $installDir 'guard-cli.exe') -Force
-if (Test-Path $agentSrc) {
-    Copy-Item $agentSrc (Join-Path $installDir 'guard-agent.exe') -Force
-}
+Copy-Item $agentSrc $agentExe -Force
 if (Test-Path $uiSrc) {
     Copy-Item $uiSrc (Join-Path $installDir 'launcher-ui.exe') -Force
 }
@@ -70,20 +125,10 @@ foreach ($rule in @(
 )) {
     $acl.SetAccessRule($rule)
 }
+$acl.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-18'))
 Set-Acl -Path $dataDir -AclObject $acl
-
-# Resolve desktop user SID (prefer logged-in interactive console user, fallback to current identity)
-$userSid = $null
-try {
-    $csUser = (Get-CimInstance Win32_ComputerSystem).UserName
-    if ($csUser) {
-        $nt = New-Object System.Security.Principal.NTAccount($csUser)
-        $userSid = $nt.Translate([System.Security.Principal.SecurityIdentifier]).Value
-    }
-} catch {}
-if (-not $userSid) {
-    $userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-}
+$ownerSid = (Get-Acl $dataDir).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+if ($ownerSid -ne 'S-1-5-18') { throw "Failed to set $dataDir owner to SYSTEM (owner=$ownerSid)" }
 
 $cfgObj = @{
     allowed_user_sid = $userSid
@@ -91,6 +136,15 @@ $cfgObj = @{
 }
 $cfgJson = $cfgObj | ConvertTo-Json -Depth 3
 [System.IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), $cfgJson, [System.Text.UTF8Encoding]::new($false))
+
+# Register the agent for this user's logon. Never write into the elevated installer's HKCU.
+$runKey = "Registry::HKEY_USERS\$userSid\Software\Microsoft\Windows\CurrentVersion\Run"
+if (-not (Test-Path -LiteralPath "Registry::HKEY_USERS\$userSid")) {
+    throw "The selected user's registry hive is not loaded. Sign in as that user or provide a loaded user's -UserSid."
+}
+New-Item -Path $runKey -Force | Out-Null
+$agentCommand = '"' + $agentExe + '"'
+New-ItemProperty -Path $runKey -Name 'RadialGuardAgent' -Value $agentCommand -PropertyType String -Force | Out-Null
 
 # Register and start service (delayed-auto + failure restart actions)
 $binPath = "`"$(Join-Path $installDir 'guard-service.exe')`""
@@ -115,6 +169,7 @@ if ($LASTEXITCODE -ne 0) { throw "sc start failed: $startOut" }
 
 Start-Sleep 2
 $svc = Get-Service $svcName
+Start-Process -FilePath $agentExe -WorkingDirectory $installDir -WindowStyle Hidden
 Write-Host "Installed $svcName -> Status=$($svc.Status)"
 Write-Host "InstallDir : $installDir"
 Write-Host "DataDir    : $dataDir (write access: SYSTEM/Administrators only)"

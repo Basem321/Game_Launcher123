@@ -107,11 +107,14 @@ const PROTECTED_SERVICES: &[&str] = &[
 
 /// Path fragments indicating a game or anti-cheat installation directory.
 const PROTECTED_PATH_MARKERS: &[&str] = &[
-    "/riot vanguard/",
-    "/easyanticheat/",
-    "/battleye/",
-    "/wellbia/",
-    "/nprotect/",
+    "riot vanguard",
+    "easyanticheat",
+    "battleye",
+    "wellbia",
+    "nprotect",
+    "faceit",
+    "gameguard",
+    "xigncode",
 ];
 
 /// Runtime context describing the active game session and user-protected executables.
@@ -182,7 +185,8 @@ impl ProtectedList {
             }
             if ctx.protected_folders.iter().any(|folder| {
                 let f = Self::normalize_path(folder);
-                !f.is_empty() && norm.starts_with(&f)
+                let f = f.trim_end_matches('/');
+                !f.is_empty() && (norm == f || norm.starts_with(&format!("{f}/")))
             }) {
                 return true;
             }
@@ -235,6 +239,43 @@ mod tests {
         assert!(!ProtectedList::is_protected_exe(
             "OneDrive.exe",
             None,
+            None,
+            &ctx
+        ));
+    }
+
+    #[test]
+    fn anti_cheat_folder_marker_matches_suffixed_names() {
+        let ctx = ProtectedContext::default();
+        assert!(ProtectedList::is_protected_exe(
+            "helper.exe",
+            Some(r"C:\Program Files\EasyAntiCheat_EOS\helper.exe"),
+            None,
+            &ctx
+        ));
+        assert!(ProtectedList::is_protected_exe(
+            "vgc.exe",
+            Some(r"C:\Program Files\Riot Vanguard\vgc.exe"),
+            None,
+            &ctx
+        ));
+    }
+
+    #[test]
+    fn protected_folder_prefix_requires_a_separator() {
+        let ctx = ProtectedContext {
+            protected_folders: vec![r"D:\Games\MyTitle".into()],
+            ..Default::default()
+        };
+        assert!(ProtectedList::is_protected_exe(
+            "data.bin",
+            Some(r"D:\Games\MyTitle\data.bin"),
+            None,
+            &ctx
+        ));
+        assert!(!ProtectedList::is_protected_exe(
+            "data.bin",
+            Some(r"D:\Games\MyTitle2\data.bin"),
             None,
             &ctx
         ));

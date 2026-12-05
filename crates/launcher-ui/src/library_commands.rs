@@ -2,17 +2,35 @@ use crate::agent_bridge::send_to_agent;
 use crate::features::FeaturesConfig;
 use crate::launcher_settings::LauncherSettings;
 use radial_core::models::DetectedGame;
-use radial_discovery::discover_and_deduplicate;
+use radial_discovery::discover_and_deduplicate_with_diagnostics;
 use radial_ipc::Request;
 use radial_media::time::{format_iso_utc_ms, Clock, SystemClock};
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[tauri::command]
 pub fn discover_games() -> Vec<DetectedGame> {
     let hidden = read_id_list(&data_dir().join("hidden.json"));
-    discover_and_deduplicate()
+    let (games, diagnostics) = discover_and_deduplicate_with_diagnostics();
+    if !diagnostics.is_empty() {
+        let log_dir = data_dir().join("Logs");
+        if std::fs::create_dir_all(&log_dir).is_ok() {
+            let log_path = log_dir.join("discovery.log");
+            if std::fs::metadata(&log_path).is_ok_and(|metadata| metadata.len() > 1_048_576) {
+                let backup = log_path.with_extension("log.1");
+                let _ = std::fs::remove_file(&backup);
+                let _ = std::fs::rename(&log_path, backup);
+            }
+            if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(log_path) {
+                for diagnostic in diagnostics {
+                    let _ = writeln!(log, "{} {}", format_iso_utc_ms(SystemClock.now_unix_ms()), diagnostic);
+                }
+            }
+        }
+    }
+    games
         .into_iter()
         .filter(|game| !contains_id(&hidden, &game.unique_id))
         .collect()

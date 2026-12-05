@@ -112,22 +112,14 @@ public class BattleNetProvider : IGameProvider
                         var dirName = Path.GetFileName(gameDir);
                         if (string.IsNullOrEmpty(dirName)) continue;
                         if (dirName.Equals("Battle.net", StringComparison.OrdinalIgnoreCase) ||
+                            dirName.StartsWith("Battle.net.", StringComparison.OrdinalIgnoreCase) ||
                             dirName.Equals("Agent", StringComparison.OrdinalIgnoreCase)) continue;
 
                         string exePath = FindGameExecutable(gameDir);
                         if (string.IsNullOrEmpty(exePath)) continue;
 
                         // Try to find matching known product UID
-                        string matchedUid = null;
-                        foreach (var kvp in KnownProducts)
-                        {
-                            if (dirName.IndexOf(kvp.Value, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                kvp.Value.IndexOf(dirName, StringComparison.OrdinalIgnoreCase) >= 0)
-                            {
-                                matchedUid = kvp.Key;
-                                break;
-                            }
-                        }
+                        string matchedUid = MatchKnownProductUid(dirName);
 
                         string launchTarget = !string.IsNullOrEmpty(matchedUid)
                             ? $"battlenet://{matchedUid}"
@@ -155,6 +147,22 @@ public class BattleNetProvider : IGameProvider
         catch { }
         return Task.FromResult<IReadOnlyList<DetectedGame>>(games);
     }
+
+    private static string MatchKnownProductUid(string directoryName)
+    {
+        string normalizedDirectory = NormalizeProductName(directoryName);
+        if (normalizedDirectory.Length == 0) return null;
+
+        foreach (var product in KnownProducts)
+        {
+            if (NormalizeProductName(product.Value) == normalizedDirectory)
+                return product.Key;
+        }
+        return null;
+    }
+
+    private static string NormalizeProductName(string value) =>
+        new string((value ?? string.Empty).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
     private static string FindGameExecutable(string dir)
     {

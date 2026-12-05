@@ -6,11 +6,15 @@ mod formatting;
 mod rollback;
 mod session;
 mod status;
+pub(crate) use status::status_response_from_disk;
 #[cfg(test)]
 mod tests;
 
 use crate::actuators::{process, qos, registry, services};
-use crate::config::{load_catalog, load_config, load_profiles_with_warnings, save_profiles, ServiceConfig};
+use crate::config::{
+    load_catalog_with_warnings, load_config_with_warnings, load_profiles_with_warnings,
+    save_profiles, ServiceConfig,
+};
 use crate::paths::{log_msg, new_session_id, utc_now_iso, write_atomic_fsync, GuardPaths};
 use crate::telemetry::TelemetryControl;
 use radial_core::guard::{
@@ -19,6 +23,7 @@ use radial_core::guard::{
 };
 use radial_ipc::{Request, Response};
 use std::fs;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -32,8 +37,10 @@ pub struct GuardEngine {
     active_journal: Option<Journal>,
     session_counter: u64,
     active_game_exe: Arc<Mutex<Option<String>>>,
+    manual_off_requested: Arc<AtomicBool>,
     telemetry: Option<TelemetryControl>,
     agent_last_seen: Option<Instant>,
+    session_started: Option<Instant>,
 }
 
 impl GuardEngine {
@@ -41,21 +48,25 @@ impl GuardEngine {
     pub fn init_and_recover() -> Self {
         let paths = GuardPaths::from_program_data();
         let _ = paths.ensure_dir();
-        let cfg = load_config(&paths);
-        let catalog = load_catalog(&paths);
-        let (profiles, profile_load_warnings) = load_profiles_with_warnings(&paths);
+        let (cfg, mut load_warnings) = load_config_with_warnings(&paths);
+        let (catalog, catalog_warnings) = load_catalog_with_warnings(&paths);
+        load_warnings.extend(catalog_warnings);
+        let (profiles, profile_warnings) = load_profiles_with_warnings(&paths);
+        load_warnings.extend(profile_warnings);
 
         let mut engine = Self {
             paths,
             cfg,
             catalog,
             profiles,
-            profile_load_warnings,
+            profile_load_warnings: load_warnings,
             active_journal: None,
             session_counter: 0,
             active_game_exe: Arc::new(Mutex::new(None)),
+            manual_off_requested: Arc::new(AtomicBool::new(false)),
             telemetry: None,
             agent_last_seen: None,
+            session_started: None,
         };
         engine.recover_open_journal();
         engine
@@ -63,6 +74,10 @@ impl GuardEngine {
 
     pub fn active_game_exe_shared(&self) -> Arc<Mutex<Option<String>>> {
         Arc::clone(&self.active_game_exe)
+    }
+
+    pub(crate) fn manual_off_signal(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.manual_off_requested)
     }
 
     pub fn set_telemetry(&mut self, telem: TelemetryControl) {
@@ -75,9 +90,43 @@ impl GuardEngine {
             return;
         };
         let Ok(journal) = serde_json::from_str::<Journal>(&raw) else {
-            log_msg(&self.paths.log_file, "CORRUPT journal.json found on startup; leaving intact");
+            let backup = self.paths.journal_file.with_extension("json.bak");
+            let message = if !backup.exists() {
+                match fs::copy(&self.paths.journal_file, &backup) {
+                    Ok(_) => format!(
+                        "CORRUPT journal.json found on startup; leaving intact and preserving {}",
+                        backup.display()
+                    ),
+                    Err(e) => format!(
+                        "CORRUPT journal.json found on startup; leaving intact (backup failed: {e})"
+                    ),
+                }
+            } else {
+                "CORRUPT journal.json found on startup; leaving intact (backup already exists)"
+                    .to_string()
+            };
+            log_msg(&self.paths.log_file, &message);
             return;
         };
+        if journal.state == JournalState::RolledBack {
+            match fs::remove_file(&self.paths.journal_file) {
+                Ok(()) => log_msg(
+                    &self.paths.log_file,
+                    &format!(
+                        "STARTUP RECOVERY: removed completed journal {}",
+                        journal.session_id
+                    ),
+                ),
+                Err(e) => log_msg(
+                    &self.paths.log_file,
+                    &format!(
+                        "STARTUP RECOVERY: completed journal {} could not be removed: {e}",
+                        journal.session_id
+                    ),
+                ),
+            }
+            return;
+        }
         if rollback_triggers::should_rollback(
             rollback_triggers::RollbackTrigger::StartupRecovery,
             0,
@@ -140,16 +189,32 @@ impl GuardEngine {
 
     fn push_and_sync(&self, journal: &mut Journal, change: JournalChange) -> std::io::Result<()> {
         journal.changes.push(change);
-        self.persist_journal(journal)
+        if let Err(error) = self.persist_journal(journal) {
+            journal.changes.pop();
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn persist_journal(&self, journal: &Journal) -> std::io::Result<()> {
         let bytes = serde_json::to_vec_pretty(journal)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        write_atomic_fsync(&self.paths.journal_file, &bytes)
+        let backup = self.paths.journal_file.with_extension("json.bak");
+        let previous = if self.paths.journal_file.exists() {
+            let bytes = fs::read(&self.paths.journal_file)?;
+            write_atomic_fsync(&backup, &bytes)?;
+            true
+        } else {
+            false
+        };
+        write_atomic_fsync(&self.paths.journal_file, &bytes)?;
+        if !previous {
+            write_atomic_fsync(&backup, &bytes)?;
+        }
+        Ok(())
     }
 
-    fn profile_warnings(&self) -> Vec<String> {
+    pub(crate) fn profile_warnings(&self) -> Vec<String> {
         let mut warnings = self.profile_load_warnings.clone();
         warnings.extend(self.profiles.validate_catalog(&self.catalog));
         warnings

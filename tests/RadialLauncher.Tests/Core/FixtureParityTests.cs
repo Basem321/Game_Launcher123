@@ -169,6 +169,11 @@ public class FixtureParityTests
                 new Random(spin.GetProperty("seed").GetInt32()), spin.GetProperty("durationSeconds").GetDouble());
             Assert.Equal(spin.GetProperty("expectedTarget").GetInt32(), plan.TargetSlice);
             Assert.Equal(spin.GetProperty("expectedSteps").GetInt32(), plan.Steps.Count);
+            if (plan.Steps.Count == 0)
+            {
+                Assert.Equal(0, plan.TotalDurationSeconds);
+                continue;
+            }
             Assert.Equal(plan.TargetSlice, plan.Steps[^1].SliceIndex);
         }
     }

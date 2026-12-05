@@ -2,29 +2,55 @@
   "sliceCenterAngles": [
     { "index": 0, "count": 8, "expected": -90.0 },
     { "index": 2, "count": 8, "expected": 0.0 },
-    { "index": 4, "count": 8, "expected": 90.0 }
+    { "index": 4, "count": 8, "expected": 90.0 },
+    { "index": 0, "count": 1, "expected": -90.0 },
+    { "index": 3, "count": 5, "expected": 126.0 },
+    { "index": 11, "count": 12, "expected": 240.0 },
+    { "index": 0, "count": 0, "expected": -90.0 }
   ],
   "fanSpans": [
     { "childCount": 1, "expected": 26.0 },
     { "childCount": 2, "expected": 26.0 },
     { "childCount": 3, "expected": 33.0 },
     { "childCount": 6, "expected": 66.0 },
-    { "childCount": 7, "expected": 68.0 }
+    { "childCount": 7, "expected": 68.0 },
+    { "childCount": 0, "expected": 26.0 },
+    { "childCount": 4, "expected": 44.0 },
+    { "childCount": 20, "expected": 68.0 }
   ],
   "hitTests": [
     { "px": 500.0, "py": 300.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 0 },
     { "px": 700.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 2 },
     { "px": 550.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": -1 },
     { "px": 850.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 2 },
-    { "px": 900.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": -1 }
+    { "px": 900.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": -1 },
+    { "px": 500.0, "py": 300.0, "cx": 500.0, "cy": 500.0, "count": 1, "deadZone": 78.72, "outerRadius": 300.0, "expected": 0 },
+    { "px": 576.536686473, "py": 315.224093498, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 1 },
+    { "px": 500.0, "py": 421.28, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 0 },
+    { "px": 864.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 2 },
+    { "px": 864.01, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": -1 },
+    { "px": 300.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 8, "deadZone": 78.72, "outerRadius": 300.0, "expected": 6 },
+    { "px": 500.0, "py": 500.0, "cx": 500.0, "cy": 500.0, "count": 0, "deadZone": 78.72, "outerRadius": 300.0, "expected": -1 }
   ],
   "franchiseHits": [
     { "name": "first child", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -96.5, "distance": 430.0, "expectedParent": 0, "expectedChild": 0 },
     { "name": "second child", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -83.5, "distance": 430.0, "expectedParent": 0, "expectedChild": 1 },
     { "name": "outside fan", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": 0.0, "distance": 430.0, "expectedParent": -1, "expectedChild": -1 },
-    { "name": "outside radius", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -96.5, "distance": 470.0, "expectedParent": -1, "expectedChild": -1 }
+    { "name": "outside radius", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -96.5, "distance": 470.0, "expectedParent": -1, "expectedChild": -1 },
+    { "name": "inner radius boundary", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -103.0, "distance": 406.0, "expectedParent": 0, "expectedChild": 0 },
+    { "name": "outer radius boundary", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -90.0, "distance": 462.0, "expectedParent": 0, "expectedChild": 1 },
+    { "name": "empty parent", "count": 8, "counts": [0, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -90.0, "distance": 430.0, "expectedParent": -1, "expectedChild": -1 },
+    { "name": "short franchise list", "count": 8, "counts": [2], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -96.5, "distance": 430.0, "expectedParent": -1, "expectedChild": -1 },
+    { "name": "below inner radius", "count": 8, "counts": [2, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -96.5, "distance": 405.9, "expectedParent": -1, "expectedChild": -1 },
+    { "name": "three child fan", "count": 8, "counts": [3, 0, 0, 0, 0, 0, 0, 0], "cx": 500.0, "cy": 500.0, "outerRadius": 400.0, "angleDegrees": -100.0, "distance": 430.0, "expectedParent": 0, "expectedChild": 0 }
   ],
   "spinPlans": [
-    { "sliceCount": 8, "seed": 42, "durationSeconds": 2.8, "expectedTarget": 5, "expectedSteps": 22 }
+    { "sliceCount": 8, "seed": 42, "durationSeconds": 2.8, "expectedTarget": 5, "expectedSteps": 22 },
+    { "sliceCount": 0, "seed": 7, "durationSeconds": 2.8, "expectedTarget": 0, "expectedSteps": 0 },
+    { "sliceCount": 1, "seed": 7, "durationSeconds": 1.25, "expectedTarget": 0, "expectedSteps": 1 },
+    { "sliceCount": 2, "seed": 42, "durationSeconds": 2.8, "expectedTarget": 1, "expectedSteps": 6 },
+    { "sliceCount": 3, "seed": 1, "durationSeconds": 3.5, "expectedTarget": 0, "expectedSteps": 7 },
+    { "sliceCount": 5, "seed": 99, "durationSeconds": 1.75, "expectedTarget": 2, "expectedSteps": 13 },
+    { "sliceCount": 32, "seed": 2026, "durationSeconds": 2.8, "expectedTarget": 5, "expectedSteps": 70 }
   ]
 }

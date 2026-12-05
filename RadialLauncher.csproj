@@ -15,6 +15,7 @@
     <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
     <AssemblyName>RadialLauncher</AssemblyName>
     <RootNamespace>RadialLauncher</RootNamespace>
+    <Version>4.0.0</Version>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
