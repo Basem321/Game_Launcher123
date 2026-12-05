@@ -19,17 +19,21 @@ public class BattleNetProvider : IGameProvider
         string path = Path.Combine(AppContext.BaseDirectory, "assets", "data", "battlenet_products.json");
         if (!File.Exists(path))
             path = Path.Combine(Directory.GetCurrentDirectory(), "assets", "data", "battlenet_products.json");
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path));
-            return parsed == null
-                ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, string>(parsed, StringComparer.OrdinalIgnoreCase);
+            if (!File.Exists(path)) return result;
+
+            var map = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path));
+            if (map == null) return result;
+
+            foreach (var kvp in map) result[kvp.Key] = kvp.Value;
         }
-        catch
+        catch (Exception)
         {
-            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            // Missing or malformed map: unknown UIDs fall back to the install folder name.
         }
+        return result;
     }
 
     public Task<IReadOnlyList<DetectedGame>> DiscoverAsync(CancellationToken ct)

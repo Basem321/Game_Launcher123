@@ -33,23 +33,23 @@ public class ProviderAndDedupTests
         var shortcut1 = new DetectedGame(
             Name: "Game 1",
             Source: "FolderScan",
-            LaunchTarget: $@"{Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)}\Desktop\Games\Game1.url",
+            LaunchTarget: @"D:\Fixtures\Desktop\Games\Game1.url",
             LaunchArgs: "",
             InstallDir: "", // Bug-08 fix: empty string instead of directory path
             ExePath: "",
             SteamAppId: "",
-            UniqueId: $@"FolderScan{Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)}\\Desktop\Games\Game1.url"
+            UniqueId: @"FolderScan_D:\Fixtures\Desktop\Games\Game1.url"
         );
 
         var shortcut2 = new DetectedGame(
             Name: "Game 2",
             Source: "FolderScan",
-            LaunchTarget: $@"{Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)}\Desktop\Games\Game2.url",
+            LaunchTarget: @"D:\Fixtures\Desktop\Games\Game2.url",
             LaunchArgs: "",
             InstallDir: "",
             ExePath: "",
             SteamAppId: "",
-            UniqueId: $@"FolderScan{Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)}\\Desktop\Games\Game2.url"
+            UniqueId: @"FolderScan_D:\Fixtures\Desktop\Games\Game2.url"
         );
 
         var results = new[] { new[] { shortcut1, shortcut2 } };
