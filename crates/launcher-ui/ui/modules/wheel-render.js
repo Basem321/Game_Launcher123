@@ -1,5 +1,5 @@
 import { PAGE_SIZE, currentPageGames, dom, invoke, selectedDetailsGame, sfx, state } from "./state.js";
-import { applyAccent, escapeHtml, toMediaUrl } from "./theme.js";
+import { applyAccent, escapeHtml, toMediaUrl, updateCenterHub } from "./theme.js";
 import { formatPlaytime, lastPlayedTime } from "./collections.js";
 import { gameIconPath, mediaFor, requestMedia, setBackdrop, updateHero } from "./hero-media.js";
 
@@ -41,6 +41,7 @@ function requestGameIcon(game, renderWheelFn) {
 
 export function renderDetails(setPageFn) {
   const game = selectedDetailsGame();
+  updateCenterHub(game, game ? itemIcon(game) : "");
   const totalPages = Math.max(1, Math.ceil(state.visibleGames.length / PAGE_SIZE));
   dom.pageBtn().textContent = `Page ${state.page + 1}/${totalPages}`;
   if (!game) {
@@ -108,21 +109,8 @@ export function renderDetails(setPageFn) {
 
 export function renderWheel(handlers) {
   const list = currentPageGames();
-  const centerMode = String(state.activeWheel.center || "close").toLowerCase();
-  const centerHub = document.getElementById("centerHub");
-  const centerTitle = centerMode === "gamble" ? "Random games" : centerMode === "back" ? "Back" : "Close";
-  centerHub.title = centerTitle;
-  centerHub.setAttribute("aria-label", centerTitle);
-  centerHub.dataset.mode = centerMode;
-  const centerIcons = {
-    gamble: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" stroke="var(--accent-bright)" stroke-width="2"/><circle cx="8" cy="8" r="1.3" fill="var(--accent-bright)"/><circle cx="16" cy="8" r="1.3" fill="var(--accent-bright)"/><circle cx="12" cy="12" r="1.3" fill="var(--accent-bright)"/><circle cx="8" cy="16" r="1.3" fill="var(--accent-bright)"/><circle cx="16" cy="16" r="1.3" fill="var(--accent-bright)"/></svg>',
-    back: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 5-7 7 7 7M8 12h11" stroke="var(--accent-bright)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    close: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="var(--accent-bright)" stroke-width="2" stroke-linecap="round"/></svg>',
-  };
-  if (centerHub.dataset.iconMode !== centerMode) {
-    centerHub.innerHTML = centerIcons[centerMode] || centerIcons.close;
-    centerHub.dataset.iconMode = centerMode;
-  }
+  const current = selectedDetailsGame();
+  updateCenterHub(current, current ? itemIcon(current) : "");
   const slicesEl = dom.slicesEl();
   const wheelSvg = dom.wheelSvg();
   slicesEl.replaceChildren();
@@ -145,20 +133,21 @@ export function renderWheel(handlers) {
     path.setAttribute("d", pathData);
     group.appendChild(path);
 
+    const clipId = `slice-clip-${state.page}-${i}`;
+    const clip = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
+    clip.setAttribute("id", clipId);
+    clip.setAttribute("data-slice-clip", "true");
+    const clipPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    clipPath.setAttribute("d", pathData);
+    clip.appendChild(clipPath);
+    wheelSvg.querySelector("defs").appendChild(clip);
+
     let hasImage = false;
     if (state.prefs.slideArtwork !== false || state.features.images_per_slice) {
       const gameMedia = mediaFor(game);
       const localArt = gameMedia.LocalHeroPath || state.localArtCache[String(game.UniqueId || game.Name || "")] || "";
       const imageUrl = gameMedia.PosterUrl || gameMedia.HeroUrl || localArt;
       if (imageUrl) {
-        const clipId = `slice-clip-${state.page}-${i}`;
-        const clip = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
-        clip.setAttribute("id", clipId);
-        clip.setAttribute("data-slice-clip", "true");
-        const clipPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        clipPath.setAttribute("d", pathData);
-        clip.appendChild(clipPath);
-        wheelSvg.querySelector("defs").appendChild(clip);
         const image = document.createElementNS("http://www.w3.org/2000/svg", "image");
         image.setAttribute("href", toMediaUrl(imageUrl));
         image.setAttribute("x", "0");
@@ -177,32 +166,39 @@ export function renderWheel(handlers) {
 
     const [x, y] = polar(210, 210, 128, (a0 + a1) / 2);
     const iconUrl = itemIcon(game);
-    if (iconUrl) {
+    if (iconUrl && !hasImage) {
       const icon = document.createElementNS("http://www.w3.org/2000/svg", "image");
       icon.setAttribute("href", iconUrl);
-      icon.setAttribute("x", (x - 16).toFixed(1));
-      icon.setAttribute("y", (y - 24).toFixed(1));
-      icon.setAttribute("width", "32");
-      icon.setAttribute("height", "32");
+      icon.setAttribute("x", (x - 15).toFixed(1));
+      icon.setAttribute("y", (y - 22).toFixed(1));
+      icon.setAttribute("width", "30");
+      icon.setAttribute("height", "30");
       icon.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      icon.setAttribute("clip-path", `url(#${clipId})`);
       icon.setAttribute("class", "slice-icon");
       group.appendChild(icon);
-    } else {
+    } else if (!iconUrl) {
       requestGameIcon(game, redraw);
     }
+    const maxChars = count <= 4 ? 16 : count <= 6 ? 12 : 9;
+    const rawName = String(game.Name || "");
+    const shortName = rawName.length > maxChars ? `${rawName.slice(0, maxChars - 1)}…` : rawName;
+    const baseSize = (count >= 7 ? 8.5 : 10) * (state.uiTheme.fontScale || 1);
     const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
     label.setAttribute("class", "slice-label");
     label.setAttribute("x", x.toFixed(1));
-    label.setAttribute("y", (y + (iconUrl ? 20 : 0)).toFixed(1));
-    label.setAttribute("font-size", String(11 * (state.uiTheme.fontScale || 1) * Math.sqrt(state.uiTheme._tileScale || 1)));
-    label.textContent = (game.Name || "").slice(0, count > 6 ? 16 : 22);
+    label.setAttribute("y", (y + (iconUrl && !hasImage ? 18 : 0)).toFixed(1));
+    label.setAttribute("font-size", baseSize.toFixed(1));
+    label.setAttribute("clip-path", `url(#${clipId})`);
+    label.textContent = shortName;
     group.appendChild(label);
     const played = formatPlaytime(game);
-    if (played) {
+    if (played && count <= 6) {
       const time = document.createElementNS("http://www.w3.org/2000/svg", "text");
       time.setAttribute("class", "slice-playtime");
       time.setAttribute("x", x.toFixed(1));
-      time.setAttribute("y", (y + (iconUrl ? 31 : 14)).toFixed(1));
+      time.setAttribute("y", (y + (iconUrl && !hasImage ? 29 : 13)).toFixed(1));
+      time.setAttribute("clip-path", `url(#${clipId})`);
       time.textContent = played.replace(" h played", "h");
       group.appendChild(time);
     }

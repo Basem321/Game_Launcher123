@@ -19,8 +19,8 @@ export function setBackdrop(value) {
   const next = state.activeBackdrop === "A" ? "B" : "A";
   const nextElement = document.getElementById(next === "A" ? "gameBackdropA" : "gameBackdropB");
   const escaped = url.replace(/[\\"\n\r]/g, (ch) => `\\${ch}`);
-  nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.1), rgba(7,8,11,0.72)), url("${escaped}")`;
-  nextElement.style.opacity = "0.2";
+  nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.15), rgba(7,8,11,0.68)), url("${escaped}")`;
+  nextElement.style.opacity = "0.55";
   front.style.opacity = "0";
   state.activeBackdrop = next;
 }
@@ -31,7 +31,7 @@ export function updateHero(game, media) {
     window.RadialBridge.stopVideo();
     return;
   }
-  const image = media.HeroUrl || media.PosterUrl || media.CoverUrl || media.LocalHeroPath || "";
+  const image = media.HeroUrl || media.PosterUrl || media.CoverUrl || media.LocalHeroPath || itemIcon(game) || "";
   const hasVideo = !!(media.VideoUrl || (media.VideoIds || []).length);
   heroFallback.textContent = image || hasVideo ? "" : "No game artwork available";
   heroFallback.style.display = image || hasVideo ? "none" : "grid";
@@ -39,7 +39,7 @@ export function updateHero(game, media) {
     title: game.Name || "Game",
     genre: media.Genre || "",
     desc: media.Description || "",
-    posterUrl: toMediaUrl(media.PosterUrl || media.HeroUrl || media.CoverUrl || media.LocalHeroPath || ""),
+    posterUrl: toMediaUrl(media.PosterUrl || media.HeroUrl || media.CoverUrl || media.LocalHeroPath || itemIcon(game) || ""),
     logoUrl: toMediaUrl(media.LogoUrl || media.LocalLogoPath || ""),
     videoUrl: media.VideoUrl || "",
     videoType: media.VideoType || "",

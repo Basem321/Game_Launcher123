@@ -29,10 +29,14 @@ export function applyWheelStyle(wheel) {
   const sub = document.getElementById("centerSub");
   const dice = document.getElementById("centerDice");
   const isGamble = center === "gamble";
-  dice.style.display = isGamble ? "block" : "none";
-  title.style.display = isGamble ? "none" : "block";
-  title.textContent = center === "back" ? "BACK" : wheel?.name || "Games";
-  sub.textContent = isGamble ? "GAMBLE" : center === "back" ? "PREVIOUS" : `${state.visibleGames.length} ITEMS`;
+  if (dice) dice.style.display = isGamble ? "block" : "none";
+  if (title) {
+    title.style.display = isGamble ? "none" : "block";
+    title.textContent = center === "back" ? "BACK" : wheel?.name || "Games";
+  }
+  if (sub) {
+    sub.textContent = isGamble ? "GAMBLE" : center === "back" ? "PREVIOUS" : `${state.visibleGames.length} ITEMS`;
+  }
 }
 
 export function applyAccent(accent) {
@@ -57,4 +61,25 @@ export function toMediaUrl(value) {
   const path = String(value || "");
   if (!path || /^(?:https?:|data:|blob:|asset:)/i.test(path)) return path;
   return window.RadialBridge.convertFileSrc(path);
+}
+
+export function updateCenterHub(game, iconUrl) {
+  const centerHub = document.getElementById("centerHub");
+  if (!centerHub) return;
+  const centerMode = String(state.activeWheel.center || "close").toLowerCase();
+  centerHub.dataset.mode = centerMode;
+  if (centerMode === "back") {
+    centerHub.title = "Back";
+    centerHub.setAttribute("aria-label", "Back");
+    centerHub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 5-7 7 7 7M8 12h11" stroke="var(--accent-bright)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    return;
+  }
+  const title = game?.Name ? `Launch ${game.Name}` : "Radial Launcher";
+  centerHub.title = title;
+  centerHub.setAttribute("aria-label", title);
+  if (iconUrl) {
+    centerHub.innerHTML = `<img src="${escapeHtml(iconUrl)}" alt="" draggable="false" />`;
+  } else {
+    centerHub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 14.6 9.4 21.5 12l-6.9 2.6L12 21.5l-2.6-6.9L2.5 12l6.9-2.6Z" fill="var(--accent-bright)"/></svg>';
+  }
 }

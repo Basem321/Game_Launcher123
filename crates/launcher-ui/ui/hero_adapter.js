@@ -2,18 +2,36 @@
 (function () {
   const invoke = window.__TAURI__?.core?.invoke;
 
+  let pendingHeroPayload = null;
+
+  function deliverHero(payload) {
+    if (typeof window.updateHero === "function") {
+      window.updateHero(payload);
+    }
+    const frame = document.getElementById("heroFrame");
+    if (frame && frame.contentWindow && typeof frame.contentWindow.updateHero === "function") {
+      frame.contentWindow.updateHero(payload);
+      return true;
+    }
+    return false;
+  }
+
+  window.addEventListener("DOMContentLoaded", () => {
+    const frame = document.getElementById("heroFrame");
+    if (frame) {
+      frame.addEventListener("load", () => {
+        if (pendingHeroPayload) deliverHero(pendingHeroPayload);
+      });
+    }
+  });
+
   window.RadialBridge = {
     convertFileSrc(path) {
       return window.__TAURI__?.core?.convertFileSrc?.(path) || path;
     },
     updateHero(payload) {
-      if (typeof window.updateHero === "function") {
-        window.updateHero(payload);
-      }
-      const frame = document.getElementById("heroFrame");
-      if (frame && frame.contentWindow && typeof frame.contentWindow.updateHero === "function") {
-        frame.contentWindow.updateHero(payload);
-      }
+      pendingHeroPayload = payload;
+      deliverHero(payload);
     },
     stopVideo() {
       if (typeof window.stopVideo === "function") {

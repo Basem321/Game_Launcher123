@@ -102,9 +102,10 @@ document.getElementById("playBtn").addEventListener("click", launchSelected);
 const centerHub = document.getElementById("centerHub");
 centerHub.addEventListener("click", () => {
   const mode = String(state.activeWheel.center || "close").toLowerCase();
-  if (mode === "gamble") openGamble();
-  else if (mode === "back") {
+  if (mode === "back") {
     if (!goBackWheel()) invoke("window_control", { action: "close" });
+  } else if (currentPageGames()[state.selected]) {
+    launchSelected();
   } else {
     sfx("exit");
     window.RadialBridge.stopVideo();
