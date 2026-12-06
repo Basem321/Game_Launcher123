@@ -55,3 +55,19 @@
 
 - **Question:** Approve the signing, channel, and rollback design in `docs/AUTO_UPDATE_DESIGN.md` before implementing any network binary download/execution.
 - **Safe default implemented:** Not implemented (`NOT DONE` per D10); design documented in `docs/AUTO_UPDATE_DESIGN.md`.
+
+## M-03 — NetQoS Outbound Throttle A/B Measurement (Live User Check)
+
+- **Objective:** Measure real ping/P95 jitter impact of NetQoS `ActiveStore` outbound throttling (`A`: Guard Off vs `B`: Guard On).
+- **Exact command:** `powershell -ExecutionPolicy Bypass -File .\scripts\user\throttle-ab.ps1`
+- **Status:** Not executed; script added at `scripts/user/throttle-ab.ps1`.
+
+## P-05 — Service Hardening Proposal (`sc sidtype` / `sc privs`, Optional Admin Action)
+
+- **Proposal (not executed):**
+  - `sc.exe sidtype RadialGuard unrestricted`
+  - `sc.exe privs RadialGuard SeImpersonatePrivilege/SeChangeNotifyPrivilege/SeDebugPrivilege/SeLoadDriverPrivilege`
+- **Impact Analysis:**
+  - `NtSuspendProcess` on user-session processes as `LocalSystem` works without `SeDebugPrivilege` unless PPL/protected; keep `SeDebugPrivilege` only if needed for non-admin user processes, or omit if only normal user apps are suspended.
+  - `NetQoS` WMI (`ROOT\StandardCimv2`) and `Kernel-Process` / `Kernel-Network` ETW sessions require `LocalSystem` (or `Performance Log Users` for ETW). `sidtype unrestricted` is compatible with WMI and ETW; `sidtype restricted` can break WMI/SCM/ETW access unless explicit service-SID ACLs are added.
+- **Status:** Proposal only; not executed.

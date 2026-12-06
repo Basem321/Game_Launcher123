@@ -8,7 +8,7 @@ use ferrisetw::trace::UserTrace;
 use ferrisetw::EventRecord;
 use radial_core::guard::analyze_bufferbloat;
 use radial_ipc::ProcessBps;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::Command;
@@ -92,7 +92,7 @@ impl TelemetrySession {
         let sampler_log_path = log_path.clone();
 
         let sampler = thread::spawn(move || {
-            let mut recent_pings: VecDeque<f64> = VecDeque::with_capacity(30);
+            let mut session_baseline: Option<f64> = None;
             while !stop_bg.load(Ordering::Relaxed) {
                 thread::sleep(Duration::from_secs(1));
                 if stop_bg.load(Ordering::Relaxed) {
@@ -123,16 +123,10 @@ impl TelemetrySession {
                 let ping_ms = icmp_ping_ms([1, 1, 1, 1], &sampler_log_path)
                     .or_else(|| icmp_ping_ms([8, 8, 8, 8], &sampler_log_path));
                 if let Some(p) = ping_ms {
-                    if recent_pings.len() >= 30 {
-                        recent_pings.pop_front();
-                    }
-                    recent_pings.push_back(p);
+                    session_baseline = Some(session_baseline.map_or(p, |b| b.min(p)));
                 }
 
-                let baseline = recent_pings
-                    .iter()
-                    .copied()
-                    .reduce(f64::min);
+                let baseline = session_baseline;
 
                 let game_exe = active_game_exe.lock().unwrap().clone();
                 let analysis = analyze_bufferbloat(baseline, ping_ms, &rows, game_exe.as_deref());

@@ -34,14 +34,14 @@
 | G-05 | فشل جزئي يسيب الخدمة Disabled | **اتصلح** | `apply_with_immediate_rollback` مع اختبارين |
 | G-06 | سلامة الـ catalog | **اتصلح** | `verify_secure_dir`/`verify_secure_input_files` في بدء الـ service، و`sanitize_catalog` بيحصر الخدمات ومفاتيح الـ registry و`desired_dword` على الـ built-in (`catalog_rejects_registry_policy_with_modified_desired_dword`). المتبقي الحي فقط: التحقق من `SetOwner` في الـ installer عند التنفيذ |
 | G-07 | الـ pipe server | **اتصلح** | تم توحيد نمط الـ overlapped accept/I/O في `radial_ipc::pipe_server` وتطبيقه على `pipe_server.rs` و`events_pipe.rs` و`agent_pipe_server.rs` مع `FILE_FLAG_FIRST_PIPE_INSTANCE` للـ instance الأول فقط، و`stop_event`، وretry مع backoff، واختبار تكامل `pipe_server_test.rs` (`cargo test -p radial-ipc`: 10/10) |
-| G-08 | الـ journal | **اتصلح** | LIFO في إعادة المحاولة مع اختبار، و`journal.json.bak`، و`force_clear` بيحاول restore أخير ويتطلب elevation، وخدمة اتشالت بقت نجاح. حالة `RolledBack` المتروكة على الديسك: **غير متحقق** |
+| G-08 | الـ journal | **اتصلح** | LIFO في إعادة المحاولة مع اختبار، و`journal.json.bak`، و`force_clear` بيحاول restore أخير ويتطلب elevation، وخدمة اتشالت بقت نجاح، وحالة `RolledBack` المتروكة على الديسك تُحذف عند البدء (`completed_rolled_back_journal_is_removed_on_startup`) |
 | G-09 | الـ agent وسيط | **اتصلح** | whitelist (`GameStarted`/`Off`/`Status`/`DryRun`/`GetMetrics`/`AgentHeartbeat`)، وبيفرض الـ profile. أثره الجانبي: راجع N-10 |
 | G-10 | timeouts في الـ agent | **اتصلح** | `pipe_client.rs` يستخدم overlapped I/O بـ `CONNECT_TIMEOUT = 2s` و`PIPE_IO_TIMEOUT_MS = 5s` و`WaitNamedPipeW` على `ERROR_PIPE_BUSY`؛ و`detector/runner.rs` يطبّق backoff أسي (`8s..300s`) عند فشل `Activate` (`failed_activation_backs_off_exponentially_and_resets`). وفي الـ UI: راجع N-02 |
-| G-11 | الـ telemetry شغالة دايمًا | **اتصلح في الكود، غير متحقق حيًا** | `set_session_active` بيربط الـ telemetry بالجلسة. فحص الـ idle الحي (`P2-LIVE-01`) لسه. ما قريتش `telemetry/*` الجديد |
+| G-11 | الـ telemetry شغالة دايمًا | **اتصلح في الكود، غير متحقق حيًا** | `set_session_active` بيربط الـ telemetry بالجلسة، وتم تحديث `telemetry/session.rs` لحساب `session_baseline` على مدار الجلسة كاملة. فحص الـ idle الحي (`P2-LIVE-01`) لسه معلّق |
 | M-01 | `DOMaxUploadBandwidth` | **اتصلح** | اتشال من الـ catalog، والـ config بيفلتر القديم |
 | M-02 | `DoSvc` | **اتصلح** | اتشال من الخدمات، وـ`is_policy_only` في الـ actuator |
-| M-03 | أثر الـ throttle | **مفتوح** | الـ default لسه `steamwebhelper.exe` فقط. NetQoS بيحد الـ outbound بس. A/B في `M1.md` كان لإيقاف BITS فقط |
-| M-04 | الـ protected list | **اتصلح في الأغلب** | فاصل المسار في المقارنة، و`easyanticheat_eos` بيتطابق. **غير متحقق:** هل `protected_folders` بتتملي من الـ library؟ |
+| M-03 | أثر الـ throttle | **غير متحقق حيًا** | تم إعداد سكربت قياس A/B في `scripts/user/throttle-ab.ps1` وتسجيله في `PENDING_APPROVALS.md` |
+| M-04 | الـ protected list | **اتصلح** | فاصل المسار في المقارنة، و`easyanticheat_eos` بيتطابق، و`protected_folders` في `engine/status.rs` تُملأ من مجلد اللعبة النشطة (`process_image_path`) |
 | M-05 | اختيار الـ suspend | **اتصلح** | allowlist لمسارات vendors، وجلسة الـ console فقط |
 | M-06 | `resume_pid` | **اتصلح** | بيميّز الـ process اللي خلصت من `ACCESS_DENIED` |
 | M-07 | نوع قيمة الـ registry | **اتصلح جزئيًا + regression** | بيفحص `REG_DWORD` والحجم. لكن راجع N-01 |
@@ -52,7 +52,7 @@
 | M-12 | Windows Update أثناء التثبيت | **اتصلح** | بيفحص `TiWorker`/`TrustedInstaller`/`MoUsoCoreWorker` ومفاتيح pending reboot. ملاحظة: `RebootPending` بيفضل أيام، فخدمات التحديث ممكن ما تتلمسش طول المدة دي (سلوك آمن، وثّقه) |
 | M-13 | الـ log وملفات temp | **اتصلح** | rotation عند 1 MB وملف temp فريد بـ `create_new` |
 | M-14 | coalescing في الـ detector | **اتصلح** | `detector/runner.rs` يطبّق `MIN_EVALUATION_INTERVAL = 500ms` مع اختبار `process_event_bursts_are_coalesced_for_at_least_half_a_second` |
-| M-15 | `.lock().unwrap()` مع panic=abort | **غير متحقق** | |
+| M-15 | `.lock().unwrap()` مع panic=abort | **اتصلح (مراجَع)** | `Request::Status` يقرأ من القرص دون أخذ lock المحرك (`status_response_from_disk`)، والـ locks الداخلية قصيرة ما عدا تنفيذ الـ actuators |
 | M-16 | حجم الملفات | **مفتوح** | راجع N-11 |
 | M-17 | مصدر الـ profile | **اتصلح** | الـ agent بيفرض الـ profile |
 | M-18 | توثيق الرسائل الإضافية | **غير متحقق** | |
@@ -63,11 +63,11 @@
 
 | ID | الحالة | ملاحظة |
 |---|---|---|
-| P-01 (الـ agent auto-start) | **اتصلح حسب `uninstall.ps1`** | الـ uninstaller بيشيل Run key الـ agent، فالـ installer بيسجّله. `install.ps1` نفسه **غير متحقق** بعد التغييرات |
-| P-02 (الـ upgrade والـ agent شغال) | **غير متحقق** | |
+| P-01 (الـ agent auto-start) | **اتصلح** | `install.ps1` يسجّل `RadialGuardAgent` بمسار محاط بعلامتي تنصيص تحت `HKEY_USERS\$userSid\...\Run` و`uninstall.ps1` يزيله |
+| P-02 (الـ upgrade والـ agent شغال) | **اتصلح** | `install.ps1` يوقف `guard-agent.exe` عبر `Stop-InstalledAgent` قبل النسخ ويستعيد الخدمة والوكيل عبر `trap` عند أي فشل |
 | P-03 (uninstall بدون rollback ناجح) | **اتصلح** | بيوقف الـ agent أولًا، ويرفض لو `off` فشل أو الـ journal موجود (حتى مع `-PurgeData`) |
-| P-04 (`allowed_user_sid`) | **غير متحقق** | |
-| P-05 (hardening للـ service: `sidtype`/`privs`) | **مفتوح** | اختياري |
+| P-04 (`allowed_user_sid`) | **اتصلح** | يدعم `-UserSid` أو يستنتج المستخدم التفاعلي عبر `Win32_ComputerSystem` ويضبط `SetOwner` لـ `SYSTEM` (`S-1-5-18`) على `%ProgramData%\RadialGuard` |
+| P-05 (hardening للـ service: `sidtype`/`privs`) | **مفتوح (مقترح)** | تم توثيق مقترح `sc sidtype`/`privs` وتحليل أثره على `NtSuspendProcess`/WMI/ETW في `PENDING_APPROVALS.md` |
 
 ---
 
@@ -129,7 +129,7 @@
 - **N-11 — حجم الملفات (قاعدة 300 سطر):** `crates/launcher-ui/ui/app.js` حوالي 1660 سطر، و`library_commands.rs` حوالي 938 سطر، و`media_commands.rs` حوالي 715 سطر، و`pipe_server.rs` (service) حوالي 17 KB، و`session.rs` (engine) حوالي 14 KB، و`hero.html` حوالي 41 KB. فحص "0 ملفات فوق 300 سطر" في `FINAL.md` قديم.
 - **N-12 — أذونات الـ pipes:** **اتصلح** (SDDL الثلاثة pipes تستخدم الآن قناع الصلاحيات الصريح `0x00120183` = `FILE_READ_DATA|FILE_WRITE_DATA|FILE_READ_ATTRIBUTES|FILE_WRITE_ATTRIBUTES|READ_CONTROL|SYNCHRONIZE` بدون `FILE_APPEND_DATA`/`WRITE_DAC`/`WRITE_OWNER`/`GA`، مع تحديث العملاء لاستخدام `open_pipe_client`، واختبار `sddl_grants_explicit_rw_without_append_or_dac_and_blocks_extra_user_instances` في `radial-ipc`).
 - **N-13 — `launch_game`:** **اتصلح** (يستنتج `exe_hint` من `exe_path` أو `launch_target` أو `ExePath` في المكتبة المكتشفة، ويقرأ الـ profile من `guard.json` بدل القيمة الثابتة، ويرسل `GameStarted` في background thread بدون تعطيل الـ UI).
-- **N-14 — الـ Guard والأجهزة:** `RADIAL_GUARD_DATA_DIR` (override للمجلد) موجود في الـ binary الإنتاجي. مقبول لأنه environment للجهاز (admin فقط) لكن الأفضل يتقفل في build الـ release.
+- **N-14 — الـ Guard والأجهزة:** **اتصلح** (تم قصر `RADIAL_GUARD_DATA_DIR` في `guard-service/src/paths.rs` على `#[cfg(any(debug_assertions, test))]` بحيث يستخدم الـ release `%ProgramData%\RadialGuard` دائمًا).
 - **N-15 — نظافة الـ repo:** في جذر الـ repo ملف `Game_Launcher123_Review_Report.md` (التقرير الأول) و`New UI UX Rust.png` (1.7 MB) و`Old UI UX C#.jpeg`. وفي `docs/BUILD_REPORTS` ملفات CSV لمانيفست AppData (حوالي 91 KB لكل واحد) و`P0_live_state.txt`، وممكن تحتوي أسماء مستخدم أو مسارات شخصية `[VERIFY]`. انقل الصور والتقارير لـ `docs/` وراجع الـ CSV.
 - **N-16 — `search_steam_matches`:** مسجّل في `generate_handler!` لكن `app.js` مبيستدعيهوش (dead command؟). باقي الـ 34 أمر اللي بيستدعيها الـ JS كلها مسجّلة.
 - **N-17 — الـ UX:** عجلة الـ Collections في الـ Rust بتعرض أيقونات، بينما الـ C# كان بيعرض الألعاب مباشرة على العجلة. محتاج قرار هل ده المطلوب. ومفيش تحقق من سلوك الـ sub-wheel وpaging مقارنة بالـ C#.

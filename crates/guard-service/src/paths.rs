@@ -30,18 +30,16 @@ pub struct GuardPaths {
 }
 
 impl GuardPaths {
-    /// Resolves paths under `%ProgramData%\RadialGuard` (or `RADIAL_GUARD_DATA_DIR` when set).
+    /// Resolves paths under `%ProgramData%\RadialGuard` (or `RADIAL_GUARD_DATA_DIR` in debug/test).
     pub fn from_program_data() -> Self {
-        let data_dir = std::env::var_os("RADIAL_GUARD_DATA_DIR")
-            .filter(|v| !v.is_empty())
+        #[cfg(any(debug_assertions, test))]
+        if let Some(override_dir) = std::env::var_os("RADIAL_GUARD_DATA_DIR").filter(|v| !v.is_empty()) {
+            return Self::from_data_dir(PathBuf::from(override_dir));
+        }
+        let base = std::env::var_os("ProgramData")
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                let base = std::env::var_os("ProgramData")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-                base.join("RadialGuard")
-            });
-        Self::from_data_dir(data_dir)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+        Self::from_data_dir(base.join("RadialGuard"))
     }
 
     /// Builds standard guard paths rooted at `data_dir`.
