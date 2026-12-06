@@ -532,22 +532,49 @@ fn launch_game_sync(
     }
     record_group_launch(&name);
 
-    let hint = PathBuf::from(exe_path.trim())
+    let resolved_exe = resolve_guard_exe_path(&exe_path, &launch_target, &unique_id);
+    if FeaturesConfig::load_from(&FeaturesConfig::default_path()).playtime_lastplayed {
+        crate::playtime::track_launched_game(name.clone(), resolved_exe.clone());
+    }
+
+    let hint = PathBuf::from(resolved_exe.trim())
         .file_name()
         .and_then(|name| name.to_str())
+        .filter(|name| name.to_ascii_lowercase().ends_with(".exe"))
         .unwrap_or("")
         .to_owned();
     if !hint.is_empty() && LauncherSettings::load(&data_dir()).game_guard_enabled {
+        let profile = crate::guard_commands::load_guard_profile_sync();
         std::thread::spawn(move || {
             if let Err(err) = send_to_agent(Request::GameStarted {
                 exe_hint: hint,
-                profile: "balanced".to_owned(),
+                profile,
             }) {
                 eprintln!("Guard GameStarted notification failed: {err}");
             }
         });
     }
     Ok(())
+}
+
+fn resolve_guard_exe_path(exe_path: &str, launch_target: &str, unique_id: &str) -> String {
+    if !exe_path.trim().is_empty() {
+        return exe_path.trim().to_owned();
+    }
+    if launch_target.trim().to_ascii_lowercase().ends_with(".exe") {
+        return launch_target.trim().to_owned();
+    }
+    if !unique_id.trim().is_empty() {
+        if let Some(found) = discover_games_sync()
+            .into_iter()
+            .find(|g| g.unique_id.eq_ignore_ascii_case(unique_id.trim()))
+        {
+            if !found.exe_path.trim().is_empty() {
+                return found.exe_path;
+            }
+        }
+    }
+    String::new()
 }
 
 #[tauri::command]

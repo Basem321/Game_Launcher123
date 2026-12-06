@@ -42,3 +42,16 @@
   1. Keep `check_graphics_dll = false` by default in `guard.json` (zero module snapshots on candidate processes unless explicitly opted in).
   2. Enable `check_graphics_dll = true` or replace with an ETW ImageLoad-based check in `guard-service`.
 - **Safe default implemented:** `check_graphics_dll` defaults to `false` in `guard.json`; Toolhelp module snapshots are skipped unless enabled.
+
+## N-10 — `AddUserProtected` / `AddUserThrottle` in Launcher UI (Product/Security Decision)
+
+- **Question:** Should `AddUserProtected` and `AddUserThrottle` be exposed in `launcher-ui` (with filename-only validation and entry cap), or remain `guard-cli` only?
+- **Options:**
+  1. Keep `AddUserProtected`/`AddUserThrottle` restricted to `guard-cli` (and `manual_exes` in `guard.json`).
+  2. Expose filename-only UI controls with an entry limit and allow them through `agent_pipe_server.rs`.
+- **Safe default implemented:** CLI-only (`agent_pipe_server.rs` continues to block `AddUserProtected`/`AddUserThrottle` from the UI).
+
+## N-04 — Auto-Update Design Approval (Product/Security Decision)
+
+- **Question:** Approve the signing, channel, and rollback design in `docs/AUTO_UPDATE_DESIGN.md` before implementing any network binary download/execution.
+- **Safe default implemented:** Not implemented (`NOT DONE` per D10); design documented in `docs/AUTO_UPDATE_DESIGN.md`.

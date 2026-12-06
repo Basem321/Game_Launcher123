@@ -118,11 +118,13 @@
               <option value="balanced">Balanced profile</option>
               <option value="aggressive">Aggressive profile</option>
             </select>
+            <button class="sec-btn" id="guardStopBtn" type="button" hidden>Stop Guard</button>
             <button class="sec-btn refresh-btn" id="panelRefreshBtn" type="button" title="Refresh panel">↻ Refresh</button>
           </div>
         </div>
         <p class="panel-sub" id="panelSub">Live response from Radial Guard.</p>
         <div class="panel-summary" id="panelSummary" aria-live="polite">Connecting to Guard…</div>
+        <div id="panelStructured" class="panel-structured" hidden></div>
         <pre class="panel-pre" id="panelOutput">Loading…</pre>
       </div>
     </section>

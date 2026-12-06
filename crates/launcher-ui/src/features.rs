@@ -21,6 +21,8 @@ pub struct FeaturesConfig {
     pub themes_json: bool,
     pub cinematic_mode: bool,
     pub settings_export_import: bool,
+    pub guard_controls: bool,
+    pub global_hotkey: Option<String>,
     // Mascot extras
     pub mascot_poke: bool,
     pub mascot_jetpack: bool,
@@ -80,6 +82,8 @@ mod tests {
         assert!(!cfg.themes_json);
         assert!(!cfg.cinematic_mode);
         assert!(!cfg.settings_export_import);
+        assert!(!cfg.guard_controls);
+        assert!(cfg.global_hotkey.is_none());
         assert!(!cfg.mascot_poke);
         assert!(!cfg.mascot_jetpack);
         assert!(!cfg.mascot_steam_vapor);

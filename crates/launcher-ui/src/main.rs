@@ -11,8 +11,10 @@ mod library_commands;
 mod mascot_stage;
 mod media_commands;
 mod p8_features;
+mod playtime;
 mod settings_commands;
 mod sound_commands;
+mod tray_hotkey;
 mod ui_commands;
 mod voice_commands;
 
@@ -49,7 +51,12 @@ fn main() {
         None
     };
 
+    let features_for_setup = features.clone();
     tauri::Builder::default()
+        .setup(move |app| {
+            tray_hotkey::init(app.handle(), &features_for_setup);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             settings_commands::get_features,
             settings_commands::set_features,
@@ -89,6 +96,10 @@ fn main() {
             guard_commands::guard_status,
             guard_commands::guard_dry_run,
             guard_commands::guard_metrics,
+            guard_commands::guard_stop,
+            guard_commands::guard_start,
+            guard_commands::get_guard_profile,
+            guard_commands::set_guard_profile,
             voice_commands::start_voice_recognition,
             voice_commands::stop_voice_recognition
         ])
