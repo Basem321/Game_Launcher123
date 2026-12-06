@@ -25,7 +25,7 @@ impl Default for LauncherSettings {
             mascot_animation_enabled: true,
             mascot_easter_egg_voice: false,
             spin_enabled: true,
-            accent_colors: true,
+            accent_colors: false,
             slide_artwork: true,
             game_guard_enabled: false,
             media_proxy_url: String::new(),

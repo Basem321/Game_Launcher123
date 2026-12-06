@@ -92,7 +92,7 @@ export function renderDetails(setPageFn) {
   statsEl.hidden = stats.length === 0;
   updateHero(game, { ...media, LocalHeroPath: localHeroPath });
   applyAccent(state.themeOverride?.accent || state.uiTheme.accent || state.activeWheel.accent || "#F33156");
-  if ((state.prefs.accentColors !== false || state.features.accent_per_game) && state.uiTheme.adaptive !== false && media.DominantColor) {
+  if (state.features.accent_per_game === true && state.uiTheme.adaptive !== false && media.DominantColor) {
     const selectedId = game.UniqueId;
     invoke("get_accent_for_game", { candidateHex: media.DominantColor })
       .then((hex) => {

@@ -118,16 +118,7 @@ impl<'a> MediaResolver<'a> {
             resolve_steam(effective_name, effective_app_id, &candidates, self.transport)
         });
 
-        // 2. Media Proxy (optional)
-        if !merged.has_image() || !merged.has_video() {
-            let proxy_url = self.creds.media_proxy_url.clone();
-            let transport = self.transport;
-            self.run_source(unique_id, effective_name, "Proxy", &mut merged, |_, _| {
-                resolve_proxy(effective_name, &proxy_url, &candidates, transport)
-            });
-        }
-
-        // 3. IGDB
+        // 2. IGDB
         if !merged.has_image() || !merged.has_video() {
             let igdb_ov = ov.as_ref().map(|o| o.igdb_game_id.clone());
             let creds = self.creds.clone();
@@ -148,6 +139,15 @@ impl<'a> MediaResolver<'a> {
                 )
             });
             self.igdb_state = igdb_state;
+        }
+
+        // 3. Media Proxy (optional)
+        if !merged.has_image() || !merged.has_video() {
+            let proxy_url = self.creds.media_proxy_url.clone();
+            let transport = self.transport;
+            self.run_source(unique_id, effective_name, "Proxy", &mut merged, |_, _| {
+                resolve_proxy(effective_name, &proxy_url, &candidates, transport)
+            });
         }
 
         // 4. SteamGridDB
