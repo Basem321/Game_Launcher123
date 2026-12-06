@@ -16,8 +16,9 @@
   <header class="topbar" data-tauri-drag-region>
     <a class="brand" href="#launcher" aria-label="Radial Launcher home" data-tauri-drag-region>
       <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
-        <path d="M4 4 16 20 34 4v10L16 36 4 20z" fill="currentColor" />
-        <path d="M22 24 34 14v10L25 36l-6-8z" fill="currentColor" opacity=".82" />
+        <circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" stroke-width="2.6" opacity=".88" />
+        <circle cx="20" cy="20" r="7" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <circle cx="20" cy="20" r="2.6" fill="currentColor" />
       </svg>
     </a>
     <nav class="nav-pills" role="tablist" aria-label="Launcher sections">
@@ -89,7 +90,6 @@
 
     <section class="card game-card" id="rightCard" aria-live="polite">
       <div id="tab-launcher" class="launcher-panel">
-        <div class="game-card-brand" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M4 4 16 20 34 4v10L16 36 4 20z" fill="currentColor"/><path d="m22 24 12-10v10L25 36l-6-8z" fill="currentColor" opacity=".68"/></svg></div>
         <div class="badge"><span class="badge-dot"></span><span id="gameMeta">Games · Loading library</span></div>
         <h1 class="game-title" id="gameTitle">Loading…</h1>
         <div class="artwork-box">

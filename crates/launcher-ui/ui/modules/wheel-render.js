@@ -180,10 +180,10 @@ export function renderWheel(handlers) {
     if (iconUrl) {
       const icon = document.createElementNS("http://www.w3.org/2000/svg", "image");
       icon.setAttribute("href", iconUrl);
-      icon.setAttribute("x", (x - 12).toFixed(1));
-      icon.setAttribute("y", (y - 18).toFixed(1));
-      icon.setAttribute("width", "24");
-      icon.setAttribute("height", "24");
+      icon.setAttribute("x", (x - 16).toFixed(1));
+      icon.setAttribute("y", (y - 24).toFixed(1));
+      icon.setAttribute("width", "32");
+      icon.setAttribute("height", "32");
       icon.setAttribute("preserveAspectRatio", "xMidYMid meet");
       icon.setAttribute("class", "slice-icon");
       group.appendChild(icon);
@@ -193,7 +193,7 @@ export function renderWheel(handlers) {
     const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
     label.setAttribute("class", "slice-label");
     label.setAttribute("x", x.toFixed(1));
-    label.setAttribute("y", (y + (iconUrl ? 21 : 0)).toFixed(1));
+    label.setAttribute("y", (y + (iconUrl ? 20 : 0)).toFixed(1));
     label.setAttribute("font-size", String(11 * (state.uiTheme.fontScale || 1) * Math.sqrt(state.uiTheme._tileScale || 1)));
     label.textContent = (game.Name || "").slice(0, count > 6 ? 16 : 22);
     group.appendChild(label);
@@ -202,7 +202,7 @@ export function renderWheel(handlers) {
       const time = document.createElementNS("http://www.w3.org/2000/svg", "text");
       time.setAttribute("class", "slice-playtime");
       time.setAttribute("x", x.toFixed(1));
-      time.setAttribute("y", (y + 15).toFixed(1));
+      time.setAttribute("y", (y + (iconUrl ? 31 : 14)).toFixed(1));
       time.textContent = played.replace(" h played", "h");
       group.appendChild(time);
     }
@@ -212,7 +212,9 @@ export function renderWheel(handlers) {
         state.lastHovered = i;
         state.selected = i;
         sfx(state.hoverSound);
-        redraw();
+        slicesEl.querySelectorAll(".slice-group").forEach((el, idx) => {
+          el.classList.toggle("active", idx === i);
+        });
         renderDetails(handlers.setPage);
       }
     });

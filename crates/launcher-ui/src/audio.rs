@@ -99,15 +99,18 @@ impl SoundMap {
     }
 }
 
-pub fn resolve_ui_sound_file(event: &str) -> Option<&'static str> {
+pub fn resolve_ui_sound_file(event: &str) -> Option<(&'static str, f32)> {
     match event {
-        "hover" => Some("hover.wav"),
-        "hover_1" => Some("hover_1_soft_tick.wav"),
-        "hover_2" => Some("hover_2_glass_chime.wav"),
-        "hover_3" => Some("hover_3_star_whoosh.wav"),
-        "hover_4" => Some("hover_4_deep_pulse.wav"),
-        "click" => Some("click.wav"),
-        "launch" => Some("click_launch.wav"),
+        "hover" => Some(("hover.wav", 1.0)),
+        "spin_tick" => Some(("hover.wav", 0.40)),
+        "hover_1" => Some(("hover_1_soft_tick.wav", 1.0)),
+        "hover_2" => Some(("hover_2_glass_chime.wav", 1.0)),
+        "hover_3" => Some(("hover_3_star_whoosh.wav", 1.0)),
+        "hover_4" => Some(("hover_4_deep_pulse.wav", 1.0)),
+        "click" => Some(("click.wav", 1.35)),
+        "launch" => Some(("click_launch.wav", 1.35)),
+        "open" => Some(("hover_2_glass_chime.wav", 0.65)),
+        "dice" => Some(("hover_3_star_whoosh.wav", 0.85)),
         _ => None,
     }
 }

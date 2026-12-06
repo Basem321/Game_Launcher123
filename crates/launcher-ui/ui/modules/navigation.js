@@ -89,7 +89,7 @@ function animateWheel(target, durationSeconds) {
   void wheelSvg.offsetWidth;
   wheelSvg.style.transition = `transform ${duration}s cubic-bezier(.12,.72,.18,1)`;
   wheelSvg.style.transform = `rotate(${degrees}deg)`;
-  const tick = setInterval(() => sfx("hover"), 120);
+  const tick = setInterval(() => sfx("spin_tick"), 120);
   return new Promise((resolve) => setTimeout(() => {
     clearInterval(tick);
     wheelSvg.style.transition = "none";
