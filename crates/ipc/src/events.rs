@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use crate::PROTOCOL_VERSION;
+use serde::{Deserialize, Serialize};
 
 /// Agent subscription handshake and service-to-agent process lifecycle events.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,7 +34,10 @@ pub struct GuardEventEnvelope {
 
 impl GuardEventEnvelope {
     pub fn new(event: GuardEvent) -> Self {
-        Self { v: PROTOCOL_VERSION, event }
+        Self {
+            v: PROTOCOL_VERSION,
+            event,
+        }
     }
 }
 

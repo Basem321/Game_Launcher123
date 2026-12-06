@@ -1,5 +1,8 @@
 use super::library_launch::is_shell_target as launch_is_shell_target;
-use super::library_wheel_helpers::{franchise_item_value, group_value, json_string, json_value, load_folder_wheel, manual_id, manual_item, resolve_config_path};
+use super::library_wheel_helpers::{
+    franchise_item_value, group_value, json_string, json_value, load_folder_wheel, manual_id,
+    manual_item, resolve_config_path,
+};
 use std::path::{Path, PathBuf};
 
 pub(super) fn is_shell_target(target: &str) -> bool {
@@ -20,7 +23,10 @@ pub(super) fn load_startup_wheel_sync() -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 
-pub(super) fn load_sub_wheel_sync(name: String, source: String) -> Result<serde_json::Value, String> {
+pub(super) fn load_sub_wheel_sync(
+    name: String,
+    source: String,
+) -> Result<serde_json::Value, String> {
     let target = PathBuf::from(name.trim());
     if target.exists() {
         return load_wheel_value(&target);
@@ -208,4 +214,3 @@ pub(super) fn group_item_value(item: &serde_json::Value, base: &Path) -> Option<
     }
     Some(result)
 }
-

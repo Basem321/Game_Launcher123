@@ -16,7 +16,9 @@ use windows::Win32::System::Wmi::{
 struct ComGuard;
 impl Drop for ComGuard {
     fn drop(&mut self) {
-        unsafe { CoUninitialize(); }
+        unsafe {
+            CoUninitialize();
+        }
     }
 }
 
@@ -25,8 +27,16 @@ pub fn apply_throttle(policy_name: &str, app_exe: &str, kbps: u32) -> Result<(),
     let (_com, svc, ctx) = connect_standard_cimv2()?;
     let class_name = BSTR::from("MSFT_NetQosPolicySettingData");
     let mut class_obj = None;
-    unsafe { svc.GetObject(&class_name, Default::default(), &ctx, Some(&mut class_obj), None) }
-        .map_err(|e| format!("WMI GetObject failed: {e}"))?;
+    unsafe {
+        svc.GetObject(
+            &class_name,
+            Default::default(),
+            &ctx,
+            Some(&mut class_obj),
+            None,
+        )
+    }
+    .map_err(|e| format!("WMI GetObject failed: {e}"))?;
     let class_obj = class_obj.ok_or_else(|| String::from("MSFT_NetQosPolicySettingData null"))?;
 
     let instance = unsafe { class_obj.SpawnInstance(0) }
@@ -48,8 +58,13 @@ pub fn apply_throttle(policy_name: &str, app_exe: &str, kbps: u32) -> Result<(),
         instance
             .Put(w!("ThrottleRateAction"), 0, &v_bps, 0)
             .map_err(|e| format!("WMI Put(ThrottleRateAction) failed: {e}"))?;
-        svc.PutInstance(&instance, WBEM_GENERIC_FLAG_TYPE(WBEM_FLAG_CREATE_OR_UPDATE.0), &ctx, None)
-            .map_err(|e| format!("WMI PutInstance({policy_name}) failed: {e}"))?;
+        svc.PutInstance(
+            &instance,
+            WBEM_GENERIC_FLAG_TYPE(WBEM_FLAG_CREATE_OR_UPDATE.0),
+            &ctx,
+            None,
+        )
+        .map_err(|e| format!("WMI PutInstance({policy_name}) failed: {e}"))?;
     }
     Ok(())
 }

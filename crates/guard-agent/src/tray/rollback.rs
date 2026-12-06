@@ -25,8 +25,8 @@ pub(super) fn refresh_status_from_service() {
             if let Some(profile) = profile {
                 state.profile = profile;
             }
-            state.last_note = rollback_pending
-                .then(|| "Rollback pending; run guard-cli recover".into());
+            state.last_note =
+                rollback_pending.then(|| "Rollback pending; run guard-cli recover".into());
         });
     }
 }
@@ -37,8 +37,15 @@ pub(super) unsafe fn update_tray_icon(hwnd: HWND, rollback_pending: bool) {
         hWnd: hwnd,
         uID: 1,
         uFlags: NIF_ICON,
-        hIcon: LoadIconW(None, if rollback_pending { IDI_WARNING } else { IDI_SHIELD })
-            .unwrap_or_default(),
+        hIcon: LoadIconW(
+            None,
+            if rollback_pending {
+                IDI_WARNING
+            } else {
+                IDI_SHIELD
+            },
+        )
+        .unwrap_or_default(),
         ..Default::default()
     };
     let _ = Shell_NotifyIconW(NIM_MODIFY, &data);

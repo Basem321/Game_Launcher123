@@ -19,7 +19,12 @@ pub struct ServiceConfig {
 
 fn default_install_dir() -> String {
     std::env::var("ProgramFiles")
-        .map(|pf| PathBuf::from(pf).join("RadialGuard").to_string_lossy().into_owned())
+        .map(|pf| {
+            PathBuf::from(pf)
+                .join("RadialGuard")
+                .to_string_lossy()
+                .into_owned()
+        })
         .unwrap_or_else(|_| r"C:\Program Files\RadialGuard".into())
 }
 
@@ -34,23 +39,28 @@ impl Default for ServiceConfig {
 
 /// Loads `config.json`, retaining read/parse diagnostics when defaults are used.
 pub fn load_config_with_warnings(paths: &GuardPaths) -> (ServiceConfig, Vec<String>) {
-    let (config, mut warnings): (ServiceConfig, Vec<String>) = match fs::read_to_string(&paths.config_file) {
-        Ok(raw) => match serde_json::from_str(&raw) {
-            Ok(config) => (config, Vec::new()),
+    let (config, mut warnings): (ServiceConfig, Vec<String>) =
+        match fs::read_to_string(&paths.config_file) {
+            Ok(raw) => match serde_json::from_str(&raw) {
+                Ok(config) => (config, Vec::new()),
+                Err(error) => (
+                    ServiceConfig::default(),
+                    vec![format!(
+                        "config file ignored: invalid JSON/schema ({error})"
+                    )],
+                ),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+                ServiceConfig::default(),
+                vec![String::from(
+                    "config file missing; using default deployment settings",
+                )],
+            ),
             Err(error) => (
                 ServiceConfig::default(),
-                vec![format!("config file ignored: invalid JSON/schema ({error})")],
+                vec![format!("config file ignored: read failed ({error})")],
             ),
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
-            ServiceConfig::default(),
-            vec![String::from("config file missing; using default deployment settings")],
-        ),
-        Err(error) => (
-            ServiceConfig::default(),
-            vec![format!("config file ignored: read failed ({error})")],
-        ),
-    };
+        };
     if config
         .allowed_user_sid
         .as_deref()
@@ -70,7 +80,9 @@ pub fn load_catalog_with_warnings(paths: &GuardPaths) -> (Catalog, Vec<String>) 
             Ok(catalog) => (catalog, Vec::new()),
             Err(error) => (
                 Catalog::default_builtin(),
-                vec![format!("catalog file ignored: invalid JSON/schema ({error})")],
+                vec![format!(
+                    "catalog file ignored: invalid JSON/schema ({error})"
+                )],
             ),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
@@ -90,11 +102,9 @@ fn sanitize_catalog(mut catalog: Catalog) -> Catalog {
     catalog.entries.retain(|entry| match entry.kind {
         // A tampered catalog must not turn the SYSTEM service into a generic
         // SCM/HKLM mutation primitive. Only allow the built-in targets.
-        CatalogEntryKind::Service => {
-            builtin
-                .find(CatalogEntryKind::Service, &entry.target)
-                .is_some()
-        }
+        CatalogEntryKind::Service => builtin
+            .find(CatalogEntryKind::Service, &entry.target)
+            .is_some(),
         CatalogEntryKind::RegistryPolicy => {
             entry.desired_dword.is_some()
                 && builtin.registry_policies().any(|allowed| {
@@ -106,9 +116,10 @@ fn sanitize_catalog(mut catalog: Catalog) -> Catalog {
                                 .is_some_and(|candidate| candidate.eq_ignore_ascii_case(key))
                         })
                         && allowed.registry_value.as_deref().is_some_and(|value| {
-                            entry.registry_value.as_deref().is_some_and(|candidate| {
-                                candidate.eq_ignore_ascii_case(value)
-                            })
+                            entry
+                                .registry_value
+                                .as_deref()
+                                .is_some_and(|candidate| candidate.eq_ignore_ascii_case(value))
                         })
                 })
         }

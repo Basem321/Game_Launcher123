@@ -1,4 +1,4 @@
-﻿//! Read-only loader for RadialLauncher's `library.json` and optional user `guard.json`.
+//! Read-only loader for RadialLauncher's `library.json` and optional user `guard.json`.
 
 use crate::nt_path::nt_path_to_win32;
 use crate::scorer::{ACTIVATION_THRESHOLD, START_DEBOUNCE, STOP_DEBOUNCE};
@@ -124,7 +124,9 @@ impl KnownGames {
                     .launch_target
                     .as_deref()
                     .is_some_and(|target| target.contains("://"));
-            let exe_path = (!url_shortcut).then_some(entry.exe_path.as_deref()).flatten();
+            let exe_path = (!url_shortcut)
+                .then_some(entry.exe_path.as_deref())
+                .flatten();
             for p in [exe_path, entry.launch_target.as_deref()]
                 .into_iter()
                 .flatten()
@@ -153,15 +155,15 @@ impl KnownGames {
             let norm_path = ProtectedList::normalize_path(&win32);
             return self.install_dirs.iter().any(|dir| {
                 let normalized_dir = dir.trim_end_matches('/');
-                norm_path == normalized_dir
-                    || norm_path.starts_with(&format!("{normalized_dir}/"))
+                norm_path == normalized_dir || norm_path.starts_with(&format!("{normalized_dir}/"))
             });
         }
         false
     }
 
     pub fn is_manual_exe(&self, exe_name: &str) -> bool {
-        self.manual_exes.contains(&ProtectedList::normalize_name(exe_name))
+        self.manual_exes
+            .contains(&ProtectedList::normalize_name(exe_name))
     }
 }
 

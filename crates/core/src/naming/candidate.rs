@@ -42,12 +42,24 @@ impl NameCandidateGenerator {
 
         let without_brackets = clean_symbols(&strip_parentheticals(&full));
         if NameNormalizer::normalize(&full) != NameNormalizer::normalize(&without_brackets) {
-            add(&mut result, &mut seen, &without_brackets, false, "without parentheses");
+            add(
+                &mut result,
+                &mut seen,
+                &without_brackets,
+                false,
+                "without parentheses",
+            );
         }
 
         let mut roots = vec![(full.clone(), "full")];
         for inner in parenthetical_contents(&full) {
-            add(&mut result, &mut seen, &inner, false, "parenthetical content");
+            add(
+                &mut result,
+                &mut seen,
+                &inner,
+                false,
+                "parenthetical content",
+            );
             roots.push((clean_symbols(&inner), "parenthetical content"));
         }
 
@@ -94,12 +106,19 @@ impl NameCandidateGenerator {
     }
 }
 
-fn add(result: &mut Vec<NameCandidate>, seen: &mut Vec<String>, value: &str, reduced: bool, kind: &str) {
+fn add(
+    result: &mut Vec<NameCandidate>,
+    seen: &mut Vec<String>,
+    value: &str,
+    reduced: bool,
+    kind: &str,
+) {
     let candidate = clean_symbols(value)
         .trim_matches([' ', '-', ':', '|', ',', ';'])
         .to_owned();
     let normalized = NameNormalizer::normalize(&candidate);
-    if normalized.encode_utf16().count() < 2 || seen.iter().any(|existing| existing == &normalized) {
+    if normalized.encode_utf16().count() < 2 || seen.iter().any(|existing| existing == &normalized)
+    {
         return;
     }
     seen.push(normalized);
@@ -125,11 +144,16 @@ fn strip_parentheticals(value: &str) -> String {
     let mut i = 0;
     while i < chars.len() {
         let close = match chars[i] {
-            '(' => Some((')', '(')), '[' => Some((']', '[')), _ => None,
+            '(' => Some((')', '(')),
+            '[' => Some((']', '[')),
+            _ => None,
         };
         if let Some((close, open)) = close {
-            if let Some(offset) = chars[i + 1..].iter().position(|ch| *ch == close)
-                .filter(|offset| !chars[i + 1..i + 1 + offset].contains(&open)) {
+            if let Some(offset) = chars[i + 1..]
+                .iter()
+                .position(|ch| *ch == close)
+                .filter(|offset| !chars[i + 1..i + 1 + offset].contains(&open))
+            {
                 out.push(' ');
                 i += offset + 2;
                 continue;
@@ -147,11 +171,16 @@ fn parenthetical_contents(value: &str) -> Vec<String> {
     let mut i = 0;
     while i < chars.len() {
         let close = match chars[i] {
-            '(' => Some((')', '(')), '[' => Some((']', '[')), _ => None,
+            '(' => Some((')', '(')),
+            '[' => Some((']', '[')),
+            _ => None,
         };
         if let Some((close, open)) = close {
-            if let Some(offset) = chars[i + 1..].iter().position(|ch| *ch == close)
-                .filter(|offset| !chars[i + 1..i + 1 + offset].contains(&open)) {
+            if let Some(offset) = chars[i + 1..]
+                .iter()
+                .position(|ch| *ch == close)
+                .filter(|offset| !chars[i + 1..i + 1 + offset].contains(&open))
+            {
                 let inner: String = chars[i + 1..i + 1 + offset].iter().collect();
                 if !inner.trim().is_empty() {
                     out.push(inner);
@@ -223,12 +252,13 @@ fn replace_phrase(value: &str, phrase: &str) -> String {
     let searchable = value.to_ascii_lowercase();
     let needle = phrase.to_ascii_lowercase();
     while cursor < value.len() {
-        let found = searchable[cursor..].match_indices(&needle).find(|(offset, _)| {
-            let start = cursor + offset;
-            let end = start + phrase.len();
-            boundary_before(value, start)
-                && boundary_after(value, end)
-        });
+        let found = searchable[cursor..]
+            .match_indices(&needle)
+            .find(|(offset, _)| {
+                let start = cursor + offset;
+                let end = start + phrase.len();
+                boundary_before(value, start) && boundary_after(value, end)
+            });
         let Some((offset, matched)) = found else {
             out.push_str(&value[cursor..]);
             break;
@@ -242,11 +272,17 @@ fn replace_phrase(value: &str, phrase: &str) -> String {
 }
 
 fn boundary_before(value: &str, index: usize) -> bool {
-    value[..index].chars().next_back().is_none_or(|ch| !ch.is_alphanumeric())
+    value[..index]
+        .chars()
+        .next_back()
+        .is_none_or(|ch| !ch.is_alphanumeric())
 }
 
 fn boundary_after(value: &str, index: usize) -> bool {
-    value[index..].chars().next().is_none_or(|ch| !ch.is_alphanumeric())
+    value[index..]
+        .chars()
+        .next()
+        .is_none_or(|ch| !ch.is_alphanumeric())
 }
 
 #[cfg(test)]
@@ -256,12 +292,26 @@ mod tests {
     #[test]
     fn reads_candidate_cases_from_csharp_fixture() {
         #[derive(Deserialize)]
-        struct Fixture { cases: Vec<Case> }
+        struct Fixture {
+            cases: Vec<Case>,
+        }
         #[derive(Deserialize)]
-        struct Case { input: String, max: usize, expected: Vec<NameCandidate> }
-        let fixture: Fixture = serde_json::from_str(include_str!("../../../../tests/fixtures/name_candidates.json")).unwrap();
+        struct Case {
+            input: String,
+            max: usize,
+            expected: Vec<NameCandidate>,
+        }
+        let fixture: Fixture = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/name_candidates.json"
+        ))
+        .unwrap();
         for case in fixture.cases {
-            assert_eq!(NameCandidateGenerator::generate(Some(&case.input), case.max), case.expected, "{}", case.input);
+            assert_eq!(
+                NameCandidateGenerator::generate(Some(&case.input), case.max),
+                case.expected,
+                "{}",
+                case.input
+            );
         }
     }
 
@@ -274,5 +324,4 @@ mod tests {
         assert_eq!(actual[2].name, "Seamless Co-op");
         assert_eq!(actual[2].kind, "parenthetical content");
     }
-
 }

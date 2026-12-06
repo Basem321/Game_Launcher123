@@ -248,7 +248,9 @@ mod tests {
         )
         .unwrap();
 
-        assert!(matches!(force_clear(&mut engine), Response::Ack { message } if message.contains("final rollback completed")));
+        assert!(
+            matches!(force_clear(&mut engine), Response::Ack { message } if message.contains("final rollback completed"))
+        );
         assert!(!engine.paths.journal_file.exists());
         assert!(fs::read_to_string(&engine.paths.log_file)
             .unwrap()

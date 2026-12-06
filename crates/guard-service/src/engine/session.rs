@@ -79,23 +79,21 @@ impl GuardEngine {
         let mut notes = plan.warnings;
         for action in plan.actions {
             match action {
-                PlannedAction::DisableService { name } => {
-                    match services::inspect_service(&name) {
-                        Ok(snap) => {
-                            let pre = JournalChange::Service {
-                                name: name.clone(),
-                                original_start: snap.original_start,
-                                was_running: snap.was_running,
-                            };
-                            if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
-                                notes.push(format!(
-                                    "service {name} skipped: journal write failed: {e}"
-                                ));
-                            } else if let Err(failure) = apply_with_immediate_rollback(
-                                || services::disable_and_stop(&name, &snap).map(|_| ()),
-                                || self.restore_change(&pre),
-                            ) {
-                                match failure {
+                PlannedAction::DisableService { name } => match services::inspect_service(&name) {
+                    Ok(snap) => {
+                        let pre = JournalChange::Service {
+                            name: name.clone(),
+                            original_start: snap.original_start,
+                            was_running: snap.was_running,
+                        };
+                        if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
+                            notes
+                                .push(format!("service {name} skipped: journal write failed: {e}"));
+                        } else if let Err(failure) = apply_with_immediate_rollback(
+                            || services::disable_and_stop(&name, &snap).map(|_| ()),
+                            || self.restore_change(&pre),
+                        ) {
+                            match failure {
                                     ApplyFailure::Restored(e) => {
                                         journal.changes.pop();
                                         let _ = self.persist_journal(&journal);
@@ -105,29 +103,38 @@ impl GuardEngine {
                                         "service {name} failed: {apply}; restore retry pending: {restore}"
                                     )),
                                 }
-                            }
                         }
-                        Err(e) => notes.push(format!("service {name} inspect failed: {e}")),
                     }
-                }
-                PlannedAction::SetRegistryDword { key, value, desired } => {
-                    match registry::read_hklm_dword_with_key_state(&key, &value) {
-                        Ok((orig, key_exists)) => {
-                            let pre = JournalChange::Registry {
-                                key: key.clone(),
-                                value: value.clone(),
-                                original: orig,
-                                key_created: !key_exists,
-                            };
-                            if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
-                                notes.push(format!(
-                                    "registry {value} skipped: journal write failed: {e}"
-                                ));
-                            } else if let Err(failure) = apply_with_immediate_rollback(
-                                || registry::set_or_restore_hklm_dword(&key, &value, Some(desired), false),
-                                || self.restore_change(&pre),
-                            ) {
-                                match failure {
+                    Err(e) => notes.push(format!("service {name} inspect failed: {e}")),
+                },
+                PlannedAction::SetRegistryDword {
+                    key,
+                    value,
+                    desired,
+                } => match registry::read_hklm_dword_with_key_state(&key, &value) {
+                    Ok((orig, key_exists)) => {
+                        let pre = JournalChange::Registry {
+                            key: key.clone(),
+                            value: value.clone(),
+                            original: orig,
+                            key_created: !key_exists,
+                        };
+                        if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
+                            notes.push(format!(
+                                "registry {value} skipped: journal write failed: {e}"
+                            ));
+                        } else if let Err(failure) = apply_with_immediate_rollback(
+                            || {
+                                registry::set_or_restore_hklm_dword(
+                                    &key,
+                                    &value,
+                                    Some(desired),
+                                    false,
+                                )
+                            },
+                            || self.restore_change(&pre),
+                        ) {
+                            match failure {
                                     ApplyFailure::Restored(e) => {
                                         journal.changes.pop();
                                         let _ = self.persist_journal(&journal);
@@ -137,11 +144,10 @@ impl GuardEngine {
                                         "registry {value} failed: {apply}; restore retry pending: {restore}"
                                     )),
                                 }
-                            }
                         }
-                        Err(e) => notes.push(format!("registry {value} read failed: {e}")),
                     }
-                }
+                    Err(e) => notes.push(format!("registry {value} read failed: {e}")),
+                },
                 PlannedAction::SuspendApp { exe: target } => {
                     for (cand_pid, start_time) in
                         process::find_suspend_candidates(&target, &procs, &runtime_ctx.protected)
@@ -174,14 +180,16 @@ impl GuardEngine {
                         }
                     }
                 }
-                PlannedAction::ThrottleApp { exe: target, policy_name, kbps } => {
+                PlannedAction::ThrottleApp {
+                    exe: target,
+                    policy_name,
+                    kbps,
+                } => {
                     let pre = JournalChange::QosPolicy {
                         name: policy_name.clone(),
                     };
                     if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
-                        notes.push(format!(
-                            "qos {target} skipped: journal write failed: {e}"
-                        ));
+                        notes.push(format!("qos {target} skipped: journal write failed: {e}"));
                     } else if let Err(failure) = apply_with_immediate_rollback(
                         || qos::apply_throttle(&policy_name, &target, kbps),
                         || self.restore_change(&pre),
@@ -234,7 +242,10 @@ impl GuardEngine {
         }
         log_msg(
             &self.paths.log_file,
-            &format!("GUARD ON: profile={profile} exe_hint={exe_hint} changes={applied} notes={}", notes.len()),
+            &format!(
+                "GUARD ON: profile={profile} exe_hint={exe_hint} changes={applied} notes={}",
+                notes.len()
+            ),
         );
         Response::Ack {
             message: format!("Guard active ({applied} changes, {} notes)", notes.len()),
@@ -260,7 +271,9 @@ impl GuardEngine {
             false,
             false,
         ) {
-            return Response::Ack { message: "Guard already inactive".into() };
+            return Response::Ack {
+                message: "Guard already inactive".into(),
+            };
         }
         let errs = self.rollback_active();
         *self.active_game_exe.lock().unwrap() = None;
@@ -275,8 +288,6 @@ impl GuardEngine {
             }
         }
     }
-
-
 }
 
 #[cfg(test)]

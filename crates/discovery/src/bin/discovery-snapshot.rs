@@ -1,7 +1,9 @@
 use radial_discovery::discover_and_deduplicate;
 
 fn main() {
-    if std::env::args_os().len() != 1 { std::process::exit(2); }
+    if std::env::args_os().len() != 1 {
+        std::process::exit(2);
+    }
     match snapshot_json() {
         Ok(json) => println!("{json}"),
         Err(_) => std::process::exit(1),

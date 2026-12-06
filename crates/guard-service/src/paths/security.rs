@@ -154,7 +154,9 @@ struct DescriptorGuard(PSECURITY_DESCRIPTOR);
 impl Drop for DescriptorGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
-            unsafe { let _ = LocalFree(Some(HLOCAL(self.0.0))); }
+            unsafe {
+                let _ = LocalFree(Some(HLOCAL(self.0 .0)));
+            }
         }
     }
 }
@@ -168,7 +170,9 @@ fn sid_to_string(sid: PSID) -> Option<String> {
         return None;
     }
     let text = unsafe { raw.to_string() }.ok();
-    unsafe { let _ = LocalFree(Some(HLOCAL(raw.0 as *mut c_void))); }
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(raw.0 as *mut c_void)));
+    }
     text
 }
 

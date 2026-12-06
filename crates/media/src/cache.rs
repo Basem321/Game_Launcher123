@@ -59,13 +59,15 @@ pub fn load_media_cache(path: &Path, clock: &dyn Clock) -> HashMap<String, Media
     let now = clock.now_unix_ms();
     map.into_iter()
         .filter(|(_, v)| {
-            parse_iso_utc_ms(&v.cached_at)
-                .is_some_and(|at| now.saturating_sub(at) < SUCCESS_TTL_MS)
+            parse_iso_utc_ms(&v.cached_at).is_some_and(|at| now.saturating_sub(at) < SUCCESS_TTL_MS)
         })
         .collect()
 }
 
-pub fn save_media_cache(path: &Path, entries: &HashMap<String, MediaResult>) -> std::io::Result<()> {
+pub fn save_media_cache(
+    path: &Path,
+    entries: &HashMap<String, MediaResult>,
+) -> std::io::Result<()> {
     write_pretty_json(path, entries)
 }
 
@@ -84,7 +86,10 @@ pub fn load_overrides(path: &Path) -> HashMap<String, OverrideEntry> {
     serde_json::from_str::<HashMap<String, OverrideEntry>>(&raw).unwrap_or_default()
 }
 
-pub fn save_overrides(path: &Path, entries: &HashMap<String, OverrideEntry>) -> std::io::Result<()> {
+pub fn save_overrides(
+    path: &Path,
+    entries: &HashMap<String, OverrideEntry>,
+) -> std::io::Result<()> {
     write_pretty_json(path, entries)
 }
 
@@ -111,10 +116,7 @@ pub fn set_steam_override(
     true
 }
 
-pub fn load_resolution_cache(
-    path: &Path,
-    clock: &dyn Clock,
-) -> HashMap<String, CachedResolution> {
+pub fn load_resolution_cache(path: &Path, clock: &dyn Clock) -> HashMap<String, CachedResolution> {
     let Ok(raw) = fs::read_to_string(path) else {
         return HashMap::new();
     };
@@ -141,17 +143,30 @@ pub fn save_resolution_cache(
     write_pretty_json(path, entries)
 }
 
-pub fn append_media_log(log_file: &Path, title: &str, source: &str, result: &str, clock: &dyn Clock) {
+pub fn append_media_log(
+    log_file: &Path,
+    title: &str,
+    source: &str,
+    result: &str,
+    clock: &dyn Clock,
+) {
     if let Some(parent) = log_file.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(log_file) {
+    if let Ok(mut f) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_file)
+    {
         let ts = format_iso_utc_ms(clock.now_unix_ms());
         let _ = writeln!(f, "[{ts}] [{title}] {source}: {result}");
     }
 }
 
-pub(crate) fn write_pretty_json<T: serde::Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
+pub(crate) fn write_pretty_json<T: serde::Serialize>(
+    path: &Path,
+    value: &T,
+) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }

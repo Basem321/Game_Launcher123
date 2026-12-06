@@ -226,16 +226,24 @@ mod tests {
             first_pass.push(change.clone());
             Err("transient".into())
         });
-        assert!(matches!(first_pass[0], JournalChange::Registry { ref value, .. } if value == "Second"));
-        assert!(matches!(first_pass[1], JournalChange::Registry { ref value, .. } if value == "First"));
+        assert!(
+            matches!(first_pass[0], JournalChange::Registry { ref value, .. } if value == "Second")
+        );
+        assert!(
+            matches!(first_pass[1], JournalChange::Registry { ref value, .. } if value == "First")
+        );
 
         let mut retry_pass = Vec::new();
         j.rollback_with(|change| {
             retry_pass.push(change.clone());
             Ok(())
         });
-        assert!(matches!(retry_pass[0], JournalChange::Registry { ref value, .. } if value == "Second"));
-        assert!(matches!(retry_pass[1], JournalChange::Registry { ref value, .. } if value == "First"));
+        assert!(
+            matches!(retry_pass[0], JournalChange::Registry { ref value, .. } if value == "Second")
+        );
+        assert!(
+            matches!(retry_pass[1], JournalChange::Registry { ref value, .. } if value == "First")
+        );
         assert!(j.changes.is_empty());
     }
 

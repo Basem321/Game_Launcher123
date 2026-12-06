@@ -1,4 +1,4 @@
-﻿use radial_ipc::{read_frame, write_frame, Request, RequestEnvelope, Response, AGENT_PIPE_NAME};
+use radial_ipc::{read_frame, write_frame, Request, RequestEnvelope, Response, AGENT_PIPE_NAME};
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
 use std::os::windows::ffi::OsStrExt;
@@ -12,11 +12,11 @@ use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_READ_DATA, FILE_SHARE_NONE,
     FILE_WRITE_DATA, OPEN_EXISTING, SYNCHRONIZE,
 };
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::WaitNamedPipeW;
 use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, ResetEvent, WaitForSingleObject,
 };
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 const AGENT_PIPE_TIMEOUT: Duration = Duration::from_secs(2);
 const PIPE_BUSY_MAX_RETRIES: usize = 3;

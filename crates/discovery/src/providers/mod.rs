@@ -1,17 +1,17 @@
 //! Read-only provider implementations; these never launch applications or mutate manifests.
 
-mod common;
-mod lnk;
-mod steam;
-mod epic;
-mod gog;
-mod xbox;
-mod ea;
-mod ubisoft;
 mod battlenet;
-mod registry_provider;
+mod common;
+mod ea;
+mod epic;
 mod folder_scan;
+mod gog;
+mod lnk;
 mod manual;
+mod registry_provider;
+mod steam;
+mod ubisoft;
+mod xbox;
 
 use radial_core::models::DetectedGame;
 
@@ -41,7 +41,24 @@ mod tests {
 
     #[test]
     fn providers_follow_csharp_priority_order() {
-        let names: Vec<_> = default_providers().iter().map(|provider| provider.name()).collect();
-        assert_eq!(names, ["Steam", "Epic", "GOG", "Xbox", "EA", "Ubisoft", "Battle.net", "Registry", "FolderScan", "Manual"]);
+        let names: Vec<_> = default_providers()
+            .iter()
+            .map(|provider| provider.name())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Steam",
+                "Epic",
+                "GOG",
+                "Xbox",
+                "EA",
+                "Ubisoft",
+                "Battle.net",
+                "Registry",
+                "FolderScan",
+                "Manual"
+            ]
+        );
     }
 }

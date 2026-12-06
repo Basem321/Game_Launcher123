@@ -79,7 +79,9 @@ pub fn discover_with_timeouts(
                 Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => continue,
                 Err(_) => {
                     failed_sources.insert(name.clone());
-                    diagnostics.push(format!("provider {name} timed out/failed; preserving cached games"));
+                    diagnostics.push(format!(
+                        "provider {name} timed out/failed; preserving cached games"
+                    ));
                     break;
                 }
             }
@@ -126,7 +128,9 @@ mod tests {
 
     struct SlowProvider;
     impl GameProvider for SlowProvider {
-        fn name(&self) -> &'static str { "SlowTest" }
+        fn name(&self) -> &'static str {
+            "SlowTest"
+        }
         fn discover(&self) -> Vec<DetectedGame> {
             std::thread::sleep(Duration::from_millis(300));
             vec![]

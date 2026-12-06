@@ -3,7 +3,9 @@ use crate::cache::{
     save_overrides, save_resolution_cache, set_steam_override, MediaPaths,
 };
 use crate::failure_cache::{MediaFailureCache, MediaFailureKind};
-use crate::models::{CachedResolution, HttpTransport, MediaCredentials, MediaResult, OverrideEntry};
+use crate::models::{
+    CachedResolution, HttpTransport, MediaCredentials, MediaResult, OverrideEntry,
+};
 use crate::sources::igdb::{resolve_igdb, IgdbClientState};
 use crate::sources::local::build_local_fallback;
 use crate::sources::proxy::resolve_proxy;
@@ -68,7 +70,13 @@ impl<'a> MediaResolver<'a> {
         let _ = self.failures.save(&self.paths.failure_cache_file);
     }
 
-    pub fn on_fix_match(&mut self, unique_id: &str, app_id: &str, display_name: &str, cache_key: &str) -> bool {
+    pub fn on_fix_match(
+        &mut self,
+        unique_id: &str,
+        app_id: &str,
+        display_name: &str,
+        cache_key: &str,
+    ) -> bool {
         if !set_steam_override(&mut self.overrides, unique_id, app_id, display_name) {
             return false;
         }
@@ -115,7 +123,12 @@ impl<'a> MediaResolver<'a> {
 
         // 1. Steam (keyless)
         self.run_source(unique_id, effective_name, "Steam", &mut merged, |_, _| {
-            resolve_steam(effective_name, effective_app_id, &candidates, self.transport)
+            resolve_steam(
+                effective_name,
+                effective_app_id,
+                &candidates,
+                self.transport,
+            )
         });
 
         // 2. IGDB
@@ -155,24 +168,46 @@ impl<'a> MediaResolver<'a> {
             let sgdb_ov = ov.as_ref().map(|o| o.steam_grid_db_game_id.clone());
             let key = self.creds.steam_grid_db_api_key.clone();
             let transport = self.transport;
-            self.run_source(unique_id, effective_name, "SteamGridDB", &mut merged, |_, _| {
-                resolve_sgdb(effective_name, sgdb_ov.as_deref(), &key, &candidates, transport)
-            });
+            self.run_source(
+                unique_id,
+                effective_name,
+                "SteamGridDB",
+                &mut merged,
+                |_, _| {
+                    resolve_sgdb(
+                        effective_name,
+                        sgdb_ov.as_deref(),
+                        &key,
+                        &candidates,
+                        transport,
+                    )
+                },
+            );
         }
 
         // 5. Wikipedia
         if !merged.has_image() {
             let transport = self.transport;
-            self.run_source(unique_id, effective_name, "Wikipedia", &mut merged, |_, _| {
-                resolve_wikipedia(effective_name, &candidates, transport)
-            });
+            self.run_source(
+                unique_id,
+                effective_name,
+                "Wikipedia",
+                &mut merged,
+                |_, _| resolve_wikipedia(effective_name, &candidates, transport),
+            );
         }
 
         // 6. Local fallback
         if !merged.has_image() {
             let fb = build_local_fallback(effective_name);
             merge_into(&mut merged, fb);
-            append_media_log(&self.paths.log_file, effective_name, "Local", "fallback applied", self.clock);
+            append_media_log(
+                &self.paths.log_file,
+                effective_name,
+                "Local",
+                "fallback applied",
+                self.clock,
+            );
         }
 
         merged.cached_at = format_iso_utc_ms(self.clock.now_unix_ms());
@@ -206,12 +241,18 @@ impl<'a> MediaResolver<'a> {
     ) where
         F: FnOnce(&str, &str) -> SourceOutcome,
     {
-        if let Some((kind, remaining_h)) = self.failures.is_blocked(unique_id, source_name, self.clock) {
+        if let Some((kind, remaining_h)) =
+            self.failures.is_blocked(unique_id, source_name, self.clock)
+        {
             append_media_log(
                 &self.paths.log_file,
                 title,
                 source_name,
-                &format!("skipped: cached {} (retry after {:.1}h)", kind.as_str(), remaining_h),
+                &format!(
+                    "skipped: cached {} (retry after {:.1}h)",
+                    kind.as_str(),
+                    remaining_h
+                ),
                 self.clock,
             );
             return;
@@ -222,12 +263,27 @@ impl<'a> MediaResolver<'a> {
                 merge_into(merged, found);
             }
             SourceOutcome::Skipped { reason } => {
-                append_media_log(&self.paths.log_file, title, source_name, &reason, self.clock);
+                append_media_log(
+                    &self.paths.log_file,
+                    title,
+                    source_name,
+                    &reason,
+                    self.clock,
+                );
             }
             SourceOutcome::Failed { kind, reason } => {
-                append_media_log(&self.paths.log_file, title, source_name, &reason, self.clock);
-                if !matches!(kind, MediaFailureKind::InvalidKey) || kind == MediaFailureKind::InvalidKey {
-                    self.failures.record(unique_id, source_name, kind, self.clock);
+                append_media_log(
+                    &self.paths.log_file,
+                    title,
+                    source_name,
+                    &reason,
+                    self.clock,
+                );
+                if !matches!(kind, MediaFailureKind::InvalidKey)
+                    || kind == MediaFailureKind::InvalidKey
+                {
+                    self.failures
+                        .record(unique_id, source_name, kind, self.clock);
                 }
             }
         }
@@ -237,12 +293,24 @@ impl<'a> MediaResolver<'a> {
 fn merge_into(dst: &mut MediaResult, src: MediaResult) {
     let src_has_image = src.has_image();
     let src_has_video = src.has_video();
-    if dst.source.is_empty() { dst.source = src.source; }
-    if dst.app_id.is_empty() { dst.app_id = src.app_id; }
-    if dst.igdb_game_id.is_empty() { dst.igdb_game_id = src.igdb_game_id; }
-    if dst.steam_grid_db_game_id.is_empty() { dst.steam_grid_db_game_id = src.steam_grid_db_game_id; }
-    if dst.genre.is_empty() { dst.genre = src.genre; }
-    if dst.description.is_empty() { dst.description = src.description; }
+    if dst.source.is_empty() {
+        dst.source = src.source;
+    }
+    if dst.app_id.is_empty() {
+        dst.app_id = src.app_id;
+    }
+    if dst.igdb_game_id.is_empty() {
+        dst.igdb_game_id = src.igdb_game_id;
+    }
+    if dst.steam_grid_db_game_id.is_empty() {
+        dst.steam_grid_db_game_id = src.steam_grid_db_game_id;
+    }
+    if dst.genre.is_empty() {
+        dst.genre = src.genre;
+    }
+    if dst.description.is_empty() {
+        dst.description = src.description;
+    }
     if !dst.has_image() && src_has_image {
         dst.hero_url = src.hero_url;
         dst.poster_url = src.poster_url;
@@ -250,7 +318,9 @@ fn merge_into(dst: &mut MediaResult, src: MediaResult) {
         dst.image_source = src.image_source;
         dst.background_candidates = src.background_candidates;
     }
-    if dst.logo_url.is_empty() { dst.logo_url = src.logo_url; }
+    if dst.logo_url.is_empty() {
+        dst.logo_url = src.logo_url;
+    }
     if !dst.has_video() && src_has_video {
         dst.video_url = src.video_url;
         dst.video_type = src.video_type;

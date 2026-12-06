@@ -13,8 +13,12 @@ fn config_and_catalog_fallbacks_are_reported() {
 
     let (_, config_warnings) = load_config_with_warnings(&paths);
     let (_, catalog_warnings) = load_catalog_with_warnings(&paths);
-    assert!(config_warnings.iter().any(|w| w.contains("config file ignored")));
-    assert!(catalog_warnings.iter().any(|w| w.contains("catalog file ignored")));
+    assert!(config_warnings
+        .iter()
+        .any(|w| w.contains("config file ignored")));
+    assert!(catalog_warnings
+        .iter()
+        .any(|w| w.contains("catalog file ignored")));
 
     fs::remove_dir_all(dir).unwrap();
 }
@@ -75,10 +79,15 @@ fn catalog_keeps_only_builtin_service_and_registry_targets() {
     let filtered = sanitize_catalog(Catalog { schema: 1, entries });
 
     assert!(filtered.find(CatalogEntryKind::Service, "BITS").is_some());
-    assert!(filtered.find(CatalogEntryKind::Service, "WinDefend").is_none());
+    assert!(filtered
+        .find(CatalogEntryKind::Service, "WinDefend")
+        .is_none());
     let registry: Vec<_> = filtered.registry_policies().collect();
     assert_eq!(registry.len(), 1);
-    assert_eq!(registry[0].registry_value.as_deref(), Some("DODownloadMode"));
+    assert_eq!(
+        registry[0].registry_value.as_deref(),
+        Some("DODownloadMode")
+    );
 }
 
 #[test]

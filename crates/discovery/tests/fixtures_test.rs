@@ -40,9 +40,20 @@ fn dedup_fixture_matches_rust() {
 #[test]
 fn source_priority_matches_csharp_provider_order() {
     let sources = [
-        "Steam", "Epic", "GOG", "Xbox", "EA", "Ubisoft", "Battle.net", "Registry",
-        "FolderScan", "Manual",
+        "Steam",
+        "Epic",
+        "GOG",
+        "Xbox",
+        "EA",
+        "Ubisoft",
+        "Battle.net",
+        "Registry",
+        "FolderScan",
+        "Manual",
     ];
-    let priorities: Vec<_> = sources.iter().map(|source| source_priority(source)).collect();
+    let priorities: Vec<_> = sources
+        .iter()
+        .map(|source| source_priority(source))
+        .collect();
     assert_eq!(priorities, (0..10).collect::<Vec<_>>());
 }

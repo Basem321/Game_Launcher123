@@ -1,7 +1,7 @@
 //! Name cleaning, normalization, and identity gating matching C# `Core/Naming`.
 
-mod cleaner;
 mod candidate;
+mod cleaner;
 mod identity_gate;
 mod normalizer;
 mod title_sanity;

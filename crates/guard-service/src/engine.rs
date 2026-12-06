@@ -1,10 +1,10 @@
 //! Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback.
 
 mod apply_guard;
-mod recovery;
-mod rollback_triggers;
 mod formatting;
+mod recovery;
 mod rollback;
+mod rollback_triggers;
 mod session;
 mod status;
 pub(crate) use status::status_response_from_disk;
@@ -141,13 +141,19 @@ impl GuardEngine {
         ) {
             log_msg(
                 &self.paths.log_file,
-                &format!("STARTUP RECOVERY: rolling back open journal {}", journal.session_id),
+                &format!(
+                    "STARTUP RECOVERY: rolling back open journal {}",
+                    journal.session_id
+                ),
             );
             self.active_journal = Some(journal);
             let errs = self.rollback_active();
             *self.active_game_exe.lock().unwrap() = None;
             if !errs.is_empty() {
-                log_msg(&self.paths.log_file, &format!("Recovery warnings: {}", errs.join("; ")));
+                log_msg(
+                    &self.paths.log_file,
+                    &format!("Recovery warnings: {}", errs.join("; ")),
+                );
             }
         }
     }
@@ -155,9 +161,7 @@ impl GuardEngine {
     /// Dispatches one validated IPC `Request` and returns a `Response`.
     pub fn handle(&mut self, req: Request) -> Response {
         match req {
-            Request::GameStarted { exe_hint, profile } => {
-                self.on_game_started(exe_hint, profile)
-            }
+            Request::GameStarted { exe_hint, profile } => self.on_game_started(exe_hint, profile),
             Request::Off => self.on_game_stopped(),
             Request::Status => self.status_response(),
             Request::DryRun { profile } => self.dry_run(&profile),
@@ -168,7 +172,9 @@ impl GuardEngine {
             Request::GetMetrics => self.metrics_response(),
             Request::AgentHeartbeat => {
                 self.agent_last_seen = Some(Instant::now());
-                Response::Ack { message: "agent heartbeat recorded".into() }
+                Response::Ack {
+                    message: "agent heartbeat recorded".into(),
+                }
             }
         }
     }
@@ -225,5 +231,3 @@ impl GuardEngine {
         warnings
     }
 }
-
-

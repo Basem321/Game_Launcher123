@@ -103,7 +103,9 @@ impl KernelProcessHandle {
 }
 
 fn next_etw_retry_secs(current_secs: u64) -> u64 {
-    current_secs.saturating_mul(2).clamp(ETW_RETRY_MIN_SECS, ETW_RETRY_MAX_SECS)
+    current_secs
+        .saturating_mul(2)
+        .clamp(ETW_RETRY_MIN_SECS, ETW_RETRY_MAX_SECS)
 }
 
 fn run_worker(
@@ -164,7 +166,10 @@ fn run_worker(
             *etw_error.lock().unwrap() = None;
             if let Some(session) = active_session.take() {
                 session.stop();
-                log_msg(&log_path, "Kernel-process ETW session stopped (idle/disabled)");
+                log_msg(
+                    &log_path,
+                    "Kernel-process ETW session stopped (idle/disabled)",
+                );
             }
         }
     }

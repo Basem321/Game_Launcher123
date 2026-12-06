@@ -5,9 +5,8 @@ use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA};
 use windows::Win32::System::Services::{
     QueryServiceConfig2W, QueryServiceConfigW, QueryServiceStatusEx, QUERY_SERVICE_CONFIGW,
     SC_HANDLE, SC_STATUS_PROCESS_INFO, SERVICE_AUTO_START, SERVICE_BOOT_START,
-    SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_DELAYED_AUTO_START_INFO,
-    SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_START_TYPE,
-    SERVICE_STATUS_PROCESS, SERVICE_SYSTEM_START,
+    SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DEMAND_START,
+    SERVICE_DISABLED, SERVICE_START_TYPE, SERVICE_STATUS_PROCESS, SERVICE_SYSTEM_START,
 };
 
 pub(super) fn start_configuration(start: ServiceStartKind) -> (SERVICE_START_TYPE, Option<bool>) {
@@ -96,6 +95,9 @@ mod tests {
     #[test]
     fn auto_restore_preserves_the_delayed_start_flag() {
         assert_eq!(start_configuration(ServiceStartKind::Auto).1, None);
-        assert_eq!(start_configuration(ServiceStartKind::DelayedAuto).1, Some(true));
+        assert_eq!(
+            start_configuration(ServiceStartKind::DelayedAuto).1,
+            Some(true)
+        );
     }
 }

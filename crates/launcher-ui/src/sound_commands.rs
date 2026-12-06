@@ -54,12 +54,9 @@ fn play_sound_sync(event: String) -> Result<(), String> {
         let mut guard = map
             .lock()
             .map_err(|_| "sound map is unavailable".to_owned())?;
-        let Some(selected) = guard.choose_file(
-            &event,
-            settings.mascot_easter_egg_voice,
-            roll,
-            now_ms,
-        ) else {
+        let Some(selected) =
+            guard.choose_file(&event, settings.mascot_easter_egg_voice, roll, now_ms)
+        else {
             return Ok(());
         };
         selected

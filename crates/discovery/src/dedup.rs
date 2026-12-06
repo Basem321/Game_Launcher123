@@ -5,8 +5,8 @@ use radial_core::naming::NameNormalizer;
 use std::collections::{hash_map::Entry, HashMap, HashSet};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
-    SHGetKnownFolderPath, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_PublicDesktop,
-    FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, KF_FLAG_DEFAULT,
+    FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
+    FOLDERID_PublicDesktop, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
 };
 
 pub fn source_priority(source: &str) -> u8 {
@@ -141,7 +141,9 @@ pub fn merge_and_dedup_with_diagnostics(
                         && is_official_store(&existing.source)
                         && !game.source.eq_ignore_ascii_case(&existing.source)
                         && !game.install_dir.eq_ignore_ascii_case(&existing.install_dir)
-                        && !game.launch_target.eq_ignore_ascii_case(&existing.launch_target);
+                        && !game
+                            .launch_target
+                            .eq_ignore_ascii_case(&existing.launch_target);
 
                     if has_distinct_steam_id || distinct_official {
                         diagnostics.push(format!(
@@ -187,7 +189,9 @@ mod tests {
     }
 
     #[derive(serde::Deserialize)]
-    struct DedupFixture { cases: Vec<DedupCase> }
+    struct DedupFixture {
+        cases: Vec<DedupCase>,
+    }
     #[derive(serde::Deserialize)]
     struct DedupCase {
         groups: Vec<Vec<radial_core::models::DetectedGame>>,
@@ -197,9 +201,13 @@ mod tests {
 
     #[test]
     fn dedup_fixtures_match_csharp_source_priority_results() {
-        let fixture: DedupFixture = serde_json::from_str(include_str!("../../../tests/fixtures/dedup.json")).unwrap();
+        let fixture: DedupFixture =
+            serde_json::from_str(include_str!("../../../tests/fixtures/dedup.json")).unwrap();
         for case in fixture.cases {
-            let actual = super::merge_and_dedup(&case.groups).into_iter().map(|game| game.unique_id).collect::<Vec<_>>();
+            let actual = super::merge_and_dedup(&case.groups)
+                .into_iter()
+                .map(|game| game.unique_id)
+                .collect::<Vec<_>>();
             assert_eq!(actual, case.expected_unique_ids);
         }
     }
@@ -209,16 +217,26 @@ mod tests {
         use radial_core::models::DetectedGame;
 
         let first = DetectedGame {
-            name: "First Title".into(), source: "Manual".into(), launch_target: String::new(),
-            launch_args: String::new(), install_dir: String::new(),
-            exe_path: r"C:\Games\Ärea\Game.exe".into(), steam_app_id: String::new(),
-            unique_id: "manual-first".into(), raw_name: None,
+            name: "First Title".into(),
+            source: "Manual".into(),
+            launch_target: String::new(),
+            launch_args: String::new(),
+            install_dir: String::new(),
+            exe_path: r"C:\Games\Ärea\Game.exe".into(),
+            steam_app_id: String::new(),
+            unique_id: "manual-first".into(),
+            raw_name: None,
         };
         let second = DetectedGame {
-            name: "Second Title".into(), source: "Manual".into(), launch_target: String::new(),
-            launch_args: String::new(), install_dir: String::new(),
-            exe_path: r"c:\games\ärea\game.EXE".into(), steam_app_id: String::new(),
-            unique_id: "manual-second".into(), raw_name: None,
+            name: "Second Title".into(),
+            source: "Manual".into(),
+            launch_target: String::new(),
+            launch_args: String::new(),
+            install_dir: String::new(),
+            exe_path: r"c:\games\ärea\game.EXE".into(),
+            steam_app_id: String::new(),
+            unique_id: "manual-second".into(),
+            raw_name: None,
         };
 
         assert_eq!(merge_and_dedup(&[vec![first, second]]).len(), 1);
@@ -228,15 +246,34 @@ mod tests {
     fn dedup_returns_duplicate_diagnostics_for_review() {
         use radial_core::models::DetectedGame;
 
-        let make_game = |name: &str, source: &str, install_dir: &str, launch_target: &str, unique_id: &str| {
-            DetectedGame {
-                name: name.into(), source: source.into(), launch_target: launch_target.into(),
-                launch_args: String::new(), install_dir: install_dir.into(), exe_path: String::new(),
-                steam_app_id: String::new(), unique_id: unique_id.into(), raw_name: None,
-            }
-        };
-        let steam = make_game("Example Game", "Steam", r"C:\Steam\Example", "steam://rungameid/101", "Steam_101");
-        let gog = make_game("Example Game", "GOG", r"D:\GOG\Example", "goggalaxy://game/202", "GOG_202");
+        let make_game =
+            |name: &str, source: &str, install_dir: &str, launch_target: &str, unique_id: &str| {
+                DetectedGame {
+                    name: name.into(),
+                    source: source.into(),
+                    launch_target: launch_target.into(),
+                    launch_args: String::new(),
+                    install_dir: install_dir.into(),
+                    exe_path: String::new(),
+                    steam_app_id: String::new(),
+                    unique_id: unique_id.into(),
+                    raw_name: None,
+                }
+            };
+        let steam = make_game(
+            "Example Game",
+            "Steam",
+            r"C:\Steam\Example",
+            "steam://rungameid/101",
+            "Steam_101",
+        );
+        let gog = make_game(
+            "Example Game",
+            "GOG",
+            r"D:\GOG\Example",
+            "goggalaxy://game/202",
+            "GOG_202",
+        );
         let (games, diagnostics) = merge_and_dedup_with_diagnostics(&[vec![steam, gog]]);
 
         assert_eq!(games.len(), 2);

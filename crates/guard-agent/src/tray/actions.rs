@@ -51,7 +51,10 @@ pub(super) fn show_telemetry(hwnd: HWND) {
             if let Some(s) = suggestion {
                 text.push_str(&format!("Suggestion: {s}\n"));
             }
-            text.push_str(&format!("\nTop Network Consumers ({}):\n", per_process_bps.len()));
+            text.push_str(&format!(
+                "\nTop Network Consumers ({}):\n",
+                per_process_bps.len()
+            ));
             for p in per_process_bps.iter().take(8) {
                 text.push_str(&format!(
                     "  {} (pid {}): rx {:.1} / tx {:.1} kbps\n",

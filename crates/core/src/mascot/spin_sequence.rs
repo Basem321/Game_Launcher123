@@ -99,7 +99,10 @@ impl SpinSequence {
     where
         F: Fn(SpinSequenceState) + Send + Sync + 'static,
     {
-        self.listeners.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::new(listener));
+        self.listeners
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Arc::new(listener));
     }
 
     pub async fn run(&self, cancellation: CancellationToken) -> Result<(), SpinSequenceError> {
@@ -122,7 +125,10 @@ impl SpinSequence {
         result
     }
 
-    async fn run_sequence(&self, cancellation: &CancellationToken) -> Result<(), SpinSequenceError> {
+    async fn run_sequence(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<(), SpinSequenceError> {
         self.set_state(SpinSequenceState::Enter);
         let _ = self.mascot.enter(cancellation.clone()).await;
         self.check_cancelled(cancellation)?;
@@ -150,7 +156,10 @@ impl SpinSequence {
         Ok(())
     }
 
-    async fn run_walk_away(&self, cancellation: &CancellationToken) -> Result<(), SpinSequenceError> {
+    async fn run_walk_away(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<(), SpinSequenceError> {
         self.set_state(SpinSequenceState::WalkAway);
         if self.spin_is_complete() {
             return Ok(());
@@ -159,15 +168,24 @@ impl SpinSequence {
         let mut walk = self.mascot.walk_away(walk_token.clone());
         let mut wheel = self.wheel.completed();
         let mut cancelled = Box::pin(cancellation.cancelled());
-        enum Winner { Walk, Wheel, Cancelled }
+        enum Winner {
+            Walk,
+            Wheel,
+            Cancelled,
+        }
         let winner = poll_fn(|cx| {
-            if walk.as_mut().poll(cx).is_ready() { return Poll::Ready(Winner::Walk); }
+            if walk.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(Winner::Walk);
+            }
             if self.spin_failed.load(Ordering::Acquire) || wheel.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(Winner::Wheel);
             }
-            if cancelled.as_mut().poll(cx).is_ready() { return Poll::Ready(Winner::Cancelled); }
+            if cancelled.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(Winner::Cancelled);
+            }
             Poll::Pending
-        }).await;
+        })
+        .await;
 
         match winner {
             Winner::Walk => Ok(()),
@@ -184,7 +202,10 @@ impl SpinSequence {
         }
     }
 
-    async fn wait_for_wheel(&self, cancellation: &CancellationToken) -> Result<(), SpinSequenceError> {
+    async fn wait_for_wheel(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<(), SpinSequenceError> {
         if self.spin_is_complete() {
             return Ok(());
         }
@@ -195,16 +216,27 @@ impl SpinSequence {
         let mut cancelled = Box::pin(cancellation.cancelled());
         let mut wait_finished = false;
         let wheel_ready = poll_fn(|cx| {
-            if !wait_finished && wait.as_mut().poll(cx).is_ready() { wait_finished = true; }
+            if !wait_finished && wait.as_mut().poll(cx).is_ready() {
+                wait_finished = true;
+            }
             if self.spin_failed.load(Ordering::Acquire) || wheel.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(true);
             }
-            if cancelled.as_mut().poll(cx).is_ready() { return Poll::Ready(false); }
+            if cancelled.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(false);
+            }
             Poll::Pending
-        }).await;
+        })
+        .await;
         wait_token.cancel();
-        if !wait_finished { let _ = wait.await; }
-        if wheel_ready { Ok(()) } else { Err(SpinSequenceError::Cancelled) }
+        if !wait_finished {
+            let _ = wait.await;
+        }
+        if wheel_ready {
+            Ok(())
+        } else {
+            Err(SpinSequenceError::Cancelled)
+        }
     }
 
     fn start_spin_once(&self) {
@@ -217,12 +249,20 @@ impl SpinSequence {
     }
 
     fn check_cancelled(&self, cancellation: &CancellationToken) -> Result<(), SpinSequenceError> {
-        if cancellation.is_cancelled() { Err(SpinSequenceError::Cancelled) } else { Ok(()) }
+        if cancellation.is_cancelled() {
+            Err(SpinSequenceError::Cancelled)
+        } else {
+            Ok(())
+        }
     }
 
     fn set_state(&self, state: SpinSequenceState) {
         *self.state.lock().unwrap_or_else(|e| e.into_inner()) = state;
-        let listeners = self.listeners.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let listeners = self
+            .listeners
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         for listener in listeners {
             let _ = catch_unwind(AssertUnwindSafe(|| listener(state)));
         }
@@ -230,7 +270,9 @@ impl SpinSequence {
 }
 
 fn start_spin_once(wheel: &Arc<dyn SpinWheel>, started: &AtomicBool, failed: &AtomicBool) {
-    if started.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok()
+    if started
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
         && wheel.start_spin().is_err()
     {
         failed.store(true, Ordering::Release);

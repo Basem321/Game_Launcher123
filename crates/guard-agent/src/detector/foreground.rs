@@ -6,8 +6,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, TranslateMessage, MSG,
-    EVENT_SYSTEM_FOREGROUND, PM_REMOVE, WM_QUIT, WINEVENT_OUTOFCONTEXT,
+    DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, TranslateMessage,
+    EVENT_SYSTEM_FOREGROUND, MSG, PM_REMOVE, WINEVENT_OUTOFCONTEXT, WM_QUIT,
 };
 
 static FOREGROUND_SENDER: OnceLock<Mutex<Option<Sender<DetectorSignal>>>> = OnceLock::new();

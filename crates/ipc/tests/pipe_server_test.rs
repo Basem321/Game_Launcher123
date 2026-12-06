@@ -40,7 +40,13 @@ fn sddl_grants_explicit_rw_without_append_or_dac_and_blocks_extra_user_instances
         let mut stream = OverlappedPipeStream::new(pipe, stop, 2_000).unwrap();
         let env: RequestEnvelope = read_frame(&mut stream).unwrap();
         assert_eq!(env.kind, Request::Status);
-        write_frame(&mut stream, &Response::Ack { message: "ok".into() }).unwrap();
+        write_frame(
+            &mut stream,
+            &Response::Ack {
+                message: "ok".into(),
+            },
+        )
+        .unwrap();
         let _ = stream.read(&mut [0u8; 1]);
         unsafe {
             let _ = DisconnectNamedPipe(pipe);
@@ -49,10 +55,16 @@ fn sddl_grants_explicit_rw_without_append_or_dac_and_blocks_extra_user_instances
         }
     });
 
-    let mut client = open_pipe_client(&pipe_name).expect("client with 0x00120183 SDDL must connect");
+    let mut client =
+        open_pipe_client(&pipe_name).expect("client with 0x00120183 SDDL must connect");
     write_frame(&mut client, &RequestEnvelope::new(Request::Status)).unwrap();
     let resp: Response = read_frame(&mut client).unwrap();
-    assert_eq!(resp, Response::Ack { message: "ok".into() });
+    assert_eq!(
+        resp,
+        Response::Ack {
+            message: "ok".into()
+        }
+    );
     drop(client);
 
     server.join().unwrap();
@@ -95,7 +107,12 @@ fn pipe_server_handles_concurrent_clients_slow_client_and_squat_retry() {
                 let mut stream = OverlappedPipeStream::new(pipe, stop, 300).unwrap();
                 if read_frame::<_, RequestEnvelope>(&mut stream).is_ok() {
                     served_srv.fetch_add(1, Ordering::Relaxed);
-                    let _ = write_frame(&mut stream, &Response::Ack { message: "ok".into() });
+                    let _ = write_frame(
+                        &mut stream,
+                        &Response::Ack {
+                            message: "ok".into(),
+                        },
+                    );
                     let _ = stream.read(&mut [0u8; 1]);
                 }
             },
@@ -136,14 +153,24 @@ fn pipe_server_handles_concurrent_clients_slow_client_and_squat_retry() {
         let mut f = open_retry(&c1_name);
         write_frame(&mut f, &RequestEnvelope::new(Request::Status)).unwrap();
         let resp: Response = read_frame(&mut f).unwrap();
-        assert_eq!(resp, Response::Ack { message: "ok".into() });
+        assert_eq!(
+            resp,
+            Response::Ack {
+                message: "ok".into()
+            }
+        );
     });
     let c2_name = pipe_name.clone();
     let c2 = std::thread::spawn(move || {
         let mut f = open_retry(&c2_name);
         write_frame(&mut f, &RequestEnvelope::new(Request::Status)).unwrap();
         let resp: Response = read_frame(&mut f).unwrap();
-        assert_eq!(resp, Response::Ack { message: "ok".into() });
+        assert_eq!(
+            resp,
+            Response::Ack {
+                message: "ok".into()
+            }
+        );
     });
 
     c1.join().unwrap();

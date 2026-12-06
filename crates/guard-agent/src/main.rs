@@ -1,8 +1,8 @@
 //! Radial Guard user-session agent: event-driven detector + tray + global hotkey.
 #![windows_subsystem = "windows"]
 
-mod detector;
 mod agent_pipe_server;
+mod detector;
 mod library;
 mod nt_path;
 mod pipe_client;
@@ -21,7 +21,9 @@ fn main() {
     let mutex = unsafe { CreateMutexW(None, false, w!("Local\\RadialGuardAgentMutex")) };
     if let Ok(h) = mutex {
         if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-            unsafe { let _ = CloseHandle(h); }
+            unsafe {
+                let _ = CloseHandle(h);
+            }
             return;
         }
     }

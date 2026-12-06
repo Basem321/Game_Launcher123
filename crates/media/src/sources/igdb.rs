@@ -4,8 +4,8 @@ mod igdb_mapper;
 use super::{classify_http_status, is_title_match, url_encode, SourceOutcome};
 use crate::failure_cache::MediaFailureKind;
 use crate::models::{HttpResponse, HttpTransport, MediaCredentials};
-use igdb_mapper::map_igdb_game;
 use crate::time::Clock;
+use igdb_mapper::map_igdb_game;
 use radial_core::naming::{NameCandidate, NameCleaner};
 use serde_json::Value;
 
@@ -58,17 +58,27 @@ impl IgdbClientState {
         if resp.status >= 400 {
             return Err(classify_http_status(resp.status));
         }
-        let json: Value = serde_json::from_str(&resp.body)
-            .map_err(|_| (MediaFailureKind::Network, String::from("invalid token JSON")))?;
+        let json: Value = serde_json::from_str(&resp.body).map_err(|_| {
+            (
+                MediaFailureKind::Network,
+                String::from("invalid token JSON"),
+            )
+        })?;
         let token = json
             .get("access_token")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
         if token.is_empty() {
-            return Err((MediaFailureKind::InvalidKey, String::from("empty access_token")));
+            return Err((
+                MediaFailureKind::InvalidKey,
+                String::from("empty access_token"),
+            ));
         }
-        let expires_in = json.get("expires_in").and_then(Value::as_i64).unwrap_or(3600);
+        let expires_in = json
+            .get("expires_in")
+            .and_then(Value::as_i64)
+            .unwrap_or(3600);
         self.token = Some(token.clone());
         self.token_client_id = Some(id.to_owned());
         self.token_expires_ms = now + ((expires_in - 300).max(60) * 1000);
@@ -111,11 +121,17 @@ impl IgdbClientState {
                     sleep_fn(delay);
                     continue;
                 }
-                return Err((MediaFailureKind::RateLimited, String::from("rate limited (429 after retries)")));
+                return Err((
+                    MediaFailureKind::RateLimited,
+                    String::from("rate limited (429 after retries)"),
+                ));
             }
             return Ok(resp);
         }
-        Err((MediaFailureKind::RateLimited, String::from("rate limited (429 after retries)")))
+        Err((
+            MediaFailureKind::RateLimited,
+            String::from("rate limited (429 after retries)"),
+        ))
     }
 }
 
@@ -136,7 +152,12 @@ pub fn resolve_igdb(
         };
     }
 
-    let token = match state.ensure_token(&creds.igdb_client_id, &creds.igdb_client_secret, clock, transport) {
+    let token = match state.ensure_token(
+        &creds.igdb_client_id,
+        &creds.igdb_client_secret,
+        clock,
+        transport,
+    ) {
         Ok(t) => t,
         Err((kind, reason)) => return SourceOutcome::Failed { kind, reason },
     };
@@ -196,9 +217,12 @@ pub fn resolve_igdb(
         };
         if resp.status == 401 {
             state.invalidate_token();
-            if let Ok(fresh_token) =
-                state.ensure_token(&creds.igdb_client_id, &creds.igdb_client_secret, clock, transport)
-            {
+            if let Ok(fresh_token) = state.ensure_token(
+                &creds.igdb_client_id,
+                &creds.igdb_client_secret,
+                clock,
+                transport,
+            ) {
                 if let Ok(retry_resp) = state.post_with_rate_limit(
                     "https://api.igdb.com/v4/games",
                     &query,

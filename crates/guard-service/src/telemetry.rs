@@ -117,4 +117,3 @@ fn run_lifecycle(
         active.stop();
     }
 }
-

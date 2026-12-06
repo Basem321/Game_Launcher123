@@ -4,7 +4,11 @@ use std::path::PathBuf;
 
 fn fixture_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..").join("..").join("tests").join("fixtures").join(name)
+        .join("..")
+        .join("..")
+        .join("tests")
+        .join("fixtures")
+        .join(name)
 }
 
 #[derive(Deserialize)]
@@ -46,18 +50,33 @@ fn model_fixture_matches_csharp_json_shape() {
 
     let game = serde_json::to_value(&fixture.game).unwrap();
     assert!(game.get("RawName").unwrap().is_null());
-    let game_keys = game.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let game_keys = game
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
     let mut expected_game_keys = fixture.game_schema;
     expected_game_keys.sort();
     assert_eq!(game_keys, expected_game_keys);
     let item = serde_json::to_value(&fixture.item).unwrap();
-    let item_keys = item.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let item_keys = item
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
     let mut expected_item_keys = fixture.item_schema;
     expected_item_keys.sort();
     assert_eq!(item_keys, expected_item_keys);
     let group = serde_json::to_value(&fixture.group).unwrap();
     assert_eq!(group["Accent"], serde_json::json!("#FF7A2E"));
-    let group_keys = group.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let group_keys = group
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
     let mut expected_group_keys = fixture.group_schema;
     expected_group_keys.sort();
     assert_eq!(group_keys, expected_group_keys);
@@ -65,12 +84,20 @@ fn model_fixture_matches_csharp_json_shape() {
     let settings = serde_json::to_value(&fixture.settings).unwrap();
     assert_eq!(settings["GameGuardEnabled"], serde_json::json!(false));
     assert_eq!(settings["IgdbClientId"], serde_json::json!(""));
-    let settings_keys = settings.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let settings_keys = settings
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
     let mut expected_settings_keys = fixture.settings_schema;
     expected_settings_keys.sort();
     assert_eq!(settings_keys, expected_settings_keys);
     assert_eq!(settings["IgdbClientSecretEncrypted"], serde_json::json!(""));
-    assert_eq!(settings["SteamGridDbApiKeyEncrypted"], serde_json::json!(""));
+    assert_eq!(
+        settings["SteamGridDbApiKeyEncrypted"],
+        serde_json::json!("")
+    );
 
     for case in fixture.media_proxy_cases {
         let mut settings = fixture.settings.clone();

@@ -1,5 +1,5 @@
-use super::*;
 use super::formatting::{summarize_action, summarize_change};
+use super::*;
 
 /// Builds a non-blocking status snapshot from the atomically persisted journal.
 /// This lets IPC Status requests remain responsive while an actuator holds the
@@ -20,7 +20,9 @@ pub(crate) fn status_response_from_disk(paths: &GuardPaths, base_warnings: &[Str
     let journal = match serde_json::from_str::<Journal>(&raw) {
         Ok(journal) => journal,
         Err(error) => {
-            warnings.push(format!("journal status unavailable: invalid journal: {error}"));
+            warnings.push(format!(
+                "journal status unavailable: invalid journal: {error}"
+            ));
             return inactive_status(true, warnings);
         }
     };
@@ -101,7 +103,12 @@ impl GuardEngine {
                 msg: "cannot modify profiles while profiles.json is unreadable".into(),
             };
         }
-        if !self.profiles.user_protected.iter().any(|x| x.eq_ignore_ascii_case(&exe)) {
+        if !self
+            .profiles
+            .user_protected
+            .iter()
+            .any(|x| x.eq_ignore_ascii_case(&exe))
+        {
             self.profiles.user_protected.push(exe.clone());
             if let Err(e) = save_profiles(&self.paths, &self.profiles) {
                 return Response::Error {
@@ -157,7 +164,11 @@ impl GuardEngine {
         }
     }
 
-    pub(super) fn build_runtime_ctx(&self, game: Option<(Option<u32>, &str)>, procs: &[process::ProcEntry]) -> RuntimeContext {
+    pub(super) fn build_runtime_ctx(
+        &self,
+        game: Option<(Option<u32>, &str)>,
+        procs: &[process::ProcEntry],
+    ) -> RuntimeContext {
         let mut svc_names = Vec::new();
         for e in &self.catalog.entries {
             if e.kind == CatalogEntryKind::Service {
@@ -193,8 +204,6 @@ impl GuardEngine {
             service_dependents,
         }
     }
-
-
 }
 
 #[cfg(test)]
@@ -217,7 +226,10 @@ mod tests {
             "status-session".into(),
             "2026-12-05T00:00:00Z".into(),
             "balanced".into(),
-            GameRef { pid: Some(42), exe: "game.exe".into() },
+            GameRef {
+                pid: Some(42),
+                exe: "game.exe".into(),
+            },
         );
         fs::write(&paths.journal_file, serde_json::to_vec(&journal).unwrap()).unwrap();
 
@@ -242,4 +254,3 @@ mod tests {
         fs::remove_dir_all(data_dir).unwrap();
     }
 }
-

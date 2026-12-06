@@ -1,4 +1,4 @@
-﻿//! Pure game detection scoring (Section 6.1) and 8s/30s debounce state machine.
+//! Pure game detection scoring (Section 6.1) and 8s/30s debounce state machine.
 
 use std::time::{Duration, Instant};
 
@@ -123,10 +123,7 @@ impl GameDebounce {
                 }
             }
             (Phase::Active { pid, .. }, None) => {
-                self.phase = Phase::PendingStop {
-                    pid,
-                    since: now,
-                };
+                self.phase = Phase::PendingStop { pid, since: now };
             }
             (Phase::Active { pid: active_pid }, Some((pid, _))) => {
                 if active_pid != pid {

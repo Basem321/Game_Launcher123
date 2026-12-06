@@ -1,4 +1,4 @@
-﻿//! Shared IPC wire protocol and 4-byte length-prefixed JSON framing
+//! Shared IPC wire protocol and 4-byte length-prefixed JSON framing
 //! for communication with the `RadialGuard` Named Pipe server.
 
 use serde::{Deserialize, Serialize};
@@ -43,22 +43,12 @@ impl RequestEnvelope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Request {
-    GameStarted {
-        exe_hint: String,
-        profile: String,
-    },
+    GameStarted { exe_hint: String, profile: String },
     Off,
     Status,
-    DryRun {
-        profile: String,
-    },
-    AddUserProtected {
-        exe: String,
-    },
-    AddUserThrottle {
-        exe: String,
-        kbps: u32,
-    },
+    DryRun { profile: String },
+    AddUserProtected { exe: String },
+    AddUserThrottle { exe: String, kbps: u32 },
     Recover,
     RecoverForceClear,
     GetMetrics,
@@ -118,22 +108,24 @@ pub fn read_request_frame<R: Read>(reader: &mut R) -> io::Result<RequestEnvelope
     let request_type = object.get("type").and_then(serde_json::Value::as_str);
     let fields: &[&str] = match request_type {
         Some("GameStarted") => &["v", "type", "exe_hint", "profile"],
-        Some("Off" | "Status" | "Recover" | "RecoverForceClear" | "GetMetrics" | "AgentHeartbeat") => {
-            &["v", "type"]
-        }
+        Some(
+            "Off" | "Status" | "Recover" | "RecoverForceClear" | "GetMetrics" | "AgentHeartbeat",
+        ) => &["v", "type"],
         Some("DryRun") => &["v", "type", "profile"],
         Some("AddUserProtected") => &["v", "type", "exe"],
         Some("AddUserThrottle") => &["v", "type", "exe", "kbps"],
         _ => &["v", "type"],
     };
-    if let Some(field) = object.keys().find(|field| !fields.contains(&field.as_str())) {
+    if let Some(field) = object
+        .keys()
+        .find(|field| !fields.contains(&field.as_str()))
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("unknown request field '{field}'"),
         ));
     }
-    serde_json::from_value(value)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    serde_json::from_value(value).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// Per-process network rate snapshot carried inside `Response::Metrics`.
@@ -183,12 +175,16 @@ pub enum Response {
 
 /// Encodes any serializable message into a 4-byte LE length-prefixed frame.
 pub fn encode_frame<T: Serialize>(msg: &T) -> io::Result<Vec<u8>> {
-    let json = serde_json::to_vec(msg)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let json =
+        serde_json::to_vec(msg).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     if json.len() > MAX_FRAME_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("frame size {} exceeds {} bytes", json.len(), MAX_FRAME_BYTES),
+            format!(
+                "frame size {} exceeds {} bytes",
+                json.len(),
+                MAX_FRAME_BYTES
+            ),
         ));
     }
     let len = json.len() as u32;
@@ -218,8 +214,7 @@ pub fn read_frame<R: Read, T: for<'de> Deserialize<'de>>(reader: &mut R) -> io::
     }
     let mut payload = vec![0u8; len];
     reader.read_exact(&mut payload)?;
-    serde_json::from_slice(&payload)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    serde_json::from_slice(&payload).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 #[cfg(test)]

@@ -2,10 +2,16 @@ use super::*;
 
 pub(super) fn summarize_change(c: &JournalChange) -> String {
     match c {
-        JournalChange::Service { name, original_start, was_running } => {
+        JournalChange::Service {
+            name,
+            original_start,
+            was_running,
+        } => {
             format!("service:{name} (orig={original_start:?}, was_running={was_running})")
         }
-        JournalChange::Registry { value, original, .. } => format!("reg:{value} (orig={original:?})"),
+        JournalChange::Registry {
+            value, original, ..
+        } => format!("reg:{value} (orig={original:?})"),
         JournalChange::ProcessSuspended { pid, exe, .. } => format!("suspend:{exe} (pid={pid})"),
         JournalChange::QosPolicy { name } => format!("qos:{name}"),
     }
@@ -19,5 +25,3 @@ pub(super) fn summarize_action(a: &PlannedAction) -> String {
         PlannedAction::ThrottleApp { exe, kbps, .. } => format!("throttle:{exe} ({kbps} kbps)"),
     }
 }
-
-

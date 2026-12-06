@@ -5,9 +5,9 @@ mod foreground;
 mod runner;
 mod scoring;
 
+pub use runner::DetectorTask;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-pub use runner::DetectorTask;
 
 #[derive(Debug, Clone, Default)]
 pub struct AgentStatus {

@@ -1,8 +1,8 @@
 //! Guard profile definitions (`guard.json` schema from Master Plan 6.7).
 
+use super::catalog::{Catalog, CatalogEntryKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use super::catalog::{Catalog, CatalogEntryKind};
 
 /// Outbound bandwidth cap requested for a background process or launcher.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,11 +58,7 @@ impl Default for GuardProfiles {
             "balanced".into(),
             ProfileConfig {
                 inherits: None,
-                services: vec![
-                    "BITS".into(),
-                    "UsoSvc".into(),
-                    "wuauserv".into(),
-                ],
+                services: vec!["BITS".into(), "UsoSvc".into(), "wuauserv".into()],
                 suspend_apps: vec!["OneDrive.exe".into(), "Dropbox.exe".into()],
                 throttle_apps: vec![ThrottleSpec {
                     exe: "steamwebhelper.exe".into(),
@@ -123,7 +119,10 @@ impl GuardProfiles {
                 }
             }
             for throttle in &profile.throttle_apps {
-                if catalog.find(CatalogEntryKind::ThrottleApp, &throttle.exe).is_none() {
+                if catalog
+                    .find(CatalogEntryKind::ThrottleApp, &throttle.exe)
+                    .is_none()
+                {
                     warnings.push(format!(
                         "profile '{profile_name}' throttle app '{}' ignored: not in catalog",
                         throttle.exe
@@ -200,7 +199,10 @@ mod tests {
         let profiles = GuardProfiles::default();
         let resolved = profiles.resolve("aggressive").expect("aggressive exists");
         assert!(resolved.services.iter().any(|s| s == "InstallService"));
-        assert!(!resolved.services.iter().any(|s| s.eq_ignore_ascii_case("DoSvc")));
+        assert!(!resolved
+            .services
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case("DoSvc")));
         assert!(resolved.suspend_apps.iter().any(|a| a == "OneDrive.exe"));
         assert!(resolved
             .throttle_apps
@@ -211,8 +213,16 @@ mod tests {
     #[test]
     fn child_profile_can_explicitly_override_default_valued_delays() {
         let mut profiles = GuardProfiles::default();
-        profiles.profiles.get_mut("balanced").unwrap().restore_delay_s = Some(12);
-        profiles.profiles.get_mut("balanced").unwrap().detect_delay_s = Some(3);
+        profiles
+            .profiles
+            .get_mut("balanced")
+            .unwrap()
+            .restore_delay_s = Some(12);
+        profiles
+            .profiles
+            .get_mut("balanced")
+            .unwrap()
+            .detect_delay_s = Some(3);
         profiles.profiles.insert(
             "explicit".into(),
             ProfileConfig {
@@ -241,8 +251,15 @@ mod tests {
     #[test]
     fn catalog_validation_reports_non_catalog_targets() {
         let mut profiles = GuardProfiles::default();
-        profiles.profiles.get_mut("balanced").unwrap().services.push("DoSvc".into());
+        profiles
+            .profiles
+            .get_mut("balanced")
+            .unwrap()
+            .services
+            .push("DoSvc".into());
         let warnings = profiles.validate_catalog(&Catalog::default_builtin());
-        assert!(warnings.iter().any(|warning| warning.contains("DoSvc") && warning.contains("not in catalog")));
+        assert!(warnings
+            .iter()
+            .any(|warning| warning.contains("DoSvc") && warning.contains("not in catalog")));
     }
 }

@@ -1,6 +1,8 @@
 use crate::library::is_game_guard_enabled;
 use radial_ipc::pipe_server::open_pipe_client;
-use radial_ipc::{read_frame, write_frame, GuardEvent, GuardEventEnvelope, EVENTS_PIPE_NAME, PROTOCOL_VERSION};
+use radial_ipc::{
+    read_frame, write_frame, GuardEvent, GuardEventEnvelope, EVENTS_PIPE_NAME, PROTOCOL_VERSION,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -47,7 +49,10 @@ pub(super) fn spawn_subscriber(
 }
 
 fn is_process_lifecycle_event(event: &GuardEvent) -> bool {
-    matches!(event, GuardEvent::ProcessStarted { .. } | GuardEvent::ProcessStopped { .. })
+    matches!(
+        event,
+        GuardEvent::ProcessStarted { .. } | GuardEvent::ProcessStopped { .. }
+    )
 }
 
 #[cfg(test)]
@@ -64,7 +69,10 @@ mod tests {
             exe_name: String::new(),
             start_time: 1,
         };
-        let stopped = GuardEvent::ProcessStopped { pid: 42, start_time: 1 };
+        let stopped = GuardEvent::ProcessStopped {
+            pid: 42,
+            start_time: 1,
+        };
 
         assert!(is_process_lifecycle_event(&started));
         assert!(is_process_lifecycle_event(&stopped));

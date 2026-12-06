@@ -10,7 +10,10 @@ pub fn resolve_steam(
     candidates: &[NameCandidate],
     transport: &dyn HttpTransport,
 ) -> SourceOutcome {
-    if let Some(app_id) = known_app_id.map(str::trim).filter(|id| !id.is_empty() && *id != "480") {
+    if let Some(app_id) = known_app_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && *id != "480")
+    {
         return fetch_app_details(app_id, raw_name, transport);
     }
 
@@ -50,7 +53,11 @@ pub fn resolve_steam(
         for item in items {
             let Some(app_id) = item
                 .get("id")
-                .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_owned)))
+                .and_then(|v| {
+                    v.as_u64()
+                        .map(|n| n.to_string())
+                        .or_else(|| v.as_str().map(str::to_owned))
+                })
                 .filter(|id| id != "480" && !id.is_empty())
             else {
                 continue;
@@ -100,7 +107,11 @@ fn fetch_app_details(app_id: &str, raw_name: &str, transport: &dyn HttpTransport
             reason: String::from("missing appid entry"),
         };
     };
-    if !entry.get("success").and_then(Value::as_bool).unwrap_or(false) {
+    if !entry
+        .get("success")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         return SourceOutcome::Failed {
             kind: MediaFailureKind::NotFound,
             reason: String::from("appdetails success=false"),
@@ -137,16 +148,19 @@ fn fetch_app_details(app_id: &str, raw_name: &str, transport: &dyn HttpTransport
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    let hero_url = format!("https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/library_hero.jpg");
+    let hero_url =
+        format!("https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/library_hero.jpg");
     let logo_url = format!("https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/logo.png");
     let video_url = data
         .get("movies")
         .and_then(Value::as_array)
         .and_then(|m| m.first())
         .and_then(|mv| {
-            mv.get("hls_h264")
-                .and_then(Value::as_str)
-                .or_else(|| mv.get("mp4").and_then(|mp| mp.get("max")).and_then(Value::as_str))
+            mv.get("hls_h264").and_then(Value::as_str).or_else(|| {
+                mv.get("mp4")
+                    .and_then(|mp| mp.get("max"))
+                    .and_then(Value::as_str)
+            })
         })
         .unwrap_or("")
         .to_owned();
@@ -158,7 +172,11 @@ fn fetch_app_details(app_id: &str, raw_name: &str, transport: &dyn HttpTransport
     media.genre = genre;
     media.description = desc;
     media.hero_url = hero_url.clone();
-    media.poster_url = if header.is_empty() { hero_url.clone() } else { header };
+    media.poster_url = if header.is_empty() {
+        hero_url.clone()
+    } else {
+        header
+    };
     media.logo_url = logo_url;
     media.video_url = video_url.clone();
     media.video_type = if video_url.is_empty() {

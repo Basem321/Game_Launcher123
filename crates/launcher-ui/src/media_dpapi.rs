@@ -101,4 +101,3 @@ pub(super) fn unprotect_dpapi(encoded: &str) -> Option<String> {
     let text = String::from_utf8(plain).ok();
     text.filter(|value| !value.is_empty())
 }
-

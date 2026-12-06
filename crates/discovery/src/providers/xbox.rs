@@ -5,32 +5,68 @@ use radial_core::models::DetectedGame;
 pub struct XboxProvider;
 
 impl GameProvider for XboxProvider {
-    fn name(&self) -> &'static str { "Xbox" }
+    fn name(&self) -> &'static str {
+        "Xbox"
+    }
     fn discover(&self) -> Vec<DetectedGame> {
         let mut roots = find_named_dirs("XboxGames");
-        if let Some(program_files) = std::env::var_os("ProgramFiles").map(std::path::PathBuf::from) {
+        if let Some(program_files) = std::env::var_os("ProgramFiles").map(std::path::PathBuf::from)
+        {
             roots.push(program_files.join("XboxGames"));
         }
-        roots.into_iter().flat_map(|root| child_dirs(&root)).filter_map(|dir| {
-            let dir_name = dir.file_name()?.to_string_lossy().into_owned();
-            if ["GamingServices", "XboxGameOverlay", "XboxIdentityProvider", "Microsoft.GamingApp", "Game Bar", "XboxApp"]
-                .iter().any(|value| value.eq_ignore_ascii_case(&dir_name)) { return None; }
-            let config = [dir.join("MicrosoftGame.config"), dir.join("Content").join("MicrosoftGame.config")]
-                .into_iter().find(|path| path.is_file());
-            let xml = config.as_ref().and_then(|path| std::fs::read_to_string(path).ok()).unwrap_or_default();
-            let title = xml_tag(&xml, "ShellTitle").or_else(|| xml_tag(&xml, "Title")).unwrap_or(dir_name.clone());
-            let exe_name = xml_attribute(&xml, "Executable", "Name");
-            let app_id = xml_attribute(&xml, "Executable", "Id").unwrap_or_else(|| "App".into());
-            let pfn = xml_tag(&xml, "MainPackageFamilyName");
-            let exe = config.as_ref().and_then(|path| path.parent()).and_then(|base| exe_name.as_ref().map(|exe| base.join(exe)))
-                .filter(|path| path.is_file()).or_else(|| first_exe(&dir, false));
-            let target = pfn.map(|family| format!(r"shell:AppsFolder\{family}!{app_id}"))
-                .or_else(|| exe.as_ref().map(|path| path_string(path)))?;
-            let install = path_string(&dir);
-            let exe = exe.map(|path| path_string(&path)).unwrap_or_default();
-            let uid = format!("Xbox_{}", radial_core::naming::NameNormalizer::normalize(&dir_name));
-            Some(game(&title, "Xbox", &target, &install, &exe, "", &uid))
-        }).collect()
+        roots
+            .into_iter()
+            .flat_map(|root| child_dirs(&root))
+            .filter_map(|dir| {
+                let dir_name = dir.file_name()?.to_string_lossy().into_owned();
+                if [
+                    "GamingServices",
+                    "XboxGameOverlay",
+                    "XboxIdentityProvider",
+                    "Microsoft.GamingApp",
+                    "Game Bar",
+                    "XboxApp",
+                ]
+                .iter()
+                .any(|value| value.eq_ignore_ascii_case(&dir_name))
+                {
+                    return None;
+                }
+                let config = [
+                    dir.join("MicrosoftGame.config"),
+                    dir.join("Content").join("MicrosoftGame.config"),
+                ]
+                .into_iter()
+                .find(|path| path.is_file());
+                let xml = config
+                    .as_ref()
+                    .and_then(|path| std::fs::read_to_string(path).ok())
+                    .unwrap_or_default();
+                let title = xml_tag(&xml, "ShellTitle")
+                    .or_else(|| xml_tag(&xml, "Title"))
+                    .unwrap_or(dir_name.clone());
+                let exe_name = xml_attribute(&xml, "Executable", "Name");
+                let app_id =
+                    xml_attribute(&xml, "Executable", "Id").unwrap_or_else(|| "App".into());
+                let pfn = xml_tag(&xml, "MainPackageFamilyName");
+                let exe = config
+                    .as_ref()
+                    .and_then(|path| path.parent())
+                    .and_then(|base| exe_name.as_ref().map(|exe| base.join(exe)))
+                    .filter(|path| path.is_file())
+                    .or_else(|| first_exe(&dir, false));
+                let target = pfn
+                    .map(|family| format!(r"shell:AppsFolder\{family}!{app_id}"))
+                    .or_else(|| exe.as_ref().map(|path| path_string(path)))?;
+                let install = path_string(&dir);
+                let exe = exe.map(|path| path_string(&path)).unwrap_or_default();
+                let uid = format!(
+                    "Xbox_{}",
+                    radial_core::naming::NameNormalizer::normalize(&dir_name)
+                );
+                Some(game(&title, "Xbox", &target, &install, &exe, "", &uid))
+            })
+            .collect()
     }
 }
 
@@ -40,7 +76,14 @@ fn xml_tag(xml: &str, tag: &str) -> Option<String> {
     let body = &xml[start..];
     let content_start = body.find('>')? + 1;
     let close = format!("</{tag}>");
-    Some(body[content_start..].split(&close).next()?.trim().to_owned()).filter(|value| !value.is_empty())
+    Some(
+        body[content_start..]
+            .split(&close)
+            .next()?
+            .trim()
+            .to_owned(),
+    )
+    .filter(|value| !value.is_empty())
 }
 
 fn xml_attribute(xml: &str, element: &str, attribute: &str) -> Option<String> {

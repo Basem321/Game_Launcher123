@@ -200,7 +200,11 @@ impl SpinPlanner {
 pub struct GameSorter;
 
 impl GameSorter {
-    pub fn sort_items<FP, FL>(items: &[ItemConfig], is_pinned: FP, last_played_ts: FL) -> Vec<ItemConfig>
+    pub fn sort_items<FP, FL>(
+        items: &[ItemConfig],
+        is_pinned: FP,
+        last_played_ts: FL,
+    ) -> Vec<ItemConfig>
     where
         FP: Fn(&str) -> bool,
         FL: Fn(&str) -> Option<i64>,

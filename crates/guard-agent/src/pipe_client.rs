@@ -3,7 +3,7 @@
 //! Uses overlapped I/O with bounded waits so a hung service cannot wedge the
 //! agent's heartbeat or request thread.
 
-use radial_ipc::{read_frame, write_frame, PIPE_NAME, Request, RequestEnvelope, Response};
+use radial_ipc::{read_frame, write_frame, Request, RequestEnvelope, Response, PIPE_NAME};
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
 use std::os::windows::ffi::OsStrExt;
@@ -19,11 +19,9 @@ use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_OVERLAPPED,
     FILE_READ_DATA, FILE_SHARE_NONE, FILE_WRITE_DATA, OPEN_EXISTING, SYNCHRONIZE,
 };
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::WaitNamedPipeW;
-use windows::Win32::System::Threading::{
-    CreateEventW, ResetEvent, WaitForSingleObject,
-};
+use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 const PIPE_IO_TIMEOUT_MS: u32 = 5_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -94,7 +92,9 @@ impl ServicePipe {
             ..Default::default()
         };
         let mut transferred = 0u32;
-        unsafe { let _ = ResetEvent(self.event); }
+        unsafe {
+            let _ = ResetEvent(self.event);
+        }
         let started = unsafe {
             ReadFile(
                 self.handle,
@@ -112,7 +112,9 @@ impl ServicePipe {
             ..Default::default()
         };
         let mut transferred = 0u32;
-        unsafe { let _ = ResetEvent(self.event); }
+        unsafe {
+            let _ = ResetEvent(self.event);
+        }
         let started = unsafe {
             WriteFile(
                 self.handle,
@@ -144,8 +146,12 @@ impl ServicePipe {
             return Ok(done as usize);
         }
 
-        unsafe { let _ = CancelIoEx(self.handle, Some(overlapped)); }
-        unsafe { let _ = WaitForSingleObject(self.event, 5_000); }
+        unsafe {
+            let _ = CancelIoEx(self.handle, Some(overlapped));
+        }
+        unsafe {
+            let _ = WaitForSingleObject(self.event, 5_000);
+        }
         Err(io::Error::new(
             io::ErrorKind::TimedOut,
             "pipe I/O timed out",

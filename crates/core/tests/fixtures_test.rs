@@ -121,12 +121,17 @@ fn naming_fixture_matches_rust() {
         assert_eq!(NameNormalizer::clean_display(&c.input), c.expected);
     }
     for c in fx.similarity {
-        assert!((NameCleaner::levenshtein_similarity(&c.source, &c.target) - c.expected).abs() < 1e-6);
+        assert!(
+            (NameCleaner::levenshtein_similarity(&c.source, &c.target) - c.expected).abs() < 1e-6
+        );
     }
     for c in fx.drop_not_a_game {
         assert_eq!(
             GameIdentityGate::should_drop_as_not_a_game(
-                c.is_manual, c.has_manual_override, c.steam_not_found, c.igdb_not_found
+                c.is_manual,
+                c.has_manual_override,
+                c.steam_not_found,
+                c.igdb_not_found
             ),
             c.expected
         );
@@ -154,7 +159,9 @@ fn parsing_fixture_matches_rust() {
         let root = VdfParser::parse(&c.vdf);
         let mut cur = &root;
         for seg in &c.path[..c.path.len() - 1] {
-            cur = cur.get_section(seg).unwrap_or_else(|| panic!("{}: missing {seg}", c.name));
+            cur = cur
+                .get_section(seg)
+                .unwrap_or_else(|| panic!("{}: missing {seg}", c.name));
         }
         assert_eq!(
             cur.get_str(&c.path[c.path.len() - 1]),
@@ -244,7 +251,8 @@ fn wheel_fixture_matches_rust() {
         assert!((actual - f.expected).abs() < 1e-5);
     }
     for h in fx.hit_tests {
-        let actual = WheelGeometry::hit_test(h.px, h.py, h.cx, h.cy, h.count, h.dead_zone, h.outer_radius);
+        let actual =
+            WheelGeometry::hit_test(h.px, h.py, h.cx, h.cy, h.count, h.dead_zone, h.outer_radius);
         assert_eq!(actual, h.expected);
     }
     for h in fx.franchise_hits {
@@ -252,7 +260,13 @@ fn wheel_fixture_matches_rust() {
         let px = h.cx + h.distance * angle.cos();
         let py = h.cy + h.distance * angle.sin();
         let actual = WheelGeometry::try_franchise_hit(
-            px, py, h.cx, h.cy, h.count, &h.counts, h.outer_radius
+            px,
+            py,
+            h.cx,
+            h.cy,
+            h.count,
+            &h.counts,
+            h.outer_radius,
         );
         let expected = (h.expected_parent >= 0).then_some((h.expected_parent, h.expected_child));
         assert_eq!(actual, expected, "{}", h.name);

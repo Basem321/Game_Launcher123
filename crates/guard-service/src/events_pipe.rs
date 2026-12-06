@@ -167,7 +167,9 @@ fn verify_client_exe(pid: u32, install_dir: &str) -> Result<(), String> {
             &mut length,
         )
     };
-    unsafe { let _ = CloseHandle(process); }
+    unsafe {
+        let _ = CloseHandle(process);
+    }
     result.map_err(|error| format!("QueryFullProcessImageNameW failed: {error}"))?;
     let client_path =
         ProtectedList::normalize_path(&String::from_utf16_lossy(&buffer[..length as usize]));

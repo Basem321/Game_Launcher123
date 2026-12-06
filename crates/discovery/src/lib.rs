@@ -1,8 +1,8 @@
 //! Rust game discovery primitives matching the current C# launcher.
 
 pub mod dedup;
-pub mod registry;
 pub mod providers;
+pub mod registry;
 pub mod scan_service;
 
 use radial_core::models::DetectedGame;

@@ -19,7 +19,12 @@ pub(super) fn parse_record(
     starts: &mut HashMap<u32, u64>,
 ) -> Option<GuardEventEnvelope> {
     let mut fields = Map::new();
-    insert_u32(parser, &mut fields, "ProcessId", &["ProcessId", "ProcessID", "PID"]);
+    insert_u32(
+        parser,
+        &mut fields,
+        "ProcessId",
+        &["ProcessId", "ProcessID", "PID"],
+    );
     insert_u32(
         parser,
         &mut fields,
@@ -113,7 +118,12 @@ fn field_u32(value: &Value, aliases: &[&str]) -> Option<u32> {
     aliases.iter().find_map(|alias| {
         value.as_object()?.iter().find_map(|(key, value)| {
             (normalize(key) == normalize(alias))
-                .then(|| value.as_u64().and_then(|n| u32::try_from(n).ok()).or_else(|| value.as_str()?.parse().ok()))
+                .then(|| {
+                    value
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .or_else(|| value.as_str()?.parse().ok())
+                })
                 .flatten()
         })
     })
@@ -171,7 +181,9 @@ mod tests {
         .unwrap();
         let mut starts = HashMap::from([(4242, 123_456)]);
         assert_eq!(
-            parse_payload(2, &fixture, 789_000, &mut starts).unwrap().event,
+            parse_payload(2, &fixture, 789_000, &mut starts)
+                .unwrap()
+                .event,
             GuardEvent::ProcessStopped {
                 pid: 4242,
                 start_time: 123_456,
@@ -187,8 +199,13 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(
-            parse_payload(2, &fixture, 789_000, &mut HashMap::new()).unwrap().event,
-            GuardEvent::ProcessStopped { pid: 4242, start_time: 0 }
+            parse_payload(2, &fixture, 789_000, &mut HashMap::new())
+                .unwrap()
+                .event,
+            GuardEvent::ProcessStopped {
+                pid: 4242,
+                start_time: 0
+            }
         );
     }
 }

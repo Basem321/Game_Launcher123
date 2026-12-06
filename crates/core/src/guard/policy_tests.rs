@@ -29,8 +29,8 @@ fn deny_list_always_beats_catalog_and_profile() {
     bal.services.push("vgc".into());
     bal.suspend_apps.push("Discord.exe".into());
 
-    let plan = PolicyEngine::plan(&catalog, &profiles, "balanced", &RuntimeContext::default())
-        .unwrap();
+    let plan =
+        PolicyEngine::plan(&catalog, &profiles, "balanced", &RuntimeContext::default()).unwrap();
     assert!(!plan.actions.iter().any(|a| matches!(
         a,
         PlannedAction::DisableService { name } if name.eq_ignore_ascii_case("vgc")
@@ -51,12 +51,9 @@ fn non_catalog_names_are_ignored_with_warning() {
     bal.services.push("RandomUnknownSvc".into());
     bal.suspend_apps.push("SomeRandomApp.exe".into());
 
-    let plan = PolicyEngine::plan(&catalog, &profiles, "balanced", &RuntimeContext::default())
-        .unwrap();
-    assert!(plan
-        .warnings
-        .iter()
-        .any(|w| w.contains("RandomUnknownSvc")));
+    let plan =
+        PolicyEngine::plan(&catalog, &profiles, "balanced", &RuntimeContext::default()).unwrap();
+    assert!(plan.warnings.iter().any(|w| w.contains("RandomUnknownSvc")));
     assert!(plan
         .warnings
         .iter()
@@ -98,8 +95,8 @@ fn user_protected_blocks_user_throttle_and_launchers_cannot_suspend() {
         .suspend_apps
         .push("steam.exe".into());
 
-    let plan = PolicyEngine::plan(&catalog, &profiles, "balanced", &RuntimeContext::default())
-        .unwrap();
+    let plan =
+        PolicyEngine::plan(&catalog, &profiles, "balanced", &RuntimeContext::default()).unwrap();
     assert!(!plan.actions.iter().any(|a| matches!(
         a,
         PlannedAction::ThrottleApp { exe, .. } if exe == "obs64.exe"

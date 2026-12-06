@@ -38,15 +38,24 @@ pub(super) fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult 
         if let Some(arr) = entry.get(field).and_then(Value::as_array) {
             for item in arr {
                 if let Some(img_id) = item.get("image_id").and_then(Value::as_str) {
-                    urls.push(format!("https://images.igdb.com/igdb/image/upload/t_1080p/{img_id}.jpg"));
+                    urls.push(format!(
+                        "https://images.igdb.com/igdb/image/upload/t_1080p/{img_id}.jpg"
+                    ));
                 }
             }
         }
     }
-    if let Some(cover_id) = entry.get("cover").and_then(|c| c.get("image_id")).and_then(Value::as_str) {
-        media.cover_url = format!("https://images.igdb.com/igdb/image/upload/t_cover_big/{cover_id}.jpg");
+    if let Some(cover_id) = entry
+        .get("cover")
+        .and_then(|c| c.get("image_id"))
+        .and_then(Value::as_str)
+    {
+        media.cover_url =
+            format!("https://images.igdb.com/igdb/image/upload/t_cover_big/{cover_id}.jpg");
         if urls.is_empty() {
-            urls.push(format!("https://images.igdb.com/igdb/image/upload/t_1080p/{cover_id}.jpg"));
+            urls.push(format!(
+                "https://images.igdb.com/igdb/image/upload/t_1080p/{cover_id}.jpg"
+            ));
         }
     }
     if let Some(first_url) = urls.first() {

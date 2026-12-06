@@ -96,9 +96,7 @@ fn strip_edition_words(s: &str) -> String {
         let mut matched_len = 0usize;
         for phrase in EDITION_PHRASES {
             let p_words: Vec<&str> = phrase.split_whitespace().collect();
-            if i + p_words.len() <= tokens.len()
-                && tokens[i..i + p_words.len()] == p_words[..]
-            {
+            if i + p_words.len() <= tokens.len() && tokens[i..i + p_words.len()] == p_words[..] {
                 matched_len = p_words.len();
                 break;
             }
@@ -124,7 +122,13 @@ mod tests {
     #[test]
     fn normalizer_handles_multiple_for_clauses_matching_csharp() {
         assert_eq!(NameNormalizer::normalize("Halo for Windows"), "halo");
-        assert_eq!(NameNormalizer::normalize("Need for Speed for PC"), "need for speed");
-        assert_eq!(NameNormalizer::normalize("Need for Speed"), "need for speed");
+        assert_eq!(
+            NameNormalizer::normalize("Need for Speed for PC"),
+            "need for speed"
+        );
+        assert_eq!(
+            NameNormalizer::normalize("Need for Speed"),
+            "need for speed"
+        );
     }
 }

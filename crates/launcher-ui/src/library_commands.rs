@@ -8,7 +8,9 @@ mod library_wheel;
 mod library_wheel_helpers;
 
 use crate::features::FeaturesConfig;
-use library_launch::{get_imported_playtime_sync, get_local_game_art_sync, launch_game_sync, open_game_location_sync};
+use library_launch::{
+    get_imported_playtime_sync, get_local_game_art_sync, launch_game_sync, open_game_location_sync,
+};
 use library_wheel::{load_startup_wheel_sync, load_sub_wheel_sync};
 use radial_core::models::DetectedGame;
 use radial_discovery::discover_and_deduplicate_with_diagnostics;
@@ -36,9 +38,18 @@ pub(crate) fn discover_games_sync() -> Vec<DetectedGame> {
                 let _ = std::fs::remove_file(&backup);
                 let _ = std::fs::rename(&log_path, backup);
             }
-            if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(log_path) {
+            if let Ok(mut log) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log_path)
+            {
                 for diagnostic in diagnostics {
-                    let _ = writeln!(log, "{} {}", format_iso_utc_ms(SystemClock.now_unix_ms()), diagnostic);
+                    let _ = writeln!(
+                        log,
+                        "{} {}",
+                        format_iso_utc_ms(SystemClock.now_unix_ms()),
+                        diagnostic
+                    );
                 }
             }
         }
@@ -211,7 +222,6 @@ pub(super) fn write_json_file<T: serde::Serialize>(path: &Path, value: &T) -> Re
     let json = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
     std::fs::write(path, json).map_err(|error| error.to_string())
 }
-
 
 #[cfg(test)]
 #[path = "library_tests.rs"]

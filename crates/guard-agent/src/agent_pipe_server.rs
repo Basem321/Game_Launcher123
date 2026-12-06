@@ -7,8 +7,8 @@ use radial_ipc::pipe_server::{
     OverlappedPipeStream,
 };
 use radial_ipc::{
-    read_request_frame, write_frame, AGENT_PIPE_NAME, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request,
-    Response,
+    read_request_frame, write_frame, Request, Response, AGENT_PIPE_NAME, MAX_FRAME_BYTES,
+    PROTOCOL_VERSION,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,7 +30,9 @@ pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::
             return;
         };
         let Ok(pipe_event) = (unsafe { CreateEventW(None, true, false, None) }) else {
-            unsafe { let _ = CloseHandle(stop_event); }
+            unsafe {
+                let _ = CloseHandle(stop_event);
+            }
             return;
         };
 
@@ -68,9 +70,13 @@ pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::
             first_instance = false;
             if connect_overlapped(pipe, pipe_event, stop_event) {
                 handle_client(pipe, &status, stop_event);
-                unsafe { let _ = DisconnectNamedPipe(pipe); }
+                unsafe {
+                    let _ = DisconnectNamedPipe(pipe);
+                }
             }
-            unsafe { let _ = CloseHandle(pipe); }
+            unsafe {
+                let _ = CloseHandle(pipe);
+            }
         }
 
         stop.store(true, Ordering::Relaxed);
@@ -127,7 +133,9 @@ fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>, stop_event: HAN
 }
 
 fn configured_profile(status: &Arc<Mutex<AgentStatus>>) -> String {
-    let state = status.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = status
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if state.profile.trim().is_empty() {
         String::from("balanced")
     } else {

@@ -70,8 +70,8 @@ fn watchdog_session_ttl_rolls_back_even_while_the_game_is_running() {
         session_started: Some(now),
     };
 
-    let errors = engine
-        .rollback_after_agent_disconnect_at(now + Duration::from_secs(12 * 60 * 60 + 1));
+    let errors =
+        engine.rollback_after_agent_disconnect_at(now + Duration::from_secs(12 * 60 * 60 + 1));
 
     assert!(errors.is_empty());
     assert!(engine.active_journal.is_none());

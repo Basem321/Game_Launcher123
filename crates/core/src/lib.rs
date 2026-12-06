@@ -1,10 +1,10 @@
 //! Pure domain logic for Radial Launcher and Game Guard.
 //! No Windows API, registry, or UI framework dependencies are allowed in this crate.
 
+pub mod emulator;
 pub mod guard;
 pub mod mascot;
 pub mod models;
 pub mod naming;
 pub mod parsing;
-pub mod emulator;
 pub mod wheel;

@@ -1,4 +1,4 @@
-﻿//! Process tree discovery and safe NtSuspendProcess / NtResumeProcess actuator.
+//! Process tree discovery and safe NtSuspendProcess / NtResumeProcess actuator.
 //! Never opens handles on the active game process, its child tree, or anti-cheat processes.
 
 use radial_core::guard::{JournalChange, ProtectedContext, ProtectedList};
@@ -9,9 +9,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-use windows::Win32::System::RemoteDesktop::{
-    ProcessIdToSessionId, WTSGetActiveConsoleSessionId,
-};
+use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSGetActiveConsoleSessionId};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME,
@@ -24,7 +22,9 @@ struct HandleGuard(HANDLE);
 impl Drop for HandleGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
-            unsafe { let _ = CloseHandle(self.0); }
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
         }
     }
 }
@@ -132,7 +132,8 @@ pub fn find_suspend_candidates(
         if !is_in_active_console_session(p.pid, active_session) {
             continue;
         }
-        let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, p.pid) }) else {
+        let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, p.pid) })
+        else {
             continue;
         };
         let _guard = HandleGuard(handle);
@@ -171,8 +172,7 @@ fn is_expected_suspend_path(exe: &str, full_path: &str) -> bool {
                 || path.ends_with("/program files (x86)/microsoft onedrive/onedrive.exe")
         }
         "dropbox" => {
-            path.ends_with("/dropbox/dropbox.exe")
-                || path.ends_with("/dropbox/client/dropbox.exe")
+            path.ends_with("/dropbox/dropbox.exe") || path.ends_with("/dropbox/client/dropbox.exe")
         }
         "googledrivefs" => path.contains("/google/drive file stream/"),
         "microsoftedgeupdate" => path.contains("/microsoft/edgeupdate/"),
@@ -203,7 +203,9 @@ pub fn suspend_pid(pid: u32, exe: &str, expected_start_time: u64) -> Result<Jour
 
     let status = unsafe { suspend_fn(handle) };
     if status < 0 {
-        return Err(format!("NtSuspendProcess({pid}) returned NTSTATUS 0x{status:08X}"));
+        return Err(format!(
+            "NtSuspendProcess({pid}) returned NTSTATUS 0x{status:08X}"
+        ));
     }
 
     Ok(JournalChange::ProcessSuspended {
@@ -242,7 +244,9 @@ pub fn resume_pid(pid: u32, expected_start_time: u64) -> Result<(), String> {
 
     let status = unsafe { resume_fn(handle) };
     if status < 0 {
-        return Err(format!("NtResumeProcess({pid}) returned NTSTATUS 0x{status:08X}"));
+        return Err(format!(
+            "NtResumeProcess({pid}) returned NTSTATUS 0x{status:08X}"
+        ));
     }
     Ok(())
 }
@@ -255,7 +259,12 @@ fn query_image_path(handle: HANDLE) -> Option<String> {
     let mut buf = vec![0u16; 1024];
     let mut len = buf.len() as u32;
     let ok = unsafe {
-        QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+        QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
     };
     if ok.is_ok() && len > 0 {
         Some(String::from_utf16_lossy(&buf[..len as usize]))

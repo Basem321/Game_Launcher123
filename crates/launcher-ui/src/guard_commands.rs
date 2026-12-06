@@ -57,7 +57,11 @@ pub(crate) fn load_guard_profile_from(path: &Path) -> String {
     fs::read_to_string(path)
         .ok()
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|val| val.get("profile").and_then(|p| p.as_str()).map(str::to_owned))
+        .and_then(|val| {
+            val.get("profile")
+                .and_then(|p| p.as_str())
+                .map(str::to_owned)
+        })
         .filter(|p| !p.trim().is_empty())
         .unwrap_or_else(|| "balanced".to_owned())
 }
@@ -94,7 +98,11 @@ mod tests {
             .join("../../artifacts/test-data/rust-ui/guard-profile");
         let path = dir.join("guard.json");
         let _ = std::fs::create_dir_all(&dir);
-        std::fs::write(&path, r#"{"profile":"balanced","manual_exes":["custom.exe"]}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"profile":"balanced","manual_exes":["custom.exe"]}"#,
+        )
+        .unwrap();
 
         let saved = save_guard_profile_to(&path, "aggressive").unwrap();
         assert_eq!(saved, "aggressive");

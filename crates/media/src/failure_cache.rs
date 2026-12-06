@@ -92,7 +92,13 @@ impl MediaFailureCache {
         write_pretty_json(path, &payload)
     }
 
-    pub fn record(&mut self, unique_id: &str, source: &str, kind: MediaFailureKind, clock: &dyn Clock) {
+    pub fn record(
+        &mut self,
+        unique_id: &str,
+        source: &str,
+        kind: MediaFailureKind,
+        clock: &dyn Clock,
+    ) {
         let key = make_key(unique_id, source);
         self.entries.insert(
             key,
@@ -103,7 +109,12 @@ impl MediaFailureCache {
         );
     }
 
-    pub fn is_blocked(&self, unique_id: &str, source: &str, clock: &dyn Clock) -> Option<(MediaFailureKind, f64)> {
+    pub fn is_blocked(
+        &self,
+        unique_id: &str,
+        source: &str,
+        clock: &dyn Clock,
+    ) -> Option<(MediaFailureKind, f64)> {
         let key = make_key(unique_id, source);
         let entry = self.entries.get(&key)?;
         let kind = MediaFailureKind::from_str(&entry.kind);

@@ -47,31 +47,33 @@ impl TelemetrySession {
         let byte_map_cb = Arc::clone(&byte_map);
 
         let provider = Provider::by_guid(KERNEL_NETWORK_GUID)
-            .add_callback(move |record: &EventRecord, schema_locator: &SchemaLocator| {
-                let eid = record.event_id();
-                if !matches!(eid, 10 | 11 | 26 | 27 | 42 | 43) {
-                    return;
-                }
-                let Ok(schema) = schema_locator.event_schema(record) else {
-                    return;
-                };
-                let parser = Parser::create(record, &schema);
-                let size: u32 = parser.try_parse("size").unwrap_or(0);
-                if size == 0 {
-                    return;
-                }
-                // M0 finding: inbound DPC events report record.process_id() == 4; read payload PID first.
-                let pid: u32 = parser
-                    .try_parse::<u32>("PID")
-                    .unwrap_or_else(|_| record.process_id());
-                let mut map = byte_map_cb.lock().unwrap();
-                let entry = map.entry(pid).or_insert((0, 0));
-                if matches!(eid, 10 | 26 | 42) {
-                    entry.0 = entry.0.saturating_add(u64::from(size));
-                } else {
-                    entry.1 = entry.1.saturating_add(u64::from(size));
-                }
-            })
+            .add_callback(
+                move |record: &EventRecord, schema_locator: &SchemaLocator| {
+                    let eid = record.event_id();
+                    if !matches!(eid, 10 | 11 | 26 | 27 | 42 | 43) {
+                        return;
+                    }
+                    let Ok(schema) = schema_locator.event_schema(record) else {
+                        return;
+                    };
+                    let parser = Parser::create(record, &schema);
+                    let size: u32 = parser.try_parse("size").unwrap_or(0);
+                    if size == 0 {
+                        return;
+                    }
+                    // M0 finding: inbound DPC events report record.process_id() == 4; read payload PID first.
+                    let pid: u32 = parser
+                        .try_parse::<u32>("PID")
+                        .unwrap_or_else(|_| record.process_id());
+                    let mut map = byte_map_cb.lock().unwrap();
+                    let entry = map.entry(pid).or_insert((0, 0));
+                    if matches!(eid, 10 | 26 | 42) {
+                        entry.0 = entry.0.saturating_add(u64::from(size));
+                    } else {
+                        entry.1 = entry.1.saturating_add(u64::from(size));
+                    }
+                },
+            )
             .build();
 
         let trace = match UserTrace::new()
@@ -168,12 +170,20 @@ impl TelemetrySession {
     }
 }
 fn icmp_ping_ms(ipv4: [u8; 4], log_path: &std::path::Path) -> Option<f64> {
-    log_msg(log_path, &format!("TELEMETRY ICMP_PROBE {}.{}.{}.{}", ipv4[0], ipv4[1], ipv4[2], ipv4[3]));
+    log_msg(
+        log_path,
+        &format!(
+            "TELEMETRY ICMP_PROBE {}.{}.{}.{}",
+            ipv4[0], ipv4[1], ipv4[2], ipv4[3]
+        ),
+    );
     let handle = unsafe { IcmpCreateFile() }.ok()?;
     struct IcmpGuard(HANDLE);
     impl Drop for IcmpGuard {
         fn drop(&mut self) {
-            unsafe { let _ = IcmpCloseHandle(self.0); }
+            unsafe {
+                let _ = IcmpCloseHandle(self.0);
+            }
         }
     }
     let _g = IcmpGuard(handle);
@@ -217,7 +227,9 @@ fn snapshot_proc_names() -> HashMap<u32, String> {
     struct SnapGuard(HANDLE);
     impl Drop for SnapGuard {
         fn drop(&mut self) {
-            unsafe { let _ = CloseHandle(self.0); }
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
         }
     }
     let _g = SnapGuard(snap);

@@ -3,8 +3,10 @@
 use std::io::{self, Read, Write};
 use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
+use windows::Win32::System::Threading::{
+    CreateEventW, ResetEvent, WaitForMultipleObjects, WaitForSingleObject,
+};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForMultipleObjects, WaitForSingleObject};
 
 const WAIT_OBJECT_1: u32 = WAIT_OBJECT_0.0 + 1;
 
@@ -16,7 +18,11 @@ pub struct OverlappedPipeStream {
 }
 
 impl OverlappedPipeStream {
-    pub fn new(handle: HANDLE, stop_event: HANDLE, io_timeout_ms: u32) -> windows::core::Result<Self> {
+    pub fn new(
+        handle: HANDLE,
+        stop_event: HANDLE,
+        io_timeout_ms: u32,
+    ) -> windows::core::Result<Self> {
         let event = unsafe { CreateEventW(None, true, false, None) }?;
         Ok(Self {
             handle,
@@ -50,7 +56,10 @@ impl OverlappedPipeStream {
             return Ok(done as usize);
         }
         self.cancel_io(overlapped);
-        Err(io::Error::new(io::ErrorKind::TimedOut, "pipe I/O timed out"))
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "pipe I/O timed out",
+        ))
     }
 
     fn cancel_io(&self, overlapped: &OVERLAPPED) {
@@ -65,7 +74,9 @@ impl OverlappedPipeStream {
 
 impl Drop for OverlappedPipeStream {
     fn drop(&mut self) {
-        unsafe { let _ = CloseHandle(self.event); }
+        unsafe {
+            let _ = CloseHandle(self.event);
+        }
     }
 }
 
@@ -76,9 +87,16 @@ impl Read for OverlappedPipeStream {
             ..Default::default()
         };
         let mut transferred = 0u32;
-        unsafe { let _ = ResetEvent(self.event); }
+        unsafe {
+            let _ = ResetEvent(self.event);
+        }
         let started = unsafe {
-            ReadFile(self.handle, Some(buffer), Some(&mut transferred), Some(&mut overlapped))
+            ReadFile(
+                self.handle,
+                Some(buffer),
+                Some(&mut transferred),
+                Some(&mut overlapped),
+            )
         };
         self.complete_io(started, &mut overlapped, transferred)
     }
@@ -91,9 +109,16 @@ impl Write for OverlappedPipeStream {
             ..Default::default()
         };
         let mut transferred = 0u32;
-        unsafe { let _ = ResetEvent(self.event); }
+        unsafe {
+            let _ = ResetEvent(self.event);
+        }
         let started = unsafe {
-            WriteFile(self.handle, Some(buffer), Some(&mut transferred), Some(&mut overlapped))
+            WriteFile(
+                self.handle,
+                Some(buffer),
+                Some(&mut transferred),
+                Some(&mut overlapped),
+            )
         };
         self.complete_io(started, &mut overlapped, transferred)
     }

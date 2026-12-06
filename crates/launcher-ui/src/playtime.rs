@@ -19,7 +19,9 @@ struct OwnedHandle(HANDLE);
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
-            unsafe { let _ = CloseHandle(self.0); }
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
         }
     }
 }
@@ -56,7 +58,11 @@ pub fn track_launched_game(game_name: String, exe_path: String) {
             return;
         }
         if let Some(groups_dir) = dirs::document_dir().map(|p| p.join("Game Groups")) {
-            let _ = merge_playtime_file(&groups_dir.join("_playtime.json"), &game_name, elapsed_minutes);
+            let _ = merge_playtime_file(
+                &groups_dir.join("_playtime.json"),
+                &game_name,
+                elapsed_minutes,
+            );
         }
     });
 }
@@ -74,7 +80,11 @@ fn is_target_running(target_exe: &str, target_path: &str) -> bool {
         return false;
     }
     loop {
-        let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+        let len = entry
+            .szExeFile
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(entry.szExeFile.len());
         let proc_name = String::from_utf16_lossy(&entry.szExeFile[..len]);
         if proc_name.eq_ignore_ascii_case(target_exe) {
             let proc_path = query_process_path(entry.th32ProcessID).unwrap_or_default();
@@ -95,7 +105,12 @@ fn query_process_path(pid: u32) -> Option<String> {
     let mut buf = vec![0u16; 1024];
     let mut len = buf.len() as u32;
     unsafe {
-        QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+        QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
     }
     .ok()?;
     Some(String::from_utf16_lossy(&buf[..len as usize]))
@@ -133,7 +148,11 @@ pub fn merge_playtime_file(path: &Path, game_name: &str, added_minutes: f64) -> 
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-pub fn merge_playtime_map(existing_json: &str, game_name: &str, added_minutes: f64) -> Result<String, String> {
+pub fn merge_playtime_map(
+    existing_json: &str,
+    game_name: &str,
+    added_minutes: f64,
+) -> Result<String, String> {
     if !added_minutes.is_finite() || added_minutes <= 0.0 {
         return Err("added_minutes must be positive".to_owned());
     }

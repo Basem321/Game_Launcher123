@@ -6,13 +6,15 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteValueW, RegOpenKeyExW,
-    RegQueryInfoKeyW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE,
-    KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD, REG_OPTION_NON_VOLATILE,
-    REG_VALUE_TYPE,
+    RegQueryInfoKeyW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE,
+    KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_VALUE_TYPE,
 };
 
 fn to_wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    OsStr::new(s)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 /// Reads `HKLM\<subkey>\<value_name>` and reports whether `<subkey>` exists.
@@ -66,12 +68,17 @@ fn read_dword_with_key_state(
             Some(&mut size),
         )
     };
-    unsafe { let _ = RegCloseKey(hkey); }
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
 
     if q_status == ERROR_FILE_NOT_FOUND {
         Ok((None, true))
     } else if q_status.is_err() {
-        Err(format!("RegQueryValueExW({value_name}) failed: {:?}", q_status))
+        Err(format!(
+            "RegQueryValueExW({value_name}) failed: {:?}",
+            q_status
+        ))
     } else {
         validate_dword_query(kind, size, data)
             .map(|v| (Some(v), true))
@@ -81,7 +88,10 @@ fn read_dword_with_key_state(
 
 fn validate_dword_query(kind: REG_VALUE_TYPE, size: u32, data: u32) -> Result<u32, String> {
     if kind != REG_DWORD {
-        return Err(format!("expected REG_DWORD, found registry type {}", kind.0));
+        return Err(format!(
+            "expected REG_DWORD, found registry type {}",
+            kind.0
+        ));
     }
     if size != std::mem::size_of::<u32>() as u32 {
         return Err(format!("expected 4-byte DWORD, found {size} bytes"));
@@ -150,7 +160,9 @@ fn set_or_restore_dword(
                     Some(&bytes),
                 )
             };
-            unsafe { let _ = RegCloseKey(hkey); }
+            unsafe {
+                let _ = RegCloseKey(hkey);
+            }
             if op_res.is_err() {
                 return Err(format!("registry write({value_name}) failed: {:?}", op_res));
             }
@@ -206,7 +218,9 @@ fn set_or_restore_dword(
                     should_delete_key = true;
                 }
             }
-            unsafe { let _ = RegCloseKey(hkey); }
+            unsafe {
+                let _ = RegCloseKey(hkey);
+            }
 
             if del_res.is_err() {
                 return Err(format!(
@@ -219,10 +233,7 @@ fn set_or_restore_dword(
                     RegDeleteKeyExW(root, PCWSTR(key_w.as_ptr()), KEY_WOW64_64KEY.0, Some(0))
                 };
                 if key_del.is_err() && key_del != ERROR_FILE_NOT_FOUND {
-                    return Err(format!(
-                        "RegDeleteKeyExW({subkey}) failed: {:?}",
-                        key_del
-                    ));
+                    return Err(format!("RegDeleteKeyExW({subkey}) failed: {:?}", key_del));
                 }
             }
             Ok(())

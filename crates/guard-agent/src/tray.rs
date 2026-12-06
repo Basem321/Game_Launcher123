@@ -25,11 +25,11 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW, MessageBoxW, PostQuitMessage,
-    RegisterClassW, SetForegroundWindow, TrackPopupMenu, TranslateMessage, CW_USEDEFAULT,
-    IDI_SHIELD, IDI_WARNING, MB_ICONINFORMATION, MB_OK, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
-    SetTimer, KillTimer, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WINDOW_EX_STYLE, WM_APP, WM_COMMAND,
-    WM_DESTROY, WM_HOTKEY, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, LoadIconW, MessageBoxW,
+    PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, TrackPopupMenu,
+    TranslateMessage, CW_USEDEFAULT, IDI_SHIELD, IDI_WARNING, MB_ICONINFORMATION, MB_OK, MF_GRAYED,
+    MF_SEPARATOR, MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WINDOW_EX_STYLE, WM_APP,
+    WM_COMMAND, WM_DESTROY, WM_HOTKEY, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -58,8 +58,8 @@ pub fn run_tray(status: Arc<Mutex<AgentStatus>>, profile: String) -> Result<(), 
         let cell = TRAY_STATE.get_or_init(|| Mutex::new(None));
         *cell.lock().unwrap() = Some((status, profile));
         rollback::refresh_status_from_service();
-        let pending_at_start = with_tray_state(|(st, _)| st.lock().unwrap().rollback_pending)
-            .unwrap_or(false);
+        let pending_at_start =
+            with_tray_state(|(st, _)| st.lock().unwrap().rollback_pending).unwrap_or(false);
         let hinst: HINSTANCE = GetModuleHandleW(None)
             .map_err(|e| format!("GetModuleHandleW failed: {e}"))?
             .into();
@@ -96,7 +96,11 @@ pub fn run_tray(status: Arc<Mutex<AgentStatus>>, profile: String) -> Result<(), 
             uCallbackMessage: WM_TRAY,
             hIcon: LoadIconW(
                 None,
-                if pending_at_start { IDI_WARNING } else { IDI_SHIELD },
+                if pending_at_start {
+                    IDI_WARNING
+                } else {
+                    IDI_SHIELD
+                },
             )
             .unwrap_or_default(),
             ..Default::default()
@@ -108,7 +112,12 @@ pub fn run_tray(status: Arc<Mutex<AgentStatus>>, profile: String) -> Result<(), 
         let _ = SetTimer(Some(hwnd), TIMER_STATUS_ICON, 1000, None);
 
         // Global hotkey: Ctrl+Alt+R to open Radial Launcher
-        let _ = RegisterHotKey(Some(hwnd), HOTKEY_OPEN_LAUNCHER, MOD_CONTROL | MOD_ALT, b'R' as u32);
+        let _ = RegisterHotKey(
+            Some(hwnd),
+            HOTKEY_OPEN_LAUNCHER,
+            MOD_CONTROL | MOD_ALT,
+            b'R' as u32,
+        );
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -154,8 +163,8 @@ unsafe extern "system" fn wnd_proc(
                 CMD_RECOVER => rollback::retry_recovery(hwnd),
                 CMD_OPEN_LAUNCHER => open_launcher(),
                 CMD_EXIT => {
-                    let active = with_tray_state(|(st, _)| st.lock().unwrap().active)
-                        .unwrap_or(false);
+                    let active =
+                        with_tray_state(|(st, _)| st.lock().unwrap().active).unwrap_or(false);
                     if active {
                         let _ = send_request(Request::Off);
                     }
@@ -166,8 +175,8 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_TIMER => {
-            let pending = with_tray_state(|(st, _)| st.lock().unwrap().rollback_pending)
-                .unwrap_or(false);
+            let pending =
+                with_tray_state(|(st, _)| st.lock().unwrap().rollback_pending).unwrap_or(false);
             rollback::update_tray_icon(hwnd, pending);
             LRESULT(0)
         }
@@ -192,12 +201,20 @@ unsafe fn show_context_menu(hwnd: HWND) {
     let label = if rollback_pending {
         String::from("Radial Guard: ROLLBACK PENDING — recovery required")
     } else if active {
-        format!("Radial Guard: ACTIVE ({})", game_exe.unwrap_or_else(|| "manual".into()))
+        format!(
+            "Radial Guard: ACTIVE ({})",
+            game_exe.unwrap_or_else(|| "manual".into())
+        )
     } else {
         String::from("Radial Guard: Idle")
     };
     let label_w = to_wide(&label);
-    let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, CMD_STATUS, PCWSTR(label_w.as_ptr()));
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING | MF_GRAYED,
+        CMD_STATUS,
+        PCWSTR(label_w.as_ptr()),
+    );
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     if rollback_pending {
         let _ = AppendMenuW(menu, MF_STRING, CMD_RECOVER, w!("Retry rollback"));
@@ -208,20 +225,32 @@ unsafe fn show_context_menu(hwnd: HWND) {
     }
     let _ = AppendMenuW(menu, MF_STRING, CMD_DRY_RUN, w!("Dry-Run Preview..."));
     let _ = AppendMenuW(menu, MF_STRING, CMD_TELEMETRY, w!("Network Telemetry..."));
-    let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN_LAUNCHER, w!("Open Radial Launcher (Ctrl+Alt+R)"));
+    let _ = AppendMenuW(
+        menu,
+        MF_STRING,
+        CMD_OPEN_LAUNCHER,
+        w!("Open Radial Launcher (Ctrl+Alt+R)"),
+    );
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, w!("Exit Agent"));
 
     let mut pt = POINT::default();
     let _ = GetCursorPos(&mut pt);
     let _ = SetForegroundWindow(hwnd);
-    let _ = TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, None, hwnd, None);
+    let _ = TrackPopupMenu(
+        menu,
+        TPM_LEFTALIGN | TPM_BOTTOMALIGN,
+        pt.x,
+        pt.y,
+        None,
+        hwnd,
+        None,
+    );
     let _ = DestroyMenu(menu);
 }
 
 fn toggle_guard(hwnd: HWND, enable: bool) {
-    let profile = with_tray_state(|(_, p)| p.clone())
-        .unwrap_or_else(|| String::from("balanced"));
+    let profile = with_tray_state(|(_, p)| p.clone()).unwrap_or_else(|| String::from("balanced"));
     let req = if enable {
         Request::GameStarted {
             exe_hint: String::from("manual-tray.exe"),
@@ -263,5 +292,8 @@ fn show_msg(hwnd: HWND, title: &str, body: &str) {
 }
 
 fn to_wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    OsStr::new(s)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }

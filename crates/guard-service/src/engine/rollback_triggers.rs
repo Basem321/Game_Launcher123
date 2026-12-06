@@ -44,8 +44,7 @@ pub(super) fn game_process_matches(
     process_pid: u32,
     process_exe: &str,
 ) -> bool {
-    process_exe.eq_ignore_ascii_case(game_exe)
-        && game_pid.is_none_or(|pid| pid == process_pid)
+    process_exe.eq_ignore_ascii_case(game_exe) && game_pid.is_none_or(|pid| pid == process_pid)
 }
 
 #[cfg(test)]
@@ -54,8 +53,20 @@ mod tests {
 
     #[test]
     fn startup_recovers_only_an_open_journal() {
-        assert!(should_rollback(RollbackTrigger::StartupRecovery, 0, false, true, false));
-        assert!(!should_rollback(RollbackTrigger::StartupRecovery, 0, false, false, false));
+        assert!(should_rollback(
+            RollbackTrigger::StartupRecovery,
+            0,
+            false,
+            true,
+            false
+        ));
+        assert!(!should_rollback(
+            RollbackTrigger::StartupRecovery,
+            0,
+            false,
+            false,
+            false
+        ));
     }
 
     #[test]
@@ -83,14 +94,37 @@ mod tests {
 
     #[test]
     fn manual_off_rolls_back_an_active_session_immediately() {
-        assert!(should_rollback(RollbackTrigger::ManualOff, 0, true, false, true));
-        assert!(!should_rollback(RollbackTrigger::ManualOff, 0, false, false, false));
+        assert!(should_rollback(
+            RollbackTrigger::ManualOff,
+            0,
+            true,
+            false,
+            true
+        ));
+        assert!(!should_rollback(
+            RollbackTrigger::ManualOff,
+            0,
+            false,
+            false,
+            false
+        ));
     }
 
     #[test]
     fn service_stop_rolls_back_an_active_session() {
-        assert!(should_rollback(RollbackTrigger::ServiceStop, 0, true, false, true));
-        assert!(!should_rollback(RollbackTrigger::ServiceStop, 0, false, false, false));
+        assert!(should_rollback(
+            RollbackTrigger::ServiceStop,
+            0,
+            true,
+            false,
+            true
+        ));
+        assert!(!should_rollback(
+            RollbackTrigger::ServiceStop,
+            0,
+            false,
+            false,
+            false
+        ));
     }
-
 }

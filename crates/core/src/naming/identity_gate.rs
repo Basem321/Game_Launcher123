@@ -31,7 +31,9 @@ mod tests {
     use serde::Deserialize;
 
     #[derive(Deserialize)]
-    struct Fixture { cases: Vec<Case> }
+    struct Fixture {
+        cases: Vec<Case>,
+    }
     #[derive(Deserialize)]
     struct Case {
         name: Option<String>,
@@ -42,9 +44,17 @@ mod tests {
 
     #[test]
     fn app_id_480_matches_csharp_fixture() {
-        let fixture: Fixture = serde_json::from_str(include_str!("../../../../tests/fixtures/appid_480.json")).unwrap();
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("../../../../tests/fixtures/appid_480.json"))
+                .unwrap();
         for case in fixture.cases {
-            assert_eq!(GameIdentityGate::is_placeholder_title(case.name.as_deref(), case.app_id.as_deref()), case.placeholder);
+            assert_eq!(
+                GameIdentityGate::is_placeholder_title(
+                    case.name.as_deref(),
+                    case.app_id.as_deref()
+                ),
+                case.placeholder
+            );
         }
     }
 }

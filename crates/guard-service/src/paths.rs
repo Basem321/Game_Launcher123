@@ -33,7 +33,9 @@ impl GuardPaths {
     /// Resolves paths under `%ProgramData%\RadialGuard` (or `RADIAL_GUARD_DATA_DIR` in debug/test).
     pub fn from_program_data() -> Self {
         #[cfg(any(debug_assertions, test))]
-        if let Some(override_dir) = std::env::var_os("RADIAL_GUARD_DATA_DIR").filter(|v| !v.is_empty()) {
+        if let Some(override_dir) =
+            std::env::var_os("RADIAL_GUARD_DATA_DIR").filter(|v| !v.is_empty())
+        {
             return Self::from_data_dir(PathBuf::from(override_dir));
         }
         let base = std::env::var_os("ProgramData")
@@ -95,7 +97,10 @@ pub fn write_atomic_fsync(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
     }
-    let file_name = dest.file_name().and_then(|name| name.to_str()).unwrap_or("data");
+    let file_name = dest
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("data");
     let (tmp, mut file) = (0..100)
         .find_map(|_| {
             let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -138,7 +143,9 @@ impl Drop for TempFileCleanup {
 
 /// Appends one timestamped diagnostic line to `guard-service.log` (best effort).
 pub fn log_msg(log_path: &Path, msg: &str) {
-    let _guard = LOG_MUTEX.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOG_MUTEX
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(parent) = log_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -162,7 +169,11 @@ mod tests {
     fn atomic_fsync_replaces_existing_file_without_removing_it_first() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../artifacts/test-data/rust-unit")
-            .join(format!("radial-guard-fsync-{}-{}", std::process::id(), new_session_id(1)));
+            .join(format!(
+                "radial-guard-fsync-{}-{}",
+                std::process::id(),
+                new_session_id(1)
+            ));
         let dest = dir.join("journal.json");
 
         write_atomic_fsync(&dest, b"first").unwrap();
@@ -172,7 +183,10 @@ mod tests {
         assert!(!fs::read_dir(&dir)
             .unwrap()
             .filter_map(Result::ok)
-            .any(|entry| entry.file_name().to_string_lossy().contains("journal.json.tmp-")));
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .contains("journal.json.tmp-")));
 
         fs::remove_dir_all(dir).unwrap();
     }

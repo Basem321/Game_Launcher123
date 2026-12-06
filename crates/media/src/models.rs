@@ -184,7 +184,8 @@ pub struct HttpResponse {
 
 pub trait HttpTransport: Send + Sync {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse, String>;
-    fn post(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<HttpResponse, String>;
+    fn post(&self, url: &str, headers: &[(&str, &str)], body: &str)
+        -> Result<HttpResponse, String>;
 }
 
 #[derive(Debug, Default)]
@@ -199,7 +200,12 @@ impl HttpTransport for UreqTransport {
         map_ureq(req.call())
     }
 
-    fn post(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<HttpResponse, String> {
+    fn post(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Result<HttpResponse, String> {
         let mut req = ureq::post(url);
         for (k, v) in headers {
             req = req.set(k, v);

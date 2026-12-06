@@ -202,7 +202,13 @@ pub async fn set_media_credentials(
     clear_sgdb: bool,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        set_media_credentials_sync(igdb_client_id, igdb_client_secret, steam_grid_db_api_key, clear_igdb, clear_sgdb)
+        set_media_credentials_sync(
+            igdb_client_id,
+            igdb_client_secret,
+            steam_grid_db_api_key,
+            clear_igdb,
+            clear_sgdb,
+        )
     })
     .await
     .map_err(|err| err.to_string())?
@@ -216,29 +222,51 @@ pub async fn search_steam_matches(query: String) -> Result<Vec<SteamSearchHit>, 
 }
 
 #[tauri::command]
-pub async fn search_media_matches(query: String, provider: String) -> Result<Vec<MediaSearchHit>, String> {
+pub async fn search_media_matches(
+    query: String,
+    provider: String,
+) -> Result<Vec<MediaSearchHit>, String> {
     tauri::async_runtime::spawn_blocking(move || search_media_matches_sync(query, provider))
         .await
         .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub async fn resolve_game_media(unique_id: String, name: String, steam_app_id: String) -> Result<serde_json::Value, String> {
-    tauri::async_runtime::spawn_blocking(move || resolve_media_for_game(&unique_id, &name, &steam_app_id, false))
-        .await
-        .map_err(|err| err.to_string())?
+pub async fn resolve_game_media(
+    unique_id: String,
+    name: String,
+    steam_app_id: String,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        resolve_media_for_game(&unique_id, &name, &steam_app_id, false)
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub async fn rescan_game_media(unique_id: String, name: String, steam_app_id: String) -> Result<serde_json::Value, String> {
-    tauri::async_runtime::spawn_blocking(move || resolve_media_for_game(&unique_id, &name, &steam_app_id, true))
-        .await
-        .map_err(|err| err.to_string())?
+pub async fn rescan_game_media(
+    unique_id: String,
+    name: String,
+    steam_app_id: String,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        resolve_media_for_game(&unique_id, &name, &steam_app_id, true)
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub async fn save_game_override(unique_id: String, title: String, provider: String, match_id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || save_game_override_sync(unique_id, title, provider, match_id))
-        .await
-        .map_err(|err| err.to_string())?
+pub async fn save_game_override(
+    unique_id: String,
+    title: String,
+    provider: String,
+    match_id: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        save_game_override_sync(unique_id, title, provider, match_id)
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }

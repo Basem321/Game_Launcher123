@@ -41,9 +41,9 @@ impl EmulatorDetector {
     }
 
     pub fn is_trusted_app_id(app_id: Option<&str>) -> bool {
-        app_id
-            .map(str::trim)
-            .is_some_and(|value| !value.is_empty() && value != "480" && value.parse::<u64>().is_ok_and(|id| id > 0))
+        app_id.map(str::trim).is_some_and(|value| {
+            !value.is_empty() && value != "480" && value.parse::<u64>().is_ok_and(|id| id > 0)
+        })
     }
 }
 
@@ -57,7 +57,9 @@ mod tests {
     use serde::Deserialize;
 
     #[derive(Deserialize)]
-    struct Fixture { cases: Vec<Case> }
+    struct Fixture {
+        cases: Vec<Case>,
+    }
     #[derive(Deserialize)]
     struct Case {
         file: String,
@@ -70,12 +72,25 @@ mod tests {
 
     #[test]
     fn emulator_indicators_match_csharp_fixture() {
-        let fixture: Fixture = serde_json::from_str(include_str!("../../../tests/fixtures/emulator_detection.json")).unwrap();
+        let fixture: Fixture = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/emulator_detection.json"
+        ))
+        .unwrap();
         for case in fixture.cases {
-            assert_eq!(EmulatorDetector::is_config_file(&case.file), case.detected, "{}", case.file);
+            assert_eq!(
+                EmulatorDetector::is_config_file(&case.file),
+                case.detected,
+                "{}",
+                case.file
+            );
             let app_id = EmulatorDetector::read_app_id(&case.file, &case.content);
             assert_eq!(app_id, case.app_id, "{}", case.file);
-            assert_eq!(EmulatorDetector::is_trusted_app_id(app_id.as_deref()), case.trusted, "{}", case.file);
+            assert_eq!(
+                EmulatorDetector::is_trusted_app_id(app_id.as_deref()),
+                case.trusted,
+                "{}",
+                case.file
+            );
         }
     }
 }

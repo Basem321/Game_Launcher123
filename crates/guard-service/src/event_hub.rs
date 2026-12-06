@@ -20,7 +20,10 @@ impl EventHub {
     }
 
     pub(crate) fn unsubscribe(&self, id: u64) {
-        self.subscribers.lock().unwrap().retain(|(existing, _)| *existing != id);
+        self.subscribers
+            .lock()
+            .unwrap()
+            .retain(|(existing, _)| *existing != id);
     }
 
     pub(crate) fn subscriber_count(&self) -> usize {

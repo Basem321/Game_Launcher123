@@ -1,10 +1,10 @@
-﻿//! Core data models matching C# `library.json`, `ItemConfig`, and `settings.json` schemas.
+//! Core data models matching C# `library.json`, `ItemConfig`, and `settings.json` schemas.
 
 use crate::naming::{NameCleaner, NameNormalizer};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
-use std::path::Path;
 use serde_json::{Map, Value};
+use std::path::Path;
 
 /// Matches C# `RadialLauncher.Core.Models.DetectedGame` (`library.json` schema).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +31,11 @@ pub struct DetectedGame {
 impl DetectedGame {
     /// Mirrors C# `DetectedGame.GetMediaLookupName` for local folder discoveries.
     pub fn get_media_lookup_name(&self) -> &str {
-        if let Some(raw) = self.raw_name.as_deref().filter(|value| !value.trim().is_empty()) {
+        if let Some(raw) = self
+            .raw_name
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+        {
             return raw;
         }
         if self.source.eq_ignore_ascii_case("FolderScan") {
@@ -42,7 +46,10 @@ impl DetectedGame {
                 return folder;
             }
             if self.launch_target.to_ascii_lowercase().ends_with(".lnk") {
-                if let Some(stem) = Path::new(&self.launch_target).file_stem().and_then(|v| v.to_str()) {
+                if let Some(stem) = Path::new(&self.launch_target)
+                    .file_stem()
+                    .and_then(|v| v.to_str())
+                {
                     if display_matches(stem, &self.name) {
                         return stem;
                     }
@@ -181,8 +188,14 @@ impl Serialize for LauncherSettings {
         S: Serializer,
     {
         let mut state = serializer.serialize_map(Some(17 + self.extra.len()))?;
-        state.serialize_entry("IgdbCredentialsConfigured", &self.igdb_credentials_configured)?;
-        state.serialize_entry("SteamGridDbKeyConfigured", &self.steam_grid_db_key_configured)?;
+        state.serialize_entry(
+            "IgdbCredentialsConfigured",
+            &self.igdb_credentials_configured,
+        )?;
+        state.serialize_entry(
+            "SteamGridDbKeyConfigured",
+            &self.steam_grid_db_key_configured,
+        )?;
         state.serialize_entry("IgdbClientId", &self.igdb_client_id)?;
         state.serialize_entry("MediaProxyUrl", &self.media_proxy_url)?;
         state.serialize_entry("SoundsEnabled", &self.sounds_enabled)?;
@@ -193,8 +206,14 @@ impl Serialize for LauncherSettings {
         state.serialize_entry("MascotAnimationEnabled", &self.mascot_animation_enabled)?;
         state.serialize_entry("MascotEasterEggVoice", &self.mascot_easter_egg_voice)?;
         state.serialize_entry("GameGuardEnabled", &self.game_guard_enabled)?;
-        state.serialize_entry("IgdbClientSecretEncrypted", &self.igdb_client_secret_encrypted)?;
-        state.serialize_entry("SteamGridDbApiKeyEncrypted", &self.steam_grid_db_api_key_encrypted)?;
+        state.serialize_entry(
+            "IgdbClientSecretEncrypted",
+            &self.igdb_client_secret_encrypted,
+        )?;
+        state.serialize_entry(
+            "SteamGridDbApiKeyEncrypted",
+            &self.steam_grid_db_api_key_encrypted,
+        )?;
         state.serialize_entry("HasMediaProxy", &self.has_media_proxy())?;
         state.serialize_entry("HasIgdbCredentials", &self.has_igdb_credentials)?;
         state.serialize_entry("HasSteamGridDbKey", &self.has_steam_grid_db_key)?;
@@ -227,9 +246,10 @@ impl LauncherSettings {
             && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https");
         valid_scheme
             && rest.starts_with("//")
-            && rest[2..].split(['/', '?', '#']).next().is_some_and(|host| {
-                !host.is_empty() && !host.chars().any(char::is_whitespace)
-            })
+            && rest[2..]
+                .split(['/', '?', '#'])
+                .next()
+                .is_some_and(|host| !host.is_empty() && !host.chars().any(char::is_whitespace))
     }
 }
 

@@ -31,7 +31,11 @@ impl GuardEngine {
         }
         log_msg(
             &self.paths.log_file,
-            &format!("GUARD OFF: session={} rollback_errs={}", journal.session_id, errs.len()),
+            &format!(
+                "GUARD OFF: session={} rollback_errs={}",
+                journal.session_id,
+                errs.len()
+            ),
         );
         errs
     }
@@ -40,9 +44,9 @@ impl GuardEngine {
     /// engine's failure path so a partially applied action is undone at once.
     pub(super) fn restore_change(&self, change: &JournalChange) -> Result<(), String> {
         match change {
-            JournalChange::ProcessSuspended { pid, start_time, .. } => {
-                process::resume_pid(*pid, *start_time)
-            }
+            JournalChange::ProcessSuspended {
+                pid, start_time, ..
+            } => process::resume_pid(*pid, *start_time),
             JournalChange::QosPolicy { name } => qos::remove_throttle(name),
             JournalChange::Registry {
                 key,
@@ -50,9 +54,11 @@ impl GuardEngine {
                 original,
                 key_created,
             } => registry::set_or_restore_hklm_dword(key, value, *original, *key_created),
-            JournalChange::Service { name, original_start, was_running } => {
-                services::restore_service(name, *original_start, *was_running)
-            }
+            JournalChange::Service {
+                name,
+                original_start,
+                was_running,
+            } => services::restore_service(name, *original_start, *was_running),
         }
     }
 
@@ -70,7 +76,10 @@ impl GuardEngine {
         let game_exe = journal.game.exe.clone();
 
         if let Some(started) = self.session_started {
-            let session_ms = now.duration_since(started).as_millis().min(u64::MAX as u128) as u64;
+            let session_ms = now
+                .duration_since(started)
+                .as_millis()
+                .min(u64::MAX as u128) as u64;
             if rollback_triggers::session_ttl_elapsed(session_ms) {
                 log_msg(
                     &self.paths.log_file,
@@ -84,7 +93,10 @@ impl GuardEngine {
         let Some(last_seen) = self.agent_last_seen else {
             return Vec::new();
         };
-        let elapsed_ms = now.duration_since(last_seen).as_millis().min(u64::MAX as u128) as u64;
+        let elapsed_ms = now
+            .duration_since(last_seen)
+            .as_millis()
+            .min(u64::MAX as u128) as u64;
         if !rollback_triggers::agent_timeout_elapsed(elapsed_ms) {
             return Vec::new();
         }
@@ -120,7 +132,4 @@ impl GuardEngine {
         }
         self.rollback_active()
     }
-
-
 }
-

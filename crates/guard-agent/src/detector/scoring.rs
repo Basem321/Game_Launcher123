@@ -1,4 +1,4 @@
-﻿use crate::library::KnownGames;
+use crate::library::KnownGames;
 use crate::nt_path::nt_path_to_win32;
 use crate::scorer::DetectionSignals;
 use radial_core::guard::{ProtectedContext, ProtectedList};
@@ -64,8 +64,12 @@ pub(super) fn best_candidate(
             continue;
         }
         let normalized = ProtectedList::normalize_name(&process.exe_name);
-        if ProtectedList::is_protected_exe(&normalized, None, Some(*pid), &ProtectedContext::default())
-        {
+        if ProtectedList::is_protected_exe(
+            &normalized,
+            None,
+            Some(*pid),
+            &ProtectedContext::default(),
+        ) {
             continue;
         }
         let mut signals = DetectionSignals {
@@ -90,9 +94,9 @@ pub(super) fn best_candidate(
         if score < threshold {
             continue;
         }
-        let is_better = best
-            .as_ref()
-            .is_none_or(|(best_pid, _, best_score)| score > *best_score || (score == *best_score && pid < best_pid));
+        let is_better = best.as_ref().is_none_or(|(best_pid, _, best_score)| {
+            score > *best_score || (score == *best_score && pid < best_pid)
+        });
         if is_better {
             best = Some((*pid, process.exe_name.clone(), score));
         }
@@ -195,9 +199,9 @@ fn is_anti_cheat(exe: &str) -> bool {
 
 /// Checks whether a live process has a Direct3D/Vulkan runtime loaded.
 pub(super) fn graphics_dll_loaded(pid: u32) -> bool {
-    let Ok(snapshot) = (unsafe {
-        CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid)
-    }) else {
+    let Ok(snapshot) =
+        (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid) })
+    else {
         return false;
     };
     let mut entry = MODULEENTRY32W {

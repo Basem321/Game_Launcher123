@@ -97,4 +97,3 @@ pub(super) fn update_group_launch_log(root: &mut serde_json::Value, label: &str,
         months.insert(month.to_owned(), serde_json::json!(count + 1.0));
     }
 }
-

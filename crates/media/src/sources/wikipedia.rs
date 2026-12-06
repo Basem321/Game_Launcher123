@@ -52,12 +52,20 @@ pub fn resolve_wikipedia(
             continue;
         }
         let media = MediaResult {
-            title: if title.is_empty() { raw_name.to_owned() } else { title.to_owned() },
+            title: if title.is_empty() {
+                raw_name.to_owned()
+            } else {
+                title.to_owned()
+            },
             source: String::from("Wikipedia"),
             description: extract.to_owned(),
             hero_url: img.to_owned(),
             poster_url: img.to_owned(),
-            image_source: if img.is_empty() { String::new() } else { String::from("Wikipedia") },
+            image_source: if img.is_empty() {
+                String::new()
+            } else {
+                String::from("Wikipedia")
+            },
             video_source: String::from("none"),
             ..Default::default()
         };

@@ -1,7 +1,10 @@
 use super::library_wheel::is_shell_target;
 use std::path::Path;
 
-pub(super) fn franchise_item_value(item: &serde_json::Value, base: &Path) -> Option<serde_json::Value> {
+pub(super) fn franchise_item_value(
+    item: &serde_json::Value,
+    base: &Path,
+) -> Option<serde_json::Value> {
     let raw_path = json_string(item, &["path", "launchTarget"]).unwrap_or_default();
     let path = resolve_config_path(base, raw_path.trim());
     let exe_path = json_string(item, &["exePath"])
@@ -153,7 +156,10 @@ pub(super) fn manual_id(path: &str, name: &str) -> String {
     format!("Manual_{}", if slug.is_empty() { "Game" } else { &slug })
 }
 
-pub(super) fn json_value<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+pub(super) fn json_value<'a>(
+    value: &'a serde_json::Value,
+    key: &str,
+) -> Option<&'a serde_json::Value> {
     value
         .as_object()?
         .iter()

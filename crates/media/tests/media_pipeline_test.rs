@@ -55,7 +55,12 @@ impl HttpTransport for MockTransport {
         self.take_matching(url)
     }
 
-    fn post(&self, url: &str, _headers: &[(&str, &str)], _body: &str) -> Result<HttpResponse, String> {
+    fn post(
+        &self,
+        url: &str,
+        _headers: &[(&str, &str)],
+        _body: &str,
+    ) -> Result<HttpResponse, String> {
         self.take_matching(url)
     }
 }
@@ -90,9 +95,19 @@ fn round_trips_csharp_cache_schemas() {
     let loaded_media = load_media_cache(&paths.cache_file, &clock);
     assert_eq!(loaded_media.get("GameOne").unwrap().app_id, "100001");
     let loaded_ov = load_overrides(&paths.overrides_file);
-    assert_eq!(loaded_ov.get("FolderScan_GameOne").unwrap().igdb_game_id, "200002");
+    assert_eq!(
+        loaded_ov.get("FolderScan_GameOne").unwrap().igdb_game_id,
+        "200002"
+    );
     let loaded_res = load_resolution_cache(&paths.resolution_cache_file, &clock);
-    assert_eq!(loaded_res.get("FolderScan_GameOne").unwrap().app_id.as_deref(), Some("100001"));
+    assert_eq!(
+        loaded_res
+            .get("FolderScan_GameOne")
+            .unwrap()
+            .app_id
+            .as_deref(),
+        Some("100001")
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -146,16 +161,30 @@ fn skips_missing_keys_and_enforces_igdb_rate_limit_and_backoff() {
 
     // Missing keys -> skips Proxy, IGDB, SGDB quietly and hits Local fallback
     let sleep_noop = |ms: i64| clock.advance_ms(ms);
-    let mut resolver = MediaResolver::load(paths.clone(), MediaCredentials::default(), &clock, &transport, &sleep_noop);
+    let mut resolver = MediaResolver::load(
+        paths.clone(),
+        MediaCredentials::default(),
+        &clock,
+        &transport,
+        &sleep_noop,
+    );
     let res = resolver.resolve("FS_1", "Game One", None);
     assert_eq!(res.source, "Local");
     let log = fs::read_to_string(&paths.log_file).unwrap();
     assert!(log.contains("skipped: missing key"));
 
     // IGDB with 429 backoff + 4 req/s spacing (250ms)
-    transport.push_post("oauth2/token", 200, r#"{"access_token":"tok","expires_in":3600}"#);
+    transport.push_post(
+        "oauth2/token",
+        200,
+        r#"{"access_token":"tok","expires_in":3600}"#,
+    );
     transport.push_post("api.igdb.com/v4/games", 429, "");
-    transport.push_post("api.igdb.com/v4/games", 200, r#"[{"id":7,"name":"Game Two","cover":{"image_id":"c1"}}]"#);
+    transport.push_post(
+        "api.igdb.com/v4/games",
+        200,
+        r#"[{"id":7,"name":"Game Two","cover":{"image_id":"c1"}}]"#,
+    );
 
     resolver.on_credentials_changed(MediaCredentials {
         igdb_client_id: "id".into(),
@@ -174,7 +203,9 @@ fn skips_missing_keys_and_enforces_igdb_rate_limit_and_backoff() {
 fn required_title_cases_and_title_sanity() {
     // 1. TLauncher extracts "Minecraft" from parentheses
     let tl_candidates = NameCandidateGenerator::generate(Some("TLauncher (Minecraft)"), 6);
-    assert!(tl_candidates.iter().any(|c| c.name.eq_ignore_ascii_case("Minecraft")));
+    assert!(tl_candidates
+        .iter()
+        .any(|c| c.name.eq_ignore_ascii_case("Minecraft")));
 
     // 2. Yharnam Together resolves "Bloodborne" via override/mocked lookup
     let dir = test_dir("yharnam");
@@ -182,10 +213,20 @@ fn required_title_cases_and_title_sanity() {
     let paths = MediaPaths::from_dir(dir.clone());
     let clock = FakeClock::new(1_700_000_000_000);
     let transport = MockTransport::default();
-    transport.push_get("storesearch", 200, r#"{"items":[{"id":999999,"name":"Bloodborne"}]}"#);
+    transport.push_get(
+        "storesearch",
+        200,
+        r#"{"items":[{"id":999999,"name":"Bloodborne"}]}"#,
+    );
     transport.push_get("appdetails", 200, r#"{"999999":{"success":true,"data":{"name":"Bloodborne","short_description":"Action RPG"}}}"#);
     let sleep_noop = |_: i64| {};
-    let mut resolver = MediaResolver::load(paths, MediaCredentials::default(), &clock, &transport, &sleep_noop);
+    let mut resolver = MediaResolver::load(
+        paths,
+        MediaCredentials::default(),
+        &clock,
+        &transport,
+        &sleep_noop,
+    );
     let mut ov = HashMap::new();
     ov.insert(
         "FS_yharnam".into(),
@@ -203,7 +244,9 @@ fn required_title_cases_and_title_sanity() {
 
     // 3. TitleSanity rejects version-hex and GUID titles
     assert!(!TitleSanity::is_sane_name(Some("version-a1b2c3d4e5")));
-    assert!(!TitleSanity::is_sane_name(Some("3f2504e0-4f89-11d3-9a0c-0305e82c3301")));
+    assert!(!TitleSanity::is_sane_name(Some(
+        "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+    )));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -215,9 +258,17 @@ fn igdb_selects_best_score_joins_genres_escapes_backslash_and_refreshes_401() {
 
     let clock = FakeClock::new(1_700_000_000_000);
     let transport = MockTransport::default();
-    transport.push_post("oauth2/token", 200, r#"{"access_token":"tok1","expires_in":3600}"#);
+    transport.push_post(
+        "oauth2/token",
+        200,
+        r#"{"access_token":"tok1","expires_in":3600}"#,
+    );
     transport.push_post("v4/games", 401, r#"{"message":"expired"}"#);
-    transport.push_post("oauth2/token", 200, r#"{"access_token":"tok2","expires_in":3600}"#);
+    transport.push_post(
+        "oauth2/token",
+        200,
+        r#"{"access_token":"tok2","expires_in":3600}"#,
+    );
     transport.push_post(
         "v4/games",
         200,
@@ -235,7 +286,16 @@ fn igdb_selects_best_score_joins_genres_escapes_backslash_and_refreshes_401() {
     let mut state = IgdbClientState::default();
     let candidates = NameCandidateGenerator::generate(Some(r"Game\One"), 3);
     let sleep_noop = |_: i64| {};
-    let outcome = resolve_igdb(r"Game\One", None, &candidates, &creds, &mut state, &clock, &sleep_noop, &transport);
+    let outcome = resolve_igdb(
+        r"Game\One",
+        None,
+        &candidates,
+        &creds,
+        &mut state,
+        &clock,
+        &sleep_noop,
+        &transport,
+    );
     match outcome {
         SourceOutcome::Found(media) => {
             assert_eq!(media.igdb_game_id, "2");
@@ -244,7 +304,10 @@ fn igdb_selects_best_score_joins_genres_escapes_backslash_and_refreshes_401() {
         other => panic!("expected Found, got {other:?}"),
     }
     let calls = transport.calls.lock().unwrap();
-    assert_eq!(calls.iter().filter(|u| u.contains("oauth2/token")).count(), 2);
+    assert_eq!(
+        calls.iter().filter(|u| u.contains("oauth2/token")).count(),
+        2
+    );
     assert_eq!(
         radial_media::sources::igdb::escape_igdb_query(r#"Game\One "Two""#),
         r#"Game\\One \"Two\""#

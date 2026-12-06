@@ -108,9 +108,9 @@ impl Catalog {
     /// Finds a catalog entry matching `kind` and case-insensitive `target` (with/without `.exe`).
     pub fn find(&self, kind: CatalogEntryKind, target: &str) -> Option<&CatalogEntry> {
         let want = super::protected::ProtectedList::normalize_name(target);
-        self.entries
-            .iter()
-            .find(|e| e.kind == kind && super::protected::ProtectedList::normalize_name(&e.target) == want)
+        self.entries.iter().find(|e| {
+            e.kind == kind && super::protected::ProtectedList::normalize_name(&e.target) == want
+        })
     }
 
     /// Returns all registry policy entries defined in the catalog.

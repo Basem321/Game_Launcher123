@@ -14,7 +14,10 @@ const MAX_EXPANDED_STRING_UNITS: u32 = 32_768;
 const MAX_SUBKEY_NAME_UNITS: usize = 32_768;
 
 pub fn to_wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    OsStr::new(s)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 pub fn read_hklm_string(subkey: &str, value_name: &str) -> Option<String> {
@@ -28,13 +31,16 @@ pub fn read_hkcu_string(subkey: &str, value_name: &str) -> Option<String> {
 pub fn read_reg_dword(root: HKEY, subkey: &str, value_name: &str) -> Option<u32> {
     let sk_w = to_wide(subkey);
     let mut hkey = HKEY::default();
-    if unsafe { RegOpenKeyExW(root, PCWSTR(sk_w.as_ptr()), Some(0), KEY_READ, &mut hkey) }.is_err() {
+    if unsafe { RegOpenKeyExW(root, PCWSTR(sk_w.as_ptr()), Some(0), KEY_READ, &mut hkey) }.is_err()
+    {
         return None;
     }
     struct KeyGuard(HKEY);
     impl Drop for KeyGuard {
         fn drop(&mut self) {
-            unsafe { let _ = RegCloseKey(self.0); }
+            unsafe {
+                let _ = RegCloseKey(self.0);
+            }
         }
     }
     let _g = KeyGuard(hkey);
@@ -65,13 +71,16 @@ pub fn read_reg_dword(root: HKEY, subkey: &str, value_name: &str) -> Option<u32>
 pub fn read_reg_string(root: HKEY, subkey: &str, value_name: &str) -> Option<String> {
     let sk_w = to_wide(subkey);
     let mut hkey = HKEY::default();
-    if unsafe { RegOpenKeyExW(root, PCWSTR(sk_w.as_ptr()), Some(0), KEY_READ, &mut hkey) }.is_err() {
+    if unsafe { RegOpenKeyExW(root, PCWSTR(sk_w.as_ptr()), Some(0), KEY_READ, &mut hkey) }.is_err()
+    {
         return None;
     }
     struct KeyGuard(HKEY);
     impl Drop for KeyGuard {
         fn drop(&mut self) {
-            unsafe { let _ = RegCloseKey(self.0); }
+            unsafe {
+                let _ = RegCloseKey(self.0);
+            }
         }
     }
     let _g = KeyGuard(hkey);
@@ -137,9 +146,8 @@ fn expand_environment_strings(value: &str) -> Option<String> {
     }
 
     let mut expanded = vec![0u16; required as usize];
-    let written = unsafe {
-        ExpandEnvironmentStringsW(PCWSTR(source.as_ptr()), Some(&mut expanded))
-    };
+    let written =
+        unsafe { ExpandEnvironmentStringsW(PCWSTR(source.as_ptr()), Some(&mut expanded)) };
     if written == 0 || written > expanded.len() as u32 {
         return None;
     }
@@ -152,13 +160,16 @@ pub fn enum_subkeys(root: HKEY, subkey: &str) -> Vec<String> {
     let mut out = Vec::new();
     let sk_w = to_wide(subkey);
     let mut hkey = HKEY::default();
-    if unsafe { RegOpenKeyExW(root, PCWSTR(sk_w.as_ptr()), Some(0), KEY_READ, &mut hkey) }.is_err() {
+    if unsafe { RegOpenKeyExW(root, PCWSTR(sk_w.as_ptr()), Some(0), KEY_READ, &mut hkey) }.is_err()
+    {
         return out;
     }
     struct KeyGuard(HKEY);
     impl Drop for KeyGuard {
         fn drop(&mut self) {
-            unsafe { let _ = RegCloseKey(self.0); }
+            unsafe {
+                let _ = RegCloseKey(self.0);
+            }
         }
     }
     let _g = KeyGuard(hkey);
@@ -188,7 +199,9 @@ pub fn enum_subkeys(root: HKEY, subkey: &str) -> Vec<String> {
             RegistryEnumStep::GrowBuffer if capacity < MAX_SUBKEY_NAME_UNITS => {
                 capacity = (capacity.saturating_mul(2)).min(MAX_SUBKEY_NAME_UNITS);
             }
-            RegistryEnumStep::GrowBuffer | RegistryEnumStep::Done | RegistryEnumStep::Error => break,
+            RegistryEnumStep::GrowBuffer | RegistryEnumStep::Done | RegistryEnumStep::Error => {
+                break
+            }
         }
     }
     out
@@ -217,13 +230,24 @@ fn registry_enum_step(status: WIN32_ERROR) -> RegistryEnumStep {
 #[cfg(test)]
 mod tests {
     use super::{registry_enum_step, RegistryEnumStep};
-    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, WIN32_ERROR};
+    use windows::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, WIN32_ERROR,
+    };
 
     #[test]
     fn registry_enumeration_retries_larger_buffers_and_stops_only_at_end_or_error() {
         assert_eq!(registry_enum_step(WIN32_ERROR(0)), RegistryEnumStep::Entry);
-        assert_eq!(registry_enum_step(ERROR_MORE_DATA), RegistryEnumStep::GrowBuffer);
-        assert_eq!(registry_enum_step(ERROR_NO_MORE_ITEMS), RegistryEnumStep::Done);
-        assert_eq!(registry_enum_step(ERROR_ACCESS_DENIED), RegistryEnumStep::Error);
+        assert_eq!(
+            registry_enum_step(ERROR_MORE_DATA),
+            RegistryEnumStep::GrowBuffer
+        );
+        assert_eq!(
+            registry_enum_step(ERROR_NO_MORE_ITEMS),
+            RegistryEnumStep::Done
+        );
+        assert_eq!(
+            registry_enum_step(ERROR_ACCESS_DENIED),
+            RegistryEnumStep::Error
+        );
     }
 }

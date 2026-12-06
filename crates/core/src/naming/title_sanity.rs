@@ -11,20 +11,38 @@ impl TitleSanity {
             return false;
         }
         const GENERIC: &[&str] = &[
-            "game", "bin", "win64", "win32", "x64", "x86", "release", "build", "dist",
-            "launcher", "player", "client", "shipping", "demo", "test", "data", "app",
+            "game", "bin", "win64", "win32", "x64", "x86", "release", "build", "dist", "launcher",
+            "player", "client", "shipping", "demo", "test", "data", "app",
         ];
-        !value.split(' ').filter(|word| !word.is_empty()).any(|word| GENERIC.contains(&word.trim_matches(['.', '_', '-']).to_ascii_lowercase().as_str()))
+        !value
+            .split(' ')
+            .filter(|word| !word.is_empty())
+            .any(|word| {
+                GENERIC.contains(
+                    &word
+                        .trim_matches(['.', '_', '-'])
+                        .to_ascii_lowercase()
+                        .as_str(),
+                )
+            })
     }
 
-    pub fn first_sane<'a>(candidates: impl IntoIterator<Item = Option<&'a str>>) -> Option<&'a str> {
-        candidates.into_iter().flatten().find(|candidate| Self::is_sane_name(Some(candidate))).map(str::trim)
+    pub fn first_sane<'a>(
+        candidates: impl IntoIterator<Item = Option<&'a str>>,
+    ) -> Option<&'a str> {
+        candidates
+            .into_iter()
+            .flatten()
+            .find(|candidate| Self::is_sane_name(Some(candidate)))
+            .map(str::trim)
     }
 }
 
 fn is_version_hash(value: &str) -> bool {
     let lower = value.trim().to_ascii_lowercase();
-    let Some(rest) = lower.strip_prefix("version") else { return false };
+    let Some(rest) = lower.strip_prefix("version") else {
+        return false;
+    };
     let hash = rest.trim_start_matches(['-', '_', '.', ' ']);
     hash.len() >= 6 && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -65,15 +83,27 @@ mod tests {
     use serde::Deserialize;
 
     #[derive(Deserialize)]
-    struct Fixture { cases: Vec<Case> }
+    struct Fixture {
+        cases: Vec<Case>,
+    }
     #[derive(Deserialize)]
-    struct Case { input: Option<String>, expected: bool }
+    struct Case {
+        input: Option<String>,
+        expected: bool,
+    }
 
     #[test]
     fn title_sanity_matches_csharp_fixture() {
-        let fixture: Fixture = serde_json::from_str(include_str!("../../../../tests/fixtures/title_sanity.json")).unwrap();
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("../../../../tests/fixtures/title_sanity.json"))
+                .unwrap();
         for case in fixture.cases {
-            assert_eq!(TitleSanity::is_sane_name(case.input.as_deref()), case.expected, "{:?}", case.input);
+            assert_eq!(
+                TitleSanity::is_sane_name(case.input.as_deref()),
+                case.expected,
+                "{:?}",
+                case.input
+            );
         }
     }
 }

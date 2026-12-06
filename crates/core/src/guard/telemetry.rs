@@ -116,9 +116,7 @@ pub fn analyze_bufferbloat(
                 .map(|e| format!(" under single stream ({e})"))
                 .unwrap_or_default()
         ),
-        suggestion: Some(
-            "Enable SQM/QoS on router or cap background download rate".into(),
-        ),
+        suggestion: Some("Enable SQM/QoS on router or cap background download rate".into()),
     }
 }
 
@@ -167,12 +165,20 @@ mod tests {
             Some(40.0),
             Some(120.0),
             &[
-                (5000, "VALORANT-Win64-Shipping.exe".into(), 2_000_000, 500_000),
+                (
+                    5000,
+                    "VALORANT-Win64-Shipping.exe".into(),
+                    2_000_000,
+                    500_000,
+                ),
                 (6000, "Discord.exe".into(), 800_000, 300_000),
             ],
             Some("VALORANT-Win64-Shipping.exe"),
         );
-        assert!(matches!(res.kind, BufferbloatKind::RouterBufferbloat { .. }));
+        assert!(matches!(
+            res.kind,
+            BufferbloatKind::RouterBufferbloat { .. }
+        ));
     }
 
     #[test]

@@ -7,16 +7,14 @@ use radial_ipc::pipe_server::{
     build_user_pipe_sddl, run_overlapped_accept_loop, OverlappedPipeStream,
 };
 use radial_ipc::{
-    read_request_frame, write_frame, MAX_FRAME_BYTES, PIPE_NAME, PROTOCOL_VERSION, Request,
-    Response,
+    read_request_frame, write_frame, Request, Response, MAX_FRAME_BYTES, PIPE_NAME,
+    PROTOCOL_VERSION,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use windows::core::PWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::Security::{
-    GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
-};
+use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Pipes::GetNamedPipeClientProcessId;
 use windows::Win32::System::Threading::{
     OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
@@ -90,7 +88,10 @@ fn handle_client(
     };
 
     if let Err(reason) = verify_client_exe(client_pid, &install_dir) {
-        log_msg(&log_path, &format!("Rejected IPC client PID {client_pid}: {reason}"));
+        log_msg(
+            &log_path,
+            &format!("Rejected IPC client PID {client_pid}: {reason}"),
+        );
         let _ = write_frame(
             &mut stream,
             &Response::Error {
@@ -165,12 +166,20 @@ fn verify_client_exe(pid: u32, install_dir: &str) -> Result<(), String> {
     let mut buf = vec![0u16; 1024];
     let mut len = buf.len() as u32;
     let ok = unsafe {
-        QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+        QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
     };
-    unsafe { let _ = CloseHandle(handle); }
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
     ok.map_err(|e| format!("QueryFullProcessImageNameW failed: {e}"))?;
 
-    let client_path = ProtectedList::normalize_path(&String::from_utf16_lossy(&buf[..len as usize]));
+    let client_path =
+        ProtectedList::normalize_path(&String::from_utf16_lossy(&buf[..len as usize]));
     let mut allowed_dir = ProtectedList::normalize_path(install_dir);
     if !allowed_dir.ends_with('/') {
         allowed_dir.push('/');
@@ -191,7 +200,9 @@ fn client_is_elevated(pid: u32) -> Result<bool, String> {
         .map_err(|e| format!("OpenProcess({pid}) failed: {e}"))?;
     let mut token = HANDLE::default();
     if let Err(error) = unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } {
-        unsafe { let _ = CloseHandle(process); }
+        unsafe {
+            let _ = CloseHandle(process);
+        }
         return Err(format!("OpenProcessToken({pid}) failed: {error}"));
     }
 

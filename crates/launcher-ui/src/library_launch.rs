@@ -96,7 +96,11 @@ pub(super) fn launch_game_sync(
     Ok(())
 }
 
-pub(super) fn resolve_guard_exe_path(exe_path: &str, launch_target: &str, unique_id: &str) -> String {
+pub(super) fn resolve_guard_exe_path(
+    exe_path: &str,
+    launch_target: &str,
+    unique_id: &str,
+) -> String {
     if !exe_path.trim().is_empty() {
         return exe_path.trim().to_owned();
     }
@@ -118,7 +122,10 @@ pub(super) fn resolve_guard_exe_path(exe_path: &str, launch_target: &str, unique
 
 #[tauri::command]
 
-pub(super) fn open_game_location_sync(launch_target: String, exe_path: String) -> Result<(), String> {
+pub(super) fn open_game_location_sync(
+    launch_target: String,
+    exe_path: String,
+) -> Result<(), String> {
     let target = if exe_path.trim().is_empty() {
         launch_target.trim()
     } else {
@@ -274,5 +281,3 @@ pub(super) fn is_shell_target(target: &str) -> bool {
     .any(|prefix| value.starts_with(prefix))
         || value.contains("://")
 }
-
-

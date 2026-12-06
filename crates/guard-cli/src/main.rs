@@ -1,7 +1,7 @@
 //! Small CLI client (`on`, `off`, `status`, `dry-run`) talking to `RadialGuard` over Named Pipe.
 
 use radial_ipc::pipe_server::open_pipe_client;
-use radial_ipc::{read_frame, write_frame, PIPE_NAME, Request, RequestEnvelope, Response};
+use radial_ipc::{read_frame, write_frame, Request, RequestEnvelope, Response, PIPE_NAME};
 use std::process;
 
 fn main() {

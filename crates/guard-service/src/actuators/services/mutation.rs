@@ -10,16 +10,16 @@ use windows::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DOES_NOT_EXIST,
     ERROR_SERVICE_NOT_ACTIVE,
 };
-use windows::Win32::System::Services::{
-    ChangeServiceConfig2W, ChangeServiceConfigW, ControlService, OpenSCManagerW, OpenServiceW,
-    StartServiceW, SC_MANAGER_CONNECT, SERVICE_CHANGE_CONFIG,
-    SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONTROL_STOP,
-    SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DISABLED, SERVICE_ERROR, SERVICE_NO_CHANGE,
-    SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_STATUS,
-    SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOPPED, SC_HANDLE,
-};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegOpenKeyExW, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE,
+};
+use windows::Win32::System::Services::{
+    ChangeServiceConfig2W, ChangeServiceConfigW, ControlService, OpenSCManagerW, OpenServiceW,
+    StartServiceW, SC_HANDLE, SC_MANAGER_CONNECT, SERVICE_CHANGE_CONFIG,
+    SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONTROL_STOP, SERVICE_DELAYED_AUTO_START_INFO,
+    SERVICE_DISABLED, SERVICE_ERROR, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS,
+    SERVICE_RUNNING, SERVICE_START, SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP,
+    SERVICE_STOPPED,
 };
 /// Waits until `svc` reports `STOPPED`, returning `false` if the deadline passes first.
 fn wait_for_stopped(svc: SC_HANDLE, deadline: Instant) -> Result<bool, String> {
@@ -35,7 +35,9 @@ fn wait_for_stopped(svc: SC_HANDLE, deadline: Instant) -> Result<bool, String> {
             }
             Err(error) => {
                 if Instant::now() >= deadline {
-                    return Err(format!("service status unavailable while waiting for stop: {error}"));
+                    return Err(format!(
+                        "service status unavailable while waiting for stop: {error}"
+                    ));
                 }
             }
         }
@@ -46,7 +48,9 @@ fn wait_for_stopped(svc: SC_HANDLE, deadline: Instant) -> Result<bool, String> {
 /// Disables and stops `name` after checking dependents, returning the journal record.
 pub fn disable_and_stop(name: &str, snap: &ServiceSnapshot) -> Result<JournalChange, String> {
     if is_policy_only(name) {
-        return Err(format!("service {name} is policy-only; SCM access is forbidden"));
+        return Err(format!(
+            "service {name} is policy-only; SCM access is forbidden"
+        ));
     }
     if is_windows_update_service(name) && windows_update_in_progress()? {
         return Err(format!(
@@ -148,7 +152,9 @@ pub fn restore_service(
     };
     let _svc = ScmGuard(svc);
 
-    let needs_config = query_start_kind(svc).map(|cur| cur != original_start).unwrap_or(true);
+    let needs_config = query_start_kind(svc)
+        .map(|cur| cur != original_start)
+        .unwrap_or(true);
     if needs_config {
         let (start_type, delayed) = start_configuration(original_start);
 
@@ -195,18 +201,14 @@ pub fn restore_service(
                     Instant::now() >= deadline,
                 ) {
                     RestoreStep::Done => break,
-                    RestoreStep::Start => {
-                        match unsafe { StartServiceW(svc, None) } {
-                            Ok(()) => start_requested = true,
-                            Err(e) if e.code() == ERROR_SERVICE_ALREADY_RUNNING.into() => {
-                                start_requested = true;
-                            }
-                            Err(e) if e.code() == ERROR_SERVICE_DOES_NOT_EXIST.into() => {
-                                return Ok(())
-                            }
-                            Err(e) => return Err(format!("StartServiceW({name}) failed: {e}")),
+                    RestoreStep::Start => match unsafe { StartServiceW(svc, None) } {
+                        Ok(()) => start_requested = true,
+                        Err(e) if e.code() == ERROR_SERVICE_ALREADY_RUNNING.into() => {
+                            start_requested = true;
                         }
-                    }
+                        Err(e) if e.code() == ERROR_SERVICE_DOES_NOT_EXIST.into() => return Ok(()),
+                        Err(e) => return Err(format!("StartServiceW({name}) failed: {e}")),
+                    },
                     RestoreStep::Wait => thread::sleep(Duration::from_millis(200)),
                     RestoreStep::Failed(state) => {
                         return Err(format!(
@@ -259,11 +261,15 @@ fn windows_update_in_progress() -> Result<bool, String> {
             )
         };
         if result.is_ok() {
-            unsafe { let _ = RegCloseKey(hkey); }
+            unsafe {
+                let _ = RegCloseKey(hkey);
+            }
             return Ok(true);
         }
         if result != ERROR_FILE_NOT_FOUND {
-            return Err(format!("cannot inspect pending reboot key {key}: {result:?}"));
+            return Err(format!(
+                "cannot inspect pending reboot key {key}: {result:?}"
+            ));
         }
     }
     Ok(false)
@@ -292,7 +298,6 @@ fn restore_step(
         RestoreStep::Wait
     }
 }
-
 
 #[cfg(test)]
 mod tests;

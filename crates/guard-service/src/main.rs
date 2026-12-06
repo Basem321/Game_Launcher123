@@ -22,8 +22,7 @@ use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 use windows_service::service::{
-    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
-    ServiceType,
+    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
 };
 use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
 use windows_service::{define_windows_service, service_dispatcher};
@@ -54,7 +53,9 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     // during startup is observed instead of being silently ignored.
     let status_handle = service_control_handler::register(SERVICE_NAME, move |ctl| match ctl {
         ServiceControl::Stop | ServiceControl::Shutdown => {
-            unsafe { let _ = SetEvent(HANDLE(stop_raw as *mut _)); }
+            unsafe {
+                let _ = SetEvent(HANDLE(stop_raw as *mut _));
+            }
             ServiceControlHandlerResult::NoError
         }
         ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
@@ -110,7 +111,9 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         log_msg(&log_path, "RadialGuard service stopped during startup");
-        unsafe { let _ = CloseHandle(stop_event); }
+        unsafe {
+            let _ = CloseHandle(stop_event);
+        }
         status_handle.set_service_status(ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,
             current_state: ServiceState::Stopped,
@@ -137,13 +140,14 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     engine.lock().unwrap().set_telemetry(telem.control());
     let etw_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let event_hub = EventHub::default();
-    let kernel_process = KernelProcessHandle::start(
-        log_path.clone(),
-        event_hub.clone(),
-        Arc::clone(&etw_error),
+    let kernel_process =
+        KernelProcessHandle::start(log_path.clone(), event_hub.clone(), Arc::clone(&etw_error));
+    let events_pipe_handle = events_pipe::spawn(
+        engine.clone(),
+        event_hub,
+        kernel_process.control(),
+        stop_event,
     );
-    let events_pipe_handle =
-        events_pipe::spawn(engine.clone(), event_hub, kernel_process.control(), stop_event);
     let watchdog_stop = Arc::new(AtomicBool::new(false));
     let watchdog_engine = Arc::clone(&engine);
     let watchdog_flag = Arc::clone(&watchdog_stop);
@@ -190,11 +194,16 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     // Ensure any active session is cleanly rolled back on service stop/shutdown.
     let errs = engine.lock().unwrap().rollback_for_service_stop();
     if !errs.is_empty() {
-        log_msg(&log_path, &format!("Stop rollback errors: {}", errs.join("; ")));
+        log_msg(
+            &log_path,
+            &format!("Stop rollback errors: {}", errs.join("; ")),
+        );
     }
     log_msg(&log_path, "RadialGuard service STOPPED");
 
-    unsafe { let _ = CloseHandle(stop_event); }
+    unsafe {
+        let _ = CloseHandle(stop_event);
+    }
 
     status_handle.set_service_status(ServiceStatus {
         service_type: ServiceType::OWN_PROCESS,

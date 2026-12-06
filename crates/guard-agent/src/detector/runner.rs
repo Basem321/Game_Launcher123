@@ -32,7 +32,9 @@ impl ActivateBackoff {
         let secs = if self.delay_secs == 0 {
             ACTIVATE_BACKOFF_MIN_SECS
         } else {
-            self.delay_secs.saturating_mul(2).min(ACTIVATE_BACKOFF_MAX_SECS)
+            self.delay_secs
+                .saturating_mul(2)
+                .min(ACTIVATE_BACKOFF_MAX_SECS)
         };
         self.delay_secs = secs;
         self.next_retry_at = Some(now + Duration::from_secs(secs));
@@ -72,7 +74,14 @@ pub(super) fn spawn(
     let (foreground_thread, foreground_handle) = foreground::spawn(sender.clone());
     let handle = thread::spawn(move || {
         let _subscriber = subscriber;
-        run_loop(stop, status, profile, receiver, foreground_thread, foreground_handle);
+        run_loop(
+            stop,
+            status,
+            profile,
+            receiver,
+            foreground_thread,
+            foreground_handle,
+        );
     });
     DetectorTask { handle, sender }
 }
@@ -101,7 +110,9 @@ fn run_loop(
             (None, None) => None,
         };
         let message = match deadline {
-            Some(deadline) => receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())),
+            Some(deadline) => {
+                receiver.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            }
             None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         let now = Instant::now();
@@ -243,7 +254,8 @@ fn refresh_service_state(status: &Arc<Mutex<AgentStatus>>) {
             if let Some(profile) = profile {
                 state.profile = profile;
             }
-            state.last_note = rollback_pending.then(|| "Rollback pending; run guard-cli recover".into());
+            state.last_note =
+                rollback_pending.then(|| "Rollback pending; run guard-cli recover".into());
         }
     }
 }
@@ -256,7 +268,10 @@ mod coalescing_tests {
     #[test]
     fn process_event_bursts_are_coalesced_for_at_least_half_a_second() {
         let last = Instant::now();
-        assert!(!evaluation_due(last + Duration::from_millis(499), Some(last)));
+        assert!(!evaluation_due(
+            last + Duration::from_millis(499),
+            Some(last)
+        ));
         assert!(evaluation_due(last + MIN_EVALUATION_INTERVAL, Some(last)));
         assert!(evaluation_due(last, None));
     }

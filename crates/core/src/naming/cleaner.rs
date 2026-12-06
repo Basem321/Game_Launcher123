@@ -2,28 +2,123 @@
 use super::normalizer::collapse_ws;
 
 const RELEASE_GROUPS: &[&str] = &[
-    "codex", "skidrow", "reloaded", "cpy", "empress", "rune", "tenoke", "flt",
-    "plaza", "fitgirl", "dodi", "razor1911", "hoodlum", "goldberg", "darksiders",
-    "prophet", "deviance", "tinyiso", "fairlight", "kaos", "elamigos", "chowdhury",
-    "onlinefix", "ali213", "3dm", "vace", "chronos", "doge", "simplex", "segiso",
-    "steampunks", "baldman", "conspir4cy", "0x0007", "i_know", "hi2u", "postmortem",
-    "bat", "vrex", "anomaly", "unleashed", "gog", "steam", "epic", "uplay", "origin",
+    "codex",
+    "skidrow",
+    "reloaded",
+    "cpy",
+    "empress",
+    "rune",
+    "tenoke",
+    "flt",
+    "plaza",
+    "fitgirl",
+    "dodi",
+    "razor1911",
+    "hoodlum",
+    "goldberg",
+    "darksiders",
+    "prophet",
+    "deviance",
+    "tinyiso",
+    "fairlight",
+    "kaos",
+    "elamigos",
+    "chowdhury",
+    "onlinefix",
+    "ali213",
+    "3dm",
+    "vace",
+    "chronos",
+    "doge",
+    "simplex",
+    "segiso",
+    "steampunks",
+    "baldman",
+    "conspir4cy",
+    "0x0007",
+    "i_know",
+    "hi2u",
+    "postmortem",
+    "bat",
+    "vrex",
+    "anomaly",
+    "unleashed",
+    "gog",
+    "steam",
+    "epic",
+    "uplay",
+    "origin",
 ];
 
 const JUNK_WORDS: &[&str] = &[
-    "repack", "portable", "multi", "multi1", "multi2", "multi3", "multi4", "multi5",
-    "multi6", "multi7", "multi8", "multi9", "multi10", "multi11", "multi12", "setup",
-    "crack", "cracked", "fixed", "fix", "hotfix", "patch", "edition", "goty", "deluxe",
-    "ultimate", "definitive", "enhanced", "remastered", "remaster", "collection", "bundle",
-    "complete", "trainer", "rip", "unpacked", "directors cut", "director's cut", "bonus",
-    "soundtrack", "ost", "dlc", "dlcs", "expansion", "steamrip", "repack-games",
-    "fitgirl-repacks", "free-download",
+    "repack",
+    "portable",
+    "multi",
+    "multi1",
+    "multi2",
+    "multi3",
+    "multi4",
+    "multi5",
+    "multi6",
+    "multi7",
+    "multi8",
+    "multi9",
+    "multi10",
+    "multi11",
+    "multi12",
+    "setup",
+    "crack",
+    "cracked",
+    "fixed",
+    "fix",
+    "hotfix",
+    "patch",
+    "edition",
+    "goty",
+    "deluxe",
+    "ultimate",
+    "definitive",
+    "enhanced",
+    "remastered",
+    "remaster",
+    "collection",
+    "bundle",
+    "complete",
+    "trainer",
+    "rip",
+    "unpacked",
+    "directors cut",
+    "director's cut",
+    "bonus",
+    "soundtrack",
+    "ost",
+    "dlc",
+    "dlcs",
+    "expansion",
+    "steamrip",
+    "repack-games",
+    "fitgirl-repacks",
+    "free-download",
 ];
 
 const GENERIC_EXE_NAMES: &[&str] = &[
-    "game", "launcher", "start", "play", "main", "shipping", "bin", "app",
-    "client", "win64", "win32", "boot", "run", "loader", "crashreport",
-    "unins000", "uninstall",
+    "game",
+    "launcher",
+    "start",
+    "play",
+    "main",
+    "shipping",
+    "bin",
+    "app",
+    "client",
+    "win64",
+    "win32",
+    "boot",
+    "run",
+    "loader",
+    "crashreport",
+    "unins000",
+    "uninstall",
 ];
 
 pub struct NameCleaner;
@@ -43,7 +138,8 @@ impl NameCleaner {
         // 4. Tokenize on spaces, '-', '—', '/', '\\'
         let mut kept = Vec::new();
         for tok in s.split([' ', '-', '—', '/', '\\']) {
-            let trimmed = tok.trim_matches(|c| matches!(c, '-' | ':' | ';' | ',' | '|' | '+' | '~'));
+            let trimmed =
+                tok.trim_matches(|c| matches!(c, '-' | ':' | ';' | ',' | '|' | '+' | '~'));
             if trimmed.is_empty() {
                 continue;
             }
@@ -63,13 +159,13 @@ impl NameCleaner {
         if trimmed.is_empty() {
             return true;
         }
-        let base = trimmed
-            .rsplit(['\\', '/'])
-            .next()
-            .unwrap_or(trimmed);
+        let base = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed);
         let stem = base
             .get(..base.len().saturating_sub(4))
-            .filter(|_| base.get(base.len().saturating_sub(4)..).is_some_and(|ext| ext.eq_ignore_ascii_case(".exe")))
+            .filter(|_| {
+                base.get(base.len().saturating_sub(4)..)
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case(".exe"))
+            })
             .unwrap_or(base)
             .trim();
         if stem.len() <= 2 {
@@ -79,9 +175,7 @@ impl NameCleaner {
         if GENERIC_EXE_NAMES.contains(&lower.as_str()) {
             return true;
         }
-        lower.ends_with("shipping")
-            || lower.ends_with("-shipping")
-            || lower.ends_with("_shipping")
+        lower.ends_with("shipping") || lower.ends_with("-shipping") || lower.ends_with("_shipping")
     }
 
     pub fn levenshtein_similarity(source: &str, target: &str) -> f64 {
@@ -169,7 +263,11 @@ fn strip_version_tokens(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
     while i < chars.len() {
-        let token_start = if is_version_boundary(chars[i]) { i + 1 } else { i };
+        let token_start = if is_version_boundary(chars[i]) {
+            i + 1
+        } else {
+            i
+        };
         if i == 0 || is_version_boundary(chars[i]) {
             if let Some(end) = version_token_end(&chars, token_start) {
                 if end == chars.len() || is_version_boundary(chars[end]) {
@@ -205,13 +303,15 @@ fn version_token_end(chars: &[char], start: usize) -> Option<usize> {
             pos
         });
     let mut pos = if let Some(pos) = prefix_len {
-        if pos == 0 || !chars[start + pos..].first().is_some_and(char::is_ascii_digit) {
+        if pos == 0
+            || !chars[start + pos..]
+                .first()
+                .is_some_and(char::is_ascii_digit)
+        {
             return None;
         }
         pos
-    } else if lower.starts_with('v')
-        && chars.get(start + 1).is_some_and(char::is_ascii_digit)
-    {
+    } else if lower.starts_with('v') && chars.get(start + 1).is_some_and(char::is_ascii_digit) {
         1
     } else {
         return None;
@@ -249,29 +349,130 @@ mod fixture_tests {
     use crate::naming::{GameIdentityGate, NameNormalizer};
     use serde::Deserialize;
 
-    #[derive(Deserialize)] #[serde(rename_all="camelCase")] struct Fixture {
-        clean: Vec<Clean>, generic_exe: Vec<GenericExe>, normalize: Vec<Normalize>, same_game: Vec<SameGame>,
-        clean_display: Vec<CleanDisplay>, similarity: Vec<Similarity>, drop_not_a_game: Vec<DropCase>, placeholder: Vec<Placeholder>,
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Fixture {
+        clean: Vec<Clean>,
+        generic_exe: Vec<GenericExe>,
+        normalize: Vec<Normalize>,
+        same_game: Vec<SameGame>,
+        clean_display: Vec<CleanDisplay>,
+        similarity: Vec<Similarity>,
+        drop_not_a_game: Vec<DropCase>,
+        placeholder: Vec<Placeholder>,
     }
-    #[derive(Deserialize)] struct Clean { input: String, expected: String }
-    #[derive(Deserialize)] struct GenericExe { exe: String, expected: bool }
-    #[derive(Deserialize)] struct Normalize { input: String, expected: String }
-    #[derive(Deserialize)] struct SameGame { a: String, b: String, expected: bool }
-    #[derive(Deserialize)] struct CleanDisplay { input: String, expected: String }
-    #[derive(Deserialize)] struct Similarity { source: String, target: String, expected: f64 }
-    #[derive(Deserialize)] #[serde(rename_all="camelCase")] struct DropCase { is_manual: bool, has_manual_override: bool, steam_not_found: bool, igdb_not_found: bool, expected: bool }
-    #[derive(Deserialize)] #[serde(rename_all="camelCase")] struct Placeholder { name: Option<String>, app_id: Option<String>, expected: bool }
+    #[derive(Deserialize)]
+    struct Clean {
+        input: String,
+        expected: String,
+    }
+    #[derive(Deserialize)]
+    struct GenericExe {
+        exe: String,
+        expected: bool,
+    }
+    #[derive(Deserialize)]
+    struct Normalize {
+        input: String,
+        expected: String,
+    }
+    #[derive(Deserialize)]
+    struct SameGame {
+        a: String,
+        b: String,
+        expected: bool,
+    }
+    #[derive(Deserialize)]
+    struct CleanDisplay {
+        input: String,
+        expected: String,
+    }
+    #[derive(Deserialize)]
+    struct Similarity {
+        source: String,
+        target: String,
+        expected: f64,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct DropCase {
+        is_manual: bool,
+        has_manual_override: bool,
+        steam_not_found: bool,
+        igdb_not_found: bool,
+        expected: bool,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Placeholder {
+        name: Option<String>,
+        app_id: Option<String>,
+        expected: bool,
+    }
 
     #[test]
     fn naming_fixture_matches_csharp_outputs() {
-        let fixture: Fixture = serde_json::from_str(include_str!("../../../../tests/fixtures/naming.json")).unwrap();
-        for case in fixture.clean { assert_eq!(NameCleaner::clean(&case.input), case.expected, "{}", case.input); }
-        for case in fixture.generic_exe { assert_eq!(NameCleaner::is_generic_exe_name(&case.exe), case.expected, "{}", case.exe); }
-        for case in fixture.normalize { assert_eq!(NameNormalizer::normalize(&case.input), case.expected, "{}", case.input); }
-        for case in fixture.same_game { assert_eq!(NameNormalizer::are_same_game(&case.a, &case.b), case.expected); }
-        for case in fixture.clean_display { assert_eq!(NameNormalizer::clean_display(&case.input), case.expected); }
-        for case in fixture.similarity { assert!((NameCleaner::levenshtein_similarity(&case.source, &case.target) - case.expected).abs() < 1e-9); }
-        for case in fixture.drop_not_a_game { assert_eq!(GameIdentityGate::should_drop_as_not_a_game(case.is_manual, case.has_manual_override, case.steam_not_found, case.igdb_not_found), case.expected); }
-        for case in fixture.placeholder { assert_eq!(GameIdentityGate::is_placeholder_title(case.name.as_deref(), case.app_id.as_deref()), case.expected); }
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("../../../../tests/fixtures/naming.json")).unwrap();
+        for case in fixture.clean {
+            assert_eq!(
+                NameCleaner::clean(&case.input),
+                case.expected,
+                "{}",
+                case.input
+            );
+        }
+        for case in fixture.generic_exe {
+            assert_eq!(
+                NameCleaner::is_generic_exe_name(&case.exe),
+                case.expected,
+                "{}",
+                case.exe
+            );
+        }
+        for case in fixture.normalize {
+            assert_eq!(
+                NameNormalizer::normalize(&case.input),
+                case.expected,
+                "{}",
+                case.input
+            );
+        }
+        for case in fixture.same_game {
+            assert_eq!(
+                NameNormalizer::are_same_game(&case.a, &case.b),
+                case.expected
+            );
+        }
+        for case in fixture.clean_display {
+            assert_eq!(NameNormalizer::clean_display(&case.input), case.expected);
+        }
+        for case in fixture.similarity {
+            assert!(
+                (NameCleaner::levenshtein_similarity(&case.source, &case.target) - case.expected)
+                    .abs()
+                    < 1e-9
+            );
+        }
+        for case in fixture.drop_not_a_game {
+            assert_eq!(
+                GameIdentityGate::should_drop_as_not_a_game(
+                    case.is_manual,
+                    case.has_manual_override,
+                    case.steam_not_found,
+                    case.igdb_not_found
+                ),
+                case.expected
+            );
+        }
+        for case in fixture.placeholder {
+            assert_eq!(
+                GameIdentityGate::is_placeholder_title(
+                    case.name.as_deref(),
+                    case.app_id.as_deref()
+                ),
+                case.expected
+            );
+        }
     }
 }

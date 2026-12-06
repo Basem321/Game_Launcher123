@@ -9,21 +9,20 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, INVALID_HANDLE_VALUE,
-    LocalFree, WAIT_OBJECT_0,
+    CloseHandle, LocalFree, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
+    INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows::Win32::Security::{
-    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
-    TokenUser,
+    GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
+    TOKEN_USER,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_READ_DATA,
     FILE_SHARE_NONE, FILE_WRITE_DATA, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SYNCHRONIZE,
 };
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
@@ -32,6 +31,7 @@ use windows::Win32::System::Threading::{
     CreateEventW, GetCurrentProcess, OpenProcessToken, ResetEvent, WaitForMultipleObjects,
     WaitForSingleObject, INFINITE,
 };
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 pub use crate::pipe_stream::OverlappedPipeStream;
 
@@ -44,7 +44,10 @@ const CREATE_RETRY_DELAY_MS: u32 = 1_000;
 const PIPE_USER_ACCESS_MASK: &str = "0x00120183";
 
 pub fn to_wide(value: &str) -> Vec<u16> {
-    OsStr::new(value).encode_wide().chain(std::iter::once(0)).collect()
+    OsStr::new(value)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 /// Builds a Named Pipe SDDL granting full access to SYSTEM/Admins and explicit
@@ -100,9 +103,13 @@ pub fn create_overlapped_pipe(
             Some(&sa as *const _),
         )
     };
-    unsafe { let _ = LocalFree(Some(HLOCAL(psd.0))); }
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(psd.0)));
+    }
     if handle == INVALID_HANDLE_VALUE {
-        Err(format!("CreateNamedPipeW({pipe_name}) returned INVALID_HANDLE_VALUE"))
+        Err(format!(
+            "CreateNamedPipeW({pipe_name}) returned INVALID_HANDLE_VALUE"
+        ))
     } else {
         Ok(handle)
     }
@@ -113,7 +120,9 @@ pub fn connect_overlapped(pipe: HANDLE, pipe_event: HANDLE, stop_event: HANDLE) 
         hEvent: pipe_event,
         ..Default::default()
     };
-    unsafe { let _ = ResetEvent(pipe_event); }
+    unsafe {
+        let _ = ResetEvent(pipe_event);
+    }
     match unsafe { ConnectNamedPipe(pipe, Some(&mut ov)) } {
         Ok(()) => true,
         Err(e) if e.code() == ERROR_PIPE_CONNECTED.into() => true,
@@ -207,7 +216,9 @@ pub fn run_overlapped_accept_loop<F>(
     for client in clients {
         let _ = client.join();
     }
-    unsafe { let _ = CloseHandle(pipe_event); }
+    unsafe {
+        let _ = CloseHandle(pipe_event);
+    }
 }
 
 pub fn current_user_sid() -> Result<String, String> {
@@ -244,10 +255,14 @@ pub fn current_user_sid() -> Result<String, String> {
             String::from_utf16(std::slice::from_raw_parts(sid_text.0, length))
                 .map_err(|e| format!("invalid current user SID text: {e}"))
         };
-        unsafe { let _ = LocalFree(Some(HLOCAL(sid_text.0 as _))); }
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(sid_text.0 as _)));
+        }
         sid_result
     })();
-    unsafe { let _ = CloseHandle(token); }
+    unsafe {
+        let _ = CloseHandle(token);
+    }
     result
 }
 
