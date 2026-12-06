@@ -1,7 +1,7 @@
 //! Small CLI client (`on`, `off`, `status`, `dry-run`) talking to `RadialGuard` over Named Pipe.
 
+use radial_ipc::pipe_server::open_pipe_client;
 use radial_ipc::{read_frame, write_frame, PIPE_NAME, Request, RequestEnvelope, Response};
-use std::fs::OpenOptions;
 use std::process;
 
 fn main() {
@@ -15,7 +15,7 @@ fn main() {
         }
     };
 
-    let mut pipe = match OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+    let mut pipe = match open_pipe_client(PIPE_NAME) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("Failed to connect to {PIPE_NAME}: {e}");

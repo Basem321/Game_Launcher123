@@ -5,11 +5,12 @@ use std::os::windows::ffi::OsStrExt;
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_IO_PENDING, ERROR_PIPE_BUSY,
-    GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0,
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_IO_PENDING, ERROR_PIPE_BUSY, HANDLE,
+    WAIT_OBJECT_0,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, OPEN_EXISTING,
+    CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_READ_DATA, FILE_SHARE_NONE,
+    FILE_WRITE_DATA, OPEN_EXISTING, SYNCHRONIZE,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::WaitNamedPipeW;
@@ -48,7 +49,7 @@ fn open_pipe_with_retry(pipe_name: &str, deadline: Instant) -> Result<HANDLE, St
         let opened = unsafe {
             CreateFileW(
                 PCWSTR(wide.as_ptr()),
-                GENERIC_READ.0 | GENERIC_WRITE.0,
+                FILE_READ_DATA.0 | FILE_WRITE_DATA.0 | SYNCHRONIZE.0,
                 FILE_SHARE_NONE,
                 None,
                 OPEN_EXISTING,

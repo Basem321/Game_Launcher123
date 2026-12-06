@@ -13,12 +13,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE, HANDLE,
-    WAIT_OBJECT_0,
+    CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_BUSY, HANDLE, WAIT_OBJECT_0,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_OVERLAPPED,
-    FILE_SHARE_NONE, OPEN_EXISTING,
+    FILE_READ_DATA, FILE_SHARE_NONE, FILE_WRITE_DATA, OPEN_EXISTING, SYNCHRONIZE,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::WaitNamedPipeW;
@@ -67,7 +66,7 @@ impl ServicePipe {
             let open = unsafe {
                 CreateFileW(
                     PCWSTR(name.as_ptr()),
-                    GENERIC_READ.0 | GENERIC_WRITE.0,
+                    FILE_READ_DATA.0 | FILE_WRITE_DATA.0 | SYNCHRONIZE.0,
                     FILE_SHARE_NONE,
                     None,
                     OPEN_EXISTING,

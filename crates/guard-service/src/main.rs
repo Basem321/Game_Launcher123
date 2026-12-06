@@ -135,9 +135,15 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
 
     let telem = telemetry::TelemetryHandle::start(log_path.clone(), active_game_exe);
     engine.lock().unwrap().set_telemetry(telem.control());
+    let etw_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let event_hub = EventHub::default();
-    let kernel_process = KernelProcessHandle::start(log_path.clone(), event_hub.clone());
-    let _events_pipe = events_pipe::spawn(engine.clone(), event_hub, kernel_process.control());
+    let kernel_process = KernelProcessHandle::start(
+        log_path.clone(),
+        event_hub.clone(),
+        Arc::clone(&etw_error),
+    );
+    let events_pipe_handle =
+        events_pipe::spawn(engine.clone(), event_hub, kernel_process.control(), stop_event);
     let watchdog_stop = Arc::new(AtomicBool::new(false));
     let watchdog_engine = Arc::clone(&engine);
     let watchdog_flag = Arc::clone(&watchdog_stop);
@@ -162,9 +168,10 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     log_msg(&log_path, "RadialGuard service RUNNING");
-    pipe_server::run_pipe_loop(engine.clone(), stop_event, off_signal);
+    pipe_server::run_pipe_loop(engine.clone(), stop_event, off_signal, etw_error);
     watchdog_stop.store(true, Ordering::Relaxed);
     let _ = watchdog.join();
+    let _ = events_pipe_handle.join();
     telem.stop();
     kernel_process.stop();
 

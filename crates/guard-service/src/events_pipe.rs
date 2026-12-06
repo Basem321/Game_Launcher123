@@ -1,47 +1,53 @@
 //! Persistent service-to-agent event subscription pipe.
+//!
+//! Privacy & privilege boundary: `guard-service` must never call `OpenProcess` on
+//! user/game processes, and Kernel-Process ETW records do not carry session IDs in
+//! `payload.rs`. Event confidentiality is enforced via the pipe SDDL (`allowed_user_sid`
+//! only), `verify_client_exe(install_dir)`, and forwarding only minimal lifecycle fields
+//! (`pid`, `parent_pid`, `image_path`, `exe_name`, `start_time`).
 
 use crate::engine::GuardEngine;
 use crate::event_hub::EventHub;
 use crate::kernel_process::KernelProcessControl;
 use crate::paths::log_msg;
 use radial_core::guard::ProtectedList;
-use radial_ipc::{read_frame, write_frame, GuardEvent, GuardEventEnvelope, EVENTS_PIPE_NAME, MAX_FRAME_BYTES, PROTOCOL_VERSION};
-use std::ffi::OsStr;
-use std::fs::File;
-use std::mem::ManuallyDrop;
-use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::FromRawHandle;
-use std::sync::{Arc, Mutex};
+use radial_ipc::pipe_server::{
+    build_user_pipe_sddl, run_overlapped_accept_loop, OverlappedPipeStream,
+};
+use radial_ipc::{
+    read_frame, write_frame, GuardEvent, GuardEventEnvelope, EVENTS_PIPE_NAME, MAX_FRAME_BYTES,
+    PROTOCOL_VERSION,
+};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{
-    CloseHandle, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, INVALID_HANDLE_VALUE,
-};
-use windows::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-};
-use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
-};
-use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-    PeekNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
-};
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::System::Pipes::{GetNamedPipeClientProcessId, PeekNamedPipe};
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
+
+const EVENT_PIPE_MAX_INSTANCES: u32 = 16;
+const EVENT_PIPE_IO_TIMEOUT_MS: u32 = 5_000;
 
 pub(crate) fn spawn(
     engine: Arc<Mutex<GuardEngine>>,
     events: EventHub,
     kp_control: KernelProcessControl,
+    stop_event: HANDLE,
 ) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || run(engine, events, kp_control))
+    let stop_raw = stop_event.0 as usize;
+    std::thread::spawn(move || run(engine, events, kp_control, HANDLE(stop_raw as *mut _)))
 }
 
-fn run(engine: Arc<Mutex<GuardEngine>>, events: EventHub, kp_control: KernelProcessControl) {
+fn run(
+    engine: Arc<Mutex<GuardEngine>>,
+    events: EventHub,
+    kp_control: KernelProcessControl,
+    stop_event: HANDLE,
+) {
     let (sid, install_dir, log_path) = {
         let state = engine.lock().unwrap();
         (
@@ -50,31 +56,23 @@ fn run(engine: Arc<Mutex<GuardEngine>>, events: EventHub, kp_control: KernelProc
             state.paths.log_file.clone(),
         )
     };
-    let sddl = build_sddl(&sid);
+    let sddl = build_user_pipe_sddl(sid.as_deref());
+    let err_log = log_path.clone();
 
-    loop {
-        let pipe = match create_pipe(&sddl) {
-            Ok(handle) => handle,
-            Err(error) => {
-                log_msg(&log_path, &format!("Event pipe creation failed: {error}"));
-                break;
-            }
-        };
-        let connected = match unsafe { ConnectNamedPipe(pipe, None) } {
-            Ok(()) => true,
-            Err(error) if error.code() == ERROR_PIPE_CONNECTED.into() => true,
-            Err(_) => false,
-        };
-        if connected {
-            serve_client(pipe, &install_dir, &log_path, &events, &kp_control);
-            unsafe { let _ = DisconnectNamedPipe(pipe); }
-        }
-        unsafe { let _ = CloseHandle(pipe); }
-    }
+    run_overlapped_accept_loop(
+        EVENTS_PIPE_NAME,
+        &sddl,
+        EVENT_PIPE_MAX_INSTANCES,
+        MAX_FRAME_BYTES as u32,
+        stop_event,
+        move |err| log_msg(&err_log, &format!("Event pipe error: {err}; retrying")),
+        move |pipe, stop| serve_client(pipe, stop, &install_dir, &log_path, &events, &kp_control),
+    );
 }
 
 fn serve_client(
     pipe: HANDLE,
+    stop_event: HANDLE,
     install_dir: &str,
     log_path: &std::path::Path,
     events: &EventHub,
@@ -86,10 +84,12 @@ fn serve_client(
     {
         return;
     }
-    let mut file = ManuallyDrop::new(unsafe {
-        File::from_raw_handle(pipe.0 as std::os::windows::io::RawHandle)
-    });
-    let handshake: GuardEventEnvelope = match read_frame(&mut *file) {
+    let Ok(mut stream) = OverlappedPipeStream::new(pipe, stop_event, EVENT_PIPE_IO_TIMEOUT_MS)
+    else {
+        log_msg(log_path, "CreateEventW failed for event pipe client");
+        return;
+    };
+    let handshake: GuardEventEnvelope = match read_frame(&mut stream) {
         Ok(message) => message,
         Err(error) => {
             log_msg(log_path, &format!("Event pipe handshake failed: {error}"));
@@ -116,20 +116,32 @@ fn serve_client(
 
     let (subscription_id, receiver) = events.subscribe();
     kp_control.set_subscribers(events.subscriber_count());
-    pump_events(pipe, &mut file, &receiver, events, subscription_id, kp_control);
+    pump_events(
+        pipe,
+        stop_event,
+        &mut stream,
+        &receiver,
+        events,
+        subscription_id,
+        kp_control,
+    );
 }
 
 fn pump_events(
     pipe: HANDLE,
-    file: &mut ManuallyDrop<File>,
+    stop_event: HANDLE,
+    stream: &mut OverlappedPipeStream,
     receiver: &Receiver<GuardEventEnvelope>,
     events: &EventHub,
     subscription_id: u64,
     kp_control: &KernelProcessControl,
 ) {
     loop {
+        if unsafe { WaitForSingleObject(stop_event, 0) }.0 == WAIT_OBJECT_0.0 {
+            break;
+        }
         match receiver.recv_timeout(Duration::from_millis(250)) {
-            Ok(event) if write_frame(&mut **file, &event).is_err() => break,
+            Ok(event) if write_frame(stream, &event).is_err() => break,
             Ok(_) | Err(RecvTimeoutError::Timeout) => {
                 if unsafe { PeekNamedPipe(pipe, None, 0, None, None, None) }.is_err() {
                     break;
@@ -140,53 +152,6 @@ fn pump_events(
     }
     events.unsubscribe(subscription_id);
     kp_control.set_subscribers(events.subscriber_count());
-}
-
-fn build_sddl(user_sid: &Option<String>) -> String {
-    match user_sid {
-        Some(sid) if !sid.trim().is_empty() => {
-            format!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{})", sid.trim())
-        }
-        _ => String::from("D:(A;;GA;;;SY)(A;;GA;;;BA)"),
-    }
-}
-
-fn create_pipe(sddl: &str) -> Result<HANDLE, String> {
-    let sddl_w = to_wide(sddl);
-    let mut descriptor = PSECURITY_DESCRIPTOR::default();
-    unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            PCWSTR(sddl_w.as_ptr()),
-            SDDL_REVISION_1,
-            &mut descriptor,
-            None,
-        )
-    }
-    .map_err(|error| format!("SDDL conversion failed: {error}"))?;
-    let attributes = SECURITY_ATTRIBUTES {
-        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: descriptor.0,
-        bInheritHandle: false.into(),
-    };
-    let name = to_wide(EVENTS_PIPE_NAME);
-    let pipe = unsafe {
-        CreateNamedPipeW(
-            PCWSTR(name.as_ptr()),
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            1,
-            MAX_FRAME_BYTES as u32,
-            MAX_FRAME_BYTES as u32,
-            0,
-            Some(&attributes),
-        )
-    };
-    unsafe { let _ = windows::Win32::Foundation::LocalFree(Some(HLOCAL(descriptor.0))); }
-    if pipe == INVALID_HANDLE_VALUE {
-        Err("CreateNamedPipeW returned INVALID_HANDLE_VALUE".into())
-    } else {
-        Ok(pipe)
-    }
 }
 
 fn verify_client_exe(pid: u32, install_dir: &str) -> Result<(), String> {
@@ -204,7 +169,8 @@ fn verify_client_exe(pid: u32, install_dir: &str) -> Result<(), String> {
     };
     unsafe { let _ = CloseHandle(process); }
     result.map_err(|error| format!("QueryFullProcessImageNameW failed: {error}"))?;
-    let client_path = ProtectedList::normalize_path(&String::from_utf16_lossy(&buffer[..length as usize]));
+    let client_path =
+        ProtectedList::normalize_path(&String::from_utf16_lossy(&buffer[..length as usize]));
     let mut allowed = ProtectedList::normalize_path(install_dir);
     if !allowed.ends_with('/') {
         allowed.push('/');
@@ -213,8 +179,4 @@ fn verify_client_exe(pid: u32, install_dir: &str) -> Result<(), String> {
         .starts_with(&allowed)
         .then_some(())
         .ok_or_else(|| "agent executable is outside the installed RadialGuard directory".into())
-}
-
-fn to_wide(value: &str) -> Vec<u16> {
-    OsStr::new(value).encode_wide().chain(std::iter::once(0)).collect()
 }

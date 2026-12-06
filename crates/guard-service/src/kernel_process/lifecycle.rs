@@ -3,10 +3,13 @@ use crate::event_hub::EventHub;
 use crate::paths::log_msg;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const DISCONNECT_STOP_GRACE_MS: u64 = 5_000;
+const ETW_RETRY_MIN_SECS: u64 = 2;
+const ETW_RETRY_MAX_SECS: u64 = 30;
 
 /// Pure fake-clock state machine gating `RadialGuardKernelProcess` ETW.
 #[derive(Debug, Default)]
@@ -73,10 +76,14 @@ pub(crate) struct KernelProcessHandle {
 }
 
 impl KernelProcessHandle {
-    pub(crate) fn start(log_path: PathBuf, events: EventHub) -> Self {
+    pub(crate) fn start(
+        log_path: PathBuf,
+        events: EventHub,
+        etw_error: Arc<Mutex<Option<String>>>,
+    ) -> Self {
         let (tx, rx) = mpsc::channel();
         let control = KernelProcessControl { tx };
-        let join = thread::spawn(move || run_worker(rx, log_path, events));
+        let join = thread::spawn(move || run_worker(rx, log_path, events, etw_error));
         Self {
             control,
             join: Some(join),
@@ -95,14 +102,29 @@ impl KernelProcessHandle {
     }
 }
 
-fn run_worker(rx: Receiver<ControlMsg>, log_path: PathBuf, events: EventHub) {
+fn next_etw_retry_secs(current_secs: u64) -> u64 {
+    current_secs.saturating_mul(2).clamp(ETW_RETRY_MIN_SECS, ETW_RETRY_MAX_SECS)
+}
+
+fn run_worker(
+    rx: Receiver<ControlMsg>,
+    log_path: PathBuf,
+    events: EventHub,
+    etw_error: Arc<Mutex<Option<String>>>,
+) {
     let origin = Instant::now();
     let mut demand = KernelProcessDemand::default();
     let mut active_session: Option<KernelProcessSession> = None;
+    let mut next_retry_at: Option<Instant> = None;
+    let mut retry_secs = ETW_RETRY_MIN_SECS;
 
     loop {
         let timeout = if active_session.is_some() && !demand.is_active() {
             Duration::from_millis(500)
+        } else if let Some(deadline) = next_retry_at {
+            deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_secs(60))
         } else {
             Duration::from_secs(60)
         };
@@ -119,12 +141,31 @@ fn run_worker(rx: Receiver<ControlMsg>, log_path: PathBuf, events: EventHub) {
 
         let now_ms = origin.elapsed().as_millis() as u64;
         if demand.should_run(now_ms) {
-            if active_session.is_none() {
-                active_session = Some(KernelProcessSession::start(log_path.clone(), events.clone()));
+            if active_session.is_none()
+                && next_retry_at.is_none_or(|deadline| Instant::now() >= deadline)
+            {
+                match KernelProcessSession::start(log_path.clone(), events.clone()) {
+                    Ok(session) => {
+                        active_session = Some(session);
+                        next_retry_at = None;
+                        retry_secs = ETW_RETRY_MIN_SECS;
+                        *etw_error.lock().unwrap() = None;
+                    }
+                    Err(err) => {
+                        *etw_error.lock().unwrap() = Some(err);
+                        next_retry_at = Some(Instant::now() + Duration::from_secs(retry_secs));
+                        retry_secs = next_etw_retry_secs(retry_secs);
+                    }
+                }
             }
-        } else if let Some(session) = active_session.take() {
-            session.stop();
-            log_msg(&log_path, "Kernel-process ETW session stopped (idle/disabled)");
+        } else {
+            next_retry_at = None;
+            retry_secs = ETW_RETRY_MIN_SECS;
+            *etw_error.lock().unwrap() = None;
+            if let Some(session) = active_session.take() {
+                session.stop();
+                log_msg(&log_path, "Kernel-process ETW session stopped (idle/disabled)");
+            }
         }
     }
 
@@ -142,6 +183,14 @@ mod tests {
         let demand = KernelProcessDemand::default();
         assert!(!demand.should_run(0));
         assert!(!demand.should_run(10_000));
+    }
+
+    #[test]
+    fn etw_retry_backoff_doubles_and_caps_at_thirty_seconds() {
+        assert_eq!(next_etw_retry_secs(2), 4);
+        assert_eq!(next_etw_retry_secs(4), 8);
+        assert_eq!(next_etw_retry_secs(16), 30);
+        assert_eq!(next_etw_retry_secs(30), 30);
     }
 
     #[test]

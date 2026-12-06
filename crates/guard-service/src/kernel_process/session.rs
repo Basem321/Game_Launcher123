@@ -19,7 +19,7 @@ pub(crate) struct KernelProcessSession {
 }
 
 impl KernelProcessSession {
-    pub(crate) fn start(log_path: PathBuf, events: EventHub) -> Self {
+    pub(crate) fn start(log_path: PathBuf, events: EventHub) -> Result<Self, String> {
         let _ = stop_trace_by_name(TRACE_NAME);
         let starts = Arc::new(Mutex::new(HashMap::<u32, u64>::new()));
         let callback_starts = Arc::clone(&starts);
@@ -46,21 +46,21 @@ impl KernelProcessSession {
             })
             .build();
 
-        let trace = match UserTrace::new()
+        match UserTrace::new()
             .named(TRACE_NAME.into())
             .enable(provider)
             .start_and_process()
         {
-            Ok(trace) => Some(trace),
-            Err(error) => {
-                log_msg(&log_path, &format!("Kernel-process ETW start failed: {error:?}"));
-                None
+            Ok(trace) => {
+                log_msg(&log_path, "Kernel-process ETW session started");
+                Ok(Self { trace: Some(trace) })
             }
-        };
-        if trace.is_some() {
-            log_msg(&log_path, "Kernel-process ETW session started");
+            Err(error) => {
+                let msg = format!("Kernel-process ETW start failed: {error:?}");
+                log_msg(&log_path, &msg);
+                Err(msg)
+            }
         }
-        Self { trace }
     }
 
     pub(crate) fn stop(mut self) {

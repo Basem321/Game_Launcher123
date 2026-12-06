@@ -1,6 +1,6 @@
 use crate::library::is_game_guard_enabled;
+use radial_ipc::pipe_server::open_pipe_client;
 use radial_ipc::{read_frame, write_frame, GuardEvent, GuardEventEnvelope, EVENTS_PIPE_NAME, PROTOCOL_VERSION};
-use std::fs::OpenOptions;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -19,7 +19,7 @@ pub(super) fn spawn_subscriber(
                 thread::sleep(Duration::from_millis(1000));
                 continue;
             }
-            let Ok(mut pipe) = OpenOptions::new().read(true).write(true).open(EVENTS_PIPE_NAME) else {
+            let Ok(mut pipe) = open_pipe_client(EVENTS_PIPE_NAME) else {
                 thread::sleep(Duration::from_millis(500));
                 continue;
             };

@@ -6,6 +6,10 @@ use std::io::{self, Read, Write};
 
 mod events;
 pub use events::{GuardEvent, GuardEventEnvelope};
+#[cfg(windows)]
+pub mod pipe_server;
+#[cfg(windows)]
+mod pipe_stream;
 
 pub const PIPE_NAME: &str = r"\\.\pipe\RadialGuard";
 pub const AGENT_PIPE_NAME: &str = r"\\.\pipe\RadialGuardAgent";
