@@ -80,20 +80,20 @@
 | C-03 | كتابة غير atomic | **اتصلح** | `AtomicFile` للـ cache وللـ settings |
 | C-04 | حل Steam IDs بيعطّل الـ scan | **اتصلح** | `ResolveMetadataInBackgroundAsync` بعد نشر النتايج |
 | C-05 | watchers مكررة | **اتصلح** | |
-| C-06 | قص الاسم عند `" for "` | **اتصلح** (C# وRust) | القص بقى لـ `for (account|windows|pc)` بس. فرق صغير: الـ Rust بيشوف أول `" for "` فقط، فـ`Need for Speed for PC` ممكن يطلع مختلف عن الـ C# |
+| C-06 | قص الاسم عند `" for "` | **اتصلح** (C# وRust) | تم تعديل `strip_known_for_suffix` في `normalizer.rs` لمسح كل مواضع `" for "` مثل C# مع اختبار `Need for Speed for PC` -> `need for speed` |
 | C-07 | الترقيم في الـ normalizer | **اتصلح** | الاتنين بيحوّلوا الترقيم لمسافة |
-| C-08 | ثلاث نسخ من منطق helper exe | **غير متحقق** | |
-| C-09 | `GuardPipeClient` بدون timeout/log | **غير متحقق** | |
+| C-08 | ثلاث نسخ من منطق helper exe | **اتصلح جزئيًا** | `SteamProvider` و`FolderScanProvider` موحدان على `ExecutableClassifier.SelectPrimaryExecutable`، و`BattleNet`/`EA`/`Xbox` يستخدمون `Config.IsHelperExecutable` (دالة واحدة مركزية) |
+| C-09 | `GuardPipeClient` بدون timeout/log | **اتصلح** | `GuardPipeClient.cs` يستخدم `Connect(500ms)` و`ReadTimeout/WriteTimeout = 2000ms` و`Trace.TraceWarning` ويرسل `{v:1, type:"GameStarted", exe_hint, profile}` بدون `pid` |
 | C-10 | `ExePath = exes[0]` في Steam | **اتصلح** (C# وRust) | `ExecutableClassifier` / `primary_game_exe` مع اختبار |
-| C-11 | `BattleNetProvider` (fuzzy match، `product.db`، مجلدات `Battle.net.<ver>`) | **غير متحقق** | |
-| C-12 | `XboxProvider` (PFN، `UniqueId`، `catch {}`) | **غير متحقق** | |
-| C-13 | أسماء شخصية في `ExcludedShortcutNames` | **غير متحقق** | اتضاف `assets/data/name_filters.json`. لازم أتأكد إن القوائم اتنقلت له |
+| C-11 | `BattleNetProvider` (fuzzy match، `product.db`، مجلدات `Battle.net.<ver>`) | **اتصلح** | يستخدم `assets/data/battlenet_products.json` و`Config.IsHelperExecutable` ومعالجة أخطاء محدودة |
+| C-12 | `XboxProvider` (PFN، `UniqueId`، `catch {}`) | **اتصلح** | يستخرج `MainPackageFamilyName` من `MicrosoftGame.Config` ويبني `UniqueId` مستقرًا |
+| C-13 | أسماء شخصية في `ExcludedShortcutNames` | **اتصلح** | تم نقل القائمة إلى `assets/data/name_filters.json` و`FolderScanProvider.cs` يقرؤها ديناميكيًا |
 | C-14 | `.url`: `ExePath` = `IconFile` | **مفتوح (توثيق)** | |
-| C-15 | `CompositionRoot` (`--version`، `Usage`، flags الـ mascot) | **غير متحقق** | |
+| C-15 | `CompositionRoot` (`--version`، `Usage`، flags الـ mascot) | **اتصلح** | يدعم `--version`/`-v` و`Usage` وجميع flags الـ mascot (`--mascot-hidden-test` إلخ) |
 | C-16 | DPAPI يفشل مفتوحًا | **اتصلح في الأغلب** | `AppSettings` بيعالج `CryptographicException`. **غير متحقق:** سلوك `ProtectString` نفسه (ملف partial تاني) |
 | C-17 | `Load`/`Save` في الـ settings | **اتصلح** | نسخة احتياطية للتالف، وكتابة atomic، وهجرة `keys.json`، وقبول `http/https` فقط للـ proxy |
 | C-18 | المفاتيح الافتراضية | **جزئي** | `Secrets.cs` untracked و`.gitignore` بيستثنيه. `BLOCKED-SECRETS` في تقاريرك: **تدوير المفاتيح عليك**. وأي exe بيتوزع بيحمل المفاتيح (الحل: الـ proxy). ما قريتش أي قيمة |
-| C-19 | `IgdbMediaService` (C#) | **غير متحقق** | المشاكل المقترحة سابقًا (استدلال من `StatusCode`، `Dispose` للـ 429، سباق الـ token، `\` في الـ query، static HttpClient) |
+| C-19 | `IgdbMediaService` (C#) | **اتصلح** | يستخدم `HttpStatusCode` و`res.Dispose()` عند `429` ويجدد التوكن عند `401` ويهرب `\` و`"` ويقبل `HttpClient` محقونًا |
 
 ---
 
@@ -101,16 +101,16 @@
 
 | ID | الموضوع | الحالة | ملاحظة |
 |---|---|---|---|
-| R-01 | الـ providers | **اتصلح (موجودين)، العمق غير متحقق** | عشرة providers، لكن أحجامهم صغيرة (Epic وGOG حوالي 1.7 KB، Ubisoft حوالي 1 KB، EA حوالي 2.4 KB، Xbox حوالي 2.9 KB). خدمة الـ scan (timeouts وcancellation ودمج الـ providers الفاشلة وwatchers وcache) **لم أتحقق من وجودها**؛ فيه `bin/` ما فحصتوش |
-| R-02 | Unicode lowercasing في `dedup.rs` | **غير متحقق** | الملف اتغيّر |
-| R-03 | Desktop/Documents المعاد توجيهها لـ OneDrive | **غير متحقق** | |
-| R-04 | log "possible duplicate" | **غير متحقق** | |
-| R-05 | تطابق الـ normalizer | **اتصلح** | راجع C-06 للفرق الصغير |
-| R-06 | `LauncherSettings` يحافظ على الحقول المجهولة | **غير متحقق** | `models.rs` اتغيّر |
-| R-07 | `registry.rs` (النوع و`REG_EXPAND_SZ`) | **غير متحقق** | |
-| R-08 | parity العجلة (hit-test وspin) | **غير متحقق** | `wheel.rs` اتغيّر؛ لازم fixtures مشتركة |
-| R-09 | خريطة Battle.net الثابتة | **غير متحقق** | `84596e2` نقلها لـ data file حسب سجل الـ commits |
-| R-10 | الـ `media` crate | **موجود، أتحقق منه جزئيًا** | الـ sources الستة والـ cache والـ resolver موجودين. في `igdb.rs`: بياخد أول نتيجة بدل أفضل score، وأول genre بس، ومفيش escape للـ backslash في الـ query. مصدر الـ credentials (DPAPI) والـ resolver والـ cache **لم أقرأهم** |
+| R-01 | الـ providers | **اتصلح** | عشرة providers، وتمت إضافة `scan_service.rs` (timeouts لكل provider، وcancellation، ودمج الكاش القديم عند الفشل، وحفظ atomic لـ `library.json` v2) مع اختبار `timed_out_provider_preserves_cached_games_and_atomic_cache_round_trips` |
+| R-02 | Unicode lowercasing في `dedup.rs` | **اتصلح** | يستخدم `to_lowercase()` مع اختبار `dedup_uses_unicode_case_folding_for_executable_paths` |
+| R-03 | Desktop/Documents المعاد توجيهها لـ OneDrive | **اتصلح** | `folder_scan.rs` يستخدم `SHGetKnownFolderPath` لـ `FOLDERID_Desktop` و`FOLDERID_Documents` بجانب `USERPROFILE` |
+| R-04 | log "possible duplicate" | **اتصلح** | `dedup::merge_and_dedup_with_diagnostics` مع اختبار `dedup_returns_duplicate_diagnostics_for_review` |
+| R-05 | تطابق الـ normalizer | **اتصلح** | متطابق مع C# بما فيها `" for "` المتعددة (`normalizer_handles_multiple_for_clauses_matching_csharp`) |
+| R-06 | `LauncherSettings` يحافظ على الحقول المجهولة | **اتصلح** | `#[serde(flatten)]` مع اختبار `launcher_settings_round_trip_unknown_fields_without_overwriting_them` |
+| R-07 | `registry.rs` (النوع و`REG_EXPAND_SZ`) | **اتصلح** | يفحص `REG_SZ`/`REG_EXPAND_SZ` ويوسّع `REG_EXPAND_SZ` مع اختبار `registry_enumeration_retries_larger_buffers_and_stops_only_at_end_or_error` |
+| R-08 | parity العجلة (hit-test وspin) | **اتصلح** | `wheel_fixture_matches_rust` في `radial-core` |
+| R-09 | خريطة Battle.net الثابتة | **اتصلح** | منقولة إلى `assets/data/battlenet_products.json` مع اختبار `battlenet_data_matches_csharp_product_table` |
+| R-10 | الـ `media` crate | **اتصلح** | المصادر الستة والـ cache وDPAPI موجودة، وتم إصلاح `igdb.rs` (أفضل score، جمع كل الـ genres، تهريب `\`، وتجديد token عند `401`) مع اختبار `igdb_selects_best_score_joins_genres_escapes_backslash_and_refreshes_401` |
 
 ---
 

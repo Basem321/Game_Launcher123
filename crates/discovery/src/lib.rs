@@ -3,6 +3,7 @@
 pub mod dedup;
 pub mod registry;
 pub mod providers;
+pub mod scan_service;
 
 use radial_core::models::DetectedGame;
 

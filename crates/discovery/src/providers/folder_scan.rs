@@ -12,11 +12,14 @@ impl GameProvider for FolderScanProvider {
     fn name(&self) -> &'static str { "FolderScan" }
     fn discover(&self) -> Vec<DetectedGame> {
         let mut desktops = Vec::new();
+        if let Some(known_desktop) = known_folder_path(&windows::Win32::UI::Shell::FOLDERID_Desktop) {
+            push_unique_dir(&mut desktops, known_desktop);
+        }
         if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-            desktops.push(profile.join("Desktop"));
+            push_unique_dir(&mut desktops, profile.join("Desktop"));
         }
         if let Some(public) = std::env::var_os("PUBLIC").map(PathBuf::from) {
-            desktops.push(public.join("Desktop"));
+            push_unique_dir(&mut desktops, public.join("Desktop"));
         }
 
         let mut games = Vec::new();
@@ -29,8 +32,13 @@ impl GameProvider for FolderScanProvider {
         }
 
         let mut containers = Vec::new();
+        if let Some(known_docs) = known_folder_path(&windows::Win32::UI::Shell::FOLDERID_Documents) {
+            push_unique_dir(&mut containers, known_docs.join("My Games"));
+        }
         if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-            containers.extend([profile.join("Games"), profile.join("Saved Games"), profile.join("Documents").join("My Games")]);
+            for p in [profile.join("Games"), profile.join("Saved Games"), profile.join("Documents").join("My Games")] {
+                push_unique_dir(&mut containers, p);
+            }
         }
         if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) { containers.push(local.join("Games")); }
         for root in fixed_drive_roots() {
@@ -139,6 +147,28 @@ fn child_exes(root: &Path, depth: usize) -> Vec<PathBuf> {
 fn is_game_container(name: &str) -> bool {
     ["game", "games", "gaming", "steamlibrary", "xboxgames", "pc games", "my games"]
         .iter().any(|container| name.eq_ignore_ascii_case(container))
+}
+
+fn push_unique_dir(list: &mut Vec<PathBuf>, dir: PathBuf) {
+    let norm = dir.to_string_lossy().to_ascii_lowercase();
+    if !list.iter().any(|existing| existing.to_string_lossy().to_ascii_lowercase() == norm) {
+        list.push(dir);
+    }
+}
+
+fn known_folder_path(folder_id: &windows::core::GUID) -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    let raw = unsafe { SHGetKnownFolderPath(folder_id, KF_FLAG_DEFAULT, None) }.ok()?;
+    let mut len = 0usize;
+    unsafe {
+        while *raw.0.add(len) != 0 {
+            len += 1;
+        }
+        let path = String::from_utf16_lossy(std::slice::from_raw_parts(raw.0, len));
+        CoTaskMemFree(Some(raw.0.cast()));
+        (!path.trim().is_empty()).then(|| PathBuf::from(path))
+    }
 }
 
 fn is_excluded(name: &str) -> bool {

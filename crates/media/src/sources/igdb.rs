@@ -174,11 +174,11 @@ pub fn resolve_igdb(
         if clean.len() < 2 {
             continue;
         }
-        let escaped = clean.replace('"', "\\\"");
+        let escaped = escape_igdb_query(&clean);
         let query = format!(
             "search \"{escaped}\";\nfields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id;\nwhere version_parent = null;\nlimit 5;"
         );
-        let resp = match state.post_with_rate_limit(
+        let mut resp = match state.post_with_rate_limit(
             "https://api.igdb.com/v4/games",
             &query,
             &creds.igdb_client_id,
@@ -190,6 +190,24 @@ pub fn resolve_igdb(
             Ok(r) => r,
             Err((kind, reason)) => return SourceOutcome::Failed { kind, reason },
         };
+        if resp.status == 401 {
+            state.invalidate_token();
+            if let Ok(fresh_token) =
+                state.ensure_token(&creds.igdb_client_id, &creds.igdb_client_secret, clock, transport)
+            {
+                if let Ok(retry_resp) = state.post_with_rate_limit(
+                    "https://api.igdb.com/v4/games",
+                    &query,
+                    &creds.igdb_client_id,
+                    &fresh_token,
+                    clock,
+                    sleep_fn,
+                    transport,
+                ) {
+                    resp = retry_resp;
+                }
+            }
+        }
         if resp.status >= 400 {
             let (kind, reason) = classify_http_status(resp.status);
             return SourceOutcome::Failed { kind, reason };
@@ -197,12 +215,16 @@ pub fn resolve_igdb(
         let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&resp.body) else {
             continue;
         };
-        if let Some(best) = arr.iter().find(|entry| {
-            entry
-                .get("name")
-                .and_then(Value::as_str)
-                .is_some_and(|n| is_title_match(&candidate.name, n, candidate.reduced))
-        }) {
+        if let Some(best) = arr
+            .iter()
+            .filter_map(|entry| {
+                let entry_name = entry.get("name").and_then(Value::as_str)?;
+                is_title_match(&candidate.name, entry_name, candidate.reduced)
+                    .then(|| (score_igdb_match(&candidate.name, entry_name), entry))
+            })
+            .max_by_key(|(score, _)| *score)
+            .map(|(_, entry)| entry)
+        {
             let mut media = map_igdb_game(best, raw_name);
             media.igdb_lookup_result = format!("matched with '{}'", candidate.name);
             return SourceOutcome::Found(media);
@@ -236,11 +258,16 @@ fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult {
     media.genre = entry
         .get("genres")
         .and_then(Value::as_array)
-        .and_then(|g| g.first())
-        .and_then(|g| g.get("name"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+        .map(|genres| {
+            genres
+                .iter()
+                .filter_map(|g| g.get("name").and_then(Value::as_str))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
 
     let mut urls = Vec::new();
     for field in ["artworks", "screenshots"] {
@@ -289,4 +316,23 @@ fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult {
         media.video_source = String::from("none");
     }
     media
+}
+
+pub fn escape_igdb_query(input: &str) -> String {
+    input.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn score_igdb_match(candidate: &str, entry_name: &str) -> u32 {
+    let nc = radial_core::naming::NameNormalizer::normalize(candidate);
+    let ne = radial_core::naming::NameNormalizer::normalize(entry_name);
+    if !nc.is_empty() && nc == ne {
+        return 1000;
+    }
+    if candidate.eq_ignore_ascii_case(entry_name) {
+        return 900;
+    }
+    if !nc.is_empty() && ne.starts_with(&nc) {
+        return 500_u32.saturating_sub((ne.len().saturating_sub(nc.len())) as u32);
+    }
+    100_u32.saturating_sub(ne.len().abs_diff(nc.len()) as u32)
 }

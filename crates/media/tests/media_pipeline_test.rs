@@ -206,3 +206,47 @@ fn required_title_cases_and_title_sanity() {
     assert!(!TitleSanity::is_sane_name(Some("3f2504e0-4f89-11d3-9a0c-0305e82c3301")));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn igdb_selects_best_score_joins_genres_escapes_backslash_and_refreshes_401() {
+    use radial_core::naming::NameCandidateGenerator;
+    use radial_media::sources::igdb::{resolve_igdb, IgdbClientState};
+    use radial_media::sources::SourceOutcome;
+
+    let clock = FakeClock::new(1_700_000_000_000);
+    let transport = MockTransport::default();
+    transport.push_post("oauth2/token", 200, r#"{"access_token":"tok1","expires_in":3600}"#);
+    transport.push_post("v4/games", 401, r#"{"message":"expired"}"#);
+    transport.push_post("oauth2/token", 200, r#"{"access_token":"tok2","expires_in":3600}"#);
+    transport.push_post(
+        "v4/games",
+        200,
+        r#"[
+            {"id":1,"name":"Game One Deluxe","genres":[{"name":"Action"}]},
+            {"id":2,"name":"Game One","genres":[{"name":"Action"},{"name":"RPG"}]}
+        ]"#,
+    );
+
+    let creds = MediaCredentials {
+        igdb_client_id: "cid".into(),
+        igdb_client_secret: "sec".into(),
+        ..Default::default()
+    };
+    let mut state = IgdbClientState::default();
+    let candidates = NameCandidateGenerator::generate(Some(r"Game\One"), 3);
+    let sleep_noop = |_: i64| {};
+    let outcome = resolve_igdb(r"Game\One", None, &candidates, &creds, &mut state, &clock, &sleep_noop, &transport);
+    match outcome {
+        SourceOutcome::Found(media) => {
+            assert_eq!(media.igdb_game_id, "2");
+            assert_eq!(media.genre, "Action, RPG");
+        }
+        other => panic!("expected Found, got {other:?}"),
+    }
+    let calls = transport.calls.lock().unwrap();
+    assert_eq!(calls.iter().filter(|u| u.contains("oauth2/token")).count(), 2);
+    assert_eq!(
+        radial_media::sources::igdb::escape_igdb_query(r#"Game\One "Two""#),
+        r#"Game\\One \"Two\""#
+    );
+}

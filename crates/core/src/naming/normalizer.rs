@@ -69,13 +69,13 @@ impl NameNormalizer {
 }
 
 fn strip_known_for_suffix(name: &mut String) {
-    let Some(index) = name.find(" for ") else {
-        return;
-    };
-    let suffix = name[index + " for ".len()..].trim_start();
-    let first = suffix.split_whitespace().next().unwrap_or_default();
-    if matches!(first, "account" | "windows" | "pc") {
-        name.truncate(index);
+    for (index, _) in name.match_indices(" for ") {
+        let suffix = name[index + " for ".len()..].trim_start();
+        let first = suffix.split_whitespace().next().unwrap_or_default();
+        if matches!(first, "account" | "windows" | "pc") {
+            name.truncate(index);
+            return;
+        }
     }
 }
 
@@ -115,4 +115,16 @@ fn strip_edition_words(s: &str) -> String {
 
 pub(super) fn collapse_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NameNormalizer;
+
+    #[test]
+    fn normalizer_handles_multiple_for_clauses_matching_csharp() {
+        assert_eq!(NameNormalizer::normalize("Halo for Windows"), "halo");
+        assert_eq!(NameNormalizer::normalize("Need for Speed for PC"), "need for speed");
+        assert_eq!(NameNormalizer::normalize("Need for Speed"), "need for speed");
+    }
 }

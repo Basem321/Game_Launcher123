@@ -15,7 +15,7 @@ mod manual;
 
 use radial_core::models::DetectedGame;
 
-pub trait GameProvider {
+pub trait GameProvider: Send {
     fn name(&self) -> &'static str;
     fn discover(&self) -> Vec<DetectedGame>;
 }
