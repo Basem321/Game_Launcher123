@@ -146,6 +146,7 @@ mod tests {
             key: r"SOFTWARE\Microsoft\Windows NT\CurrentVersion".into(),
             value: "x".repeat(20_000),
             original: Some(0),
+            key_created: false,
         });
         journal
     }

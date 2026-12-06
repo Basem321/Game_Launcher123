@@ -126,19 +126,20 @@ impl GuardEngine {
                     }
                 }
                 PlannedAction::SetRegistryDword { key, value, desired } => {
-                    match registry::read_hklm_dword(&key, &value) {
-                        Ok(orig) => {
+                    match registry::read_hklm_dword_with_key_state(&key, &value) {
+                        Ok((orig, key_exists)) => {
                             let pre = JournalChange::Registry {
                                 key: key.clone(),
                                 value: value.clone(),
                                 original: orig,
+                                key_created: !key_exists,
                             };
                             if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
                                 notes.push(format!(
                                     "registry {value} skipped: journal write failed: {e}"
                                 ));
                             } else if let Err(failure) = apply_with_immediate_rollback(
-                                || registry::set_or_restore_hklm_dword(&key, &value, Some(desired)),
+                                || registry::set_or_restore_hklm_dword(&key, &value, Some(desired), false),
                                 || self.restore_change(&pre),
                             ) {
                                 match failure {

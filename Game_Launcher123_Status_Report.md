@@ -1,0 +1,167 @@
+# Radial Launcher + Game Guard — تقرير الحالة المحدّث
+
+**المستودع:** `Basem321/Game_Launcher123` (private)
+**الـ commit المراجَع:** `d1f0d7e` (HEAD بتاريخ 2026-12-05)، وبيشمل merge فرع `build/all-phases`. المراجعة الأولى كانت على `b93b05b`.
+**نوع المراجعة:** قراءة كود ومستندات فقط. لم يتم تشغيل `dotnet build` ولا `cargo build` ولا أي اختبار. أرقام الاختبارات في `docs/BUILD_REPORTS/FINAL.md` (.NET 260 وRust 150) لم أتحقق منها.
+
+**معنى الحالات:**
+
+- **اتصلح:** قرأت الكود الحالي ولقيت الإصلاح (ومعظمه ليه اختبار في الكود).
+- **مفتوح:** قرأت الكود الحالي والمشكلة لسه موجودة.
+- **غير متحقق:** ما قرأتش الملف بعد التغييرات، أو يحتاج تجربة حية. `[VERIFY]` معناها استنتاج من الكود.
+
+---
+
+## 1) ملخص تنفيذي
+
+- أغلب البنود الحرجة في الـ Guard اتصلحت فعلًا: الـ rollback والـ journal، ونمط الـ pipe في الـ service، وحماية الـ catalog، وعقد الـ PID، وقراءة `library.json`، وأوزان الـ scoring، وحماية الـ agent كوسيط.
+- اتبنى `crates/media` و`crates/launcher-ui` (Tauri) وكل الـ providers العشرة في Rust، بعد ما كانوا غايبين. الـ UI المبني بيطابق صورة `New UI UX Rust.png` (التابات وSurprise Me وشريط الاختصارات وFix Match).
+- **Regression جديد:** `registry.rs` بقى بيفتح المفتاح فقط ومبقاش بينشئه، فسياسة Delivery Optimization ممكن ما تتطبقش على أجهزة مفيهاش المفتاح (N-01).
+- **مشكلة بنيوية جديدة في الـ UI:** كل أوامر Tauri معرّفة `pub fn` عادية، يعني بتشتغل على الـ main thread وفيها عمليات ثقيلة أو شبكة أو pipe بدون timeout (N-02).
+- **ناقص من الخطة:** tray وglobal hotkey وauto-update وتتبع playtime في الـ Rust launcher، وواجهة تحكم فعلية في الـ Guard (N-03 إلى N-05).
+- **ما اتنفذش حيًا:** `P2-LIVE-01` و`P9-LIVE-01` وVALORANT و`verify-all` بصلاحيات admin، حسب تقاريرك نفسها.
+
+---
+
+## 2) حالة بنود الـ Guard (G وM)
+
+| ID | الموضوع | الحالة | ملاحظة |
+|---|---|---|---|
+| G-01 | قراءة `library.json` schema 2 | **اتصلح** | `library.rs` بيقرا object وarray قديمة ويتجاهل `.url` غير exe. المتبقي: المطابقة بالمسار الكامل (`install_dirs`) لسه معتمدة على `ExePath` |
+| G-02 | مصدر أحداث العمليات | **اتصلح (تصميمًا)، غير متحقق حيًا** | الكود الجديد بدون `Win32_ProcessStartTrace`؛ ETW من الـ service عبر `events_pipe`. `P2-LIVE-01` لسه معلّق. راجع N-06 وN-07 |
+| G-03 | الـ scoring | **اتصلح (مع قرار)** | anti-cheat بقى مربوط بالـ candidate، و`graphics_dll` بيتفحص فعلًا، وborderless بيشتغل. راجع N-08 وN-09 |
+| G-04 | عقد الـ PID | **اتصلح** | `GameStarted{exe_hint, profile}` بدون pid (والـ IPC بيرفض أي `pid` من العميل)، و`GameStopped` من غير pid، والـ service بيجيب الـ PID بنفسه. فيه watchdog لانقطاع الـ agent (30 ثانية) وسقف جلسة 12 ساعة. الـ C# `GameProcessMonitor`/`GuardPipeClient`: **غير متحقق** |
+| G-05 | فشل جزئي يسيب الخدمة Disabled | **اتصلح** | `apply_with_immediate_rollback` مع اختبارين |
+| G-06 | سلامة الـ catalog | **اتصلح في الأغلب** | `verify_secure_dir`/`verify_secure_input_files` في بدء الـ service، و`sanitize_catalog` بيحصر الخدمات ومفاتيح الـ registry على الـ built-in. المتبقي: `desired_dword` مش مقيّد بالقيمة المسموحة، و`SetOwner` في الـ installer غير متحقق |
+| G-07 | الـ pipe server | **اتصلح للـ service. مفتوح للـ agent والـ events** | الـ service: overlapped I/O وحتى 16 instance وthread لكل عميل وstop wakeup وtimeouts وStartPending/StopPending. لكن `events_pipe.rs` وpipe الـ agent لسه: instance واحد وعميل واحد وبـ `FILE_FLAG_FIRST_PIPE_INSTANCE` في كل دورة، و`events_pipe` بيعمل `break` لو فشل إنشاء الـ pipe ومعاه `ConnectNamedPipe` متزامن بلا stop |
+| G-08 | الـ journal | **اتصلح** | LIFO في إعادة المحاولة مع اختبار، و`journal.json.bak`، و`force_clear` بيحاول restore أخير ويتطلب elevation، وخدمة اتشالت بقت نجاح. حالة `RolledBack` المتروكة على الديسك: **غير متحقق** |
+| G-09 | الـ agent وسيط | **اتصلح** | whitelist (`GameStarted`/`Off`/`Status`/`DryRun`/`GetMetrics`/`AgentHeartbeat`)، وبيفرض الـ profile. أثره الجانبي: راجع N-10 |
+| G-10 | timeouts في الـ agent | **غير متحقق (agent)، مفتوح (UI)** | `pipe_client.rs` اتغيّر (+153 سطر) وما قريتوش. في الـ UI: راجع N-02 |
+| G-11 | الـ telemetry شغالة دايمًا | **اتصلح في الكود، غير متحقق حيًا** | `set_session_active` بيربط الـ telemetry بالجلسة. فحص الـ idle الحي (`P2-LIVE-01`) لسه. ما قريتش `telemetry/*` الجديد |
+| M-01 | `DOMaxUploadBandwidth` | **اتصلح** | اتشال من الـ catalog، والـ config بيفلتر القديم |
+| M-02 | `DoSvc` | **اتصلح** | اتشال من الخدمات، وـ`is_policy_only` في الـ actuator |
+| M-03 | أثر الـ throttle | **مفتوح** | الـ default لسه `steamwebhelper.exe` فقط. NetQoS بيحد الـ outbound بس. A/B في `M1.md` كان لإيقاف BITS فقط |
+| M-04 | الـ protected list | **اتصلح في الأغلب** | فاصل المسار في المقارنة، و`easyanticheat_eos` بيتطابق. **غير متحقق:** هل `protected_folders` بتتملي من الـ library؟ |
+| M-05 | اختيار الـ suspend | **اتصلح** | allowlist لمسارات vendors، وجلسة الـ console فقط |
+| M-06 | `resume_pid` | **اتصلح** | بيميّز الـ process اللي خلصت من `ACCESS_DENIED` |
+| M-07 | نوع قيمة الـ registry | **اتصلح جزئيًا + regression** | بيفحص `REG_DWORD` والحجم. لكن راجع N-01 |
+| M-08 | `qos::remove_throttle` | **اتصلح** | الأخطاء بترجع |
+| M-09 | `load_profiles`/`load_config` | **اتصلح جزئيًا** | التحذيرات بتظهر في الـ status. لكن الـ JSON البايظ لسه بيرجع الـ default (يعني `user_protected` بتضيع). المفروض fail closed |
+| M-10 | sentinel في الـ inheritance | **اتصلح** | `Option<u32>` مع اختبار |
+| M-11 | الـ IPC validation | **اتصلح** | `deny_unknown_fields`، رفض `pid`، حدود الطول، رفض الأحرف التحكمية والمسارات، نطاق `kbps` |
+| M-12 | Windows Update أثناء التثبيت | **اتصلح** | بيفحص `TiWorker`/`TrustedInstaller`/`MoUsoCoreWorker` ومفاتيح pending reboot. ملاحظة: `RebootPending` بيفضل أيام، فخدمات التحديث ممكن ما تتلمسش طول المدة دي (سلوك آمن، وثّقه) |
+| M-13 | الـ log وملفات temp | **اتصلح** | rotation عند 1 MB وملف temp فريد بـ `create_new` |
+| M-14 | coalescing في الـ detector | **غير متحقق** | `runner.rs` اتغيّر وما قريتوش |
+| M-15 | `.lock().unwrap()` مع panic=abort | **غير متحقق** | |
+| M-16 | حجم الملفات | **مفتوح** | راجع N-11 |
+| M-17 | مصدر الـ profile | **اتصلح** | الـ agent بيفرض الـ profile |
+| M-18 | توثيق الرسائل الإضافية | **غير متحقق** | |
+
+---
+
+## 3) الـ installer والـ uninstaller
+
+| ID | الحالة | ملاحظة |
+|---|---|---|
+| P-01 (الـ agent auto-start) | **اتصلح حسب `uninstall.ps1`** | الـ uninstaller بيشيل Run key الـ agent، فالـ installer بيسجّله. `install.ps1` نفسه **غير متحقق** بعد التغييرات |
+| P-02 (الـ upgrade والـ agent شغال) | **غير متحقق** | |
+| P-03 (uninstall بدون rollback ناجح) | **اتصلح** | بيوقف الـ agent أولًا، ويرفض لو `off` فشل أو الـ journal موجود (حتى مع `-PurgeData`) |
+| P-04 (`allowed_user_sid`) | **غير متحقق** | |
+| P-05 (hardening للـ service: `sidtype`/`privs`) | **مفتوح** | اختياري |
+
+---
+
+## 4) الـ C#
+
+| ID | الموضوع | الحالة | ملاحظة |
+|---|---|---|---|
+| C-01 | فقدان ألعاب عند فشل provider | **اتصلح** | `MergePreservingFailedProviderGames` |
+| C-02 | `Cancel` ثم `Dispose` على الـ CTS | **اتصلح** | كل scan بيمتلك الـ CTS بتاعه ويعمل `Dispose` في `finally` |
+| C-03 | كتابة غير atomic | **اتصلح** | `AtomicFile` للـ cache وللـ settings |
+| C-04 | حل Steam IDs بيعطّل الـ scan | **اتصلح** | `ResolveMetadataInBackgroundAsync` بعد نشر النتايج |
+| C-05 | watchers مكررة | **اتصلح** | |
+| C-06 | قص الاسم عند `" for "` | **اتصلح** (C# وRust) | القص بقى لـ `for (account|windows|pc)` بس. فرق صغير: الـ Rust بيشوف أول `" for "` فقط، فـ`Need for Speed for PC` ممكن يطلع مختلف عن الـ C# |
+| C-07 | الترقيم في الـ normalizer | **اتصلح** | الاتنين بيحوّلوا الترقيم لمسافة |
+| C-08 | ثلاث نسخ من منطق helper exe | **غير متحقق** | |
+| C-09 | `GuardPipeClient` بدون timeout/log | **غير متحقق** | |
+| C-10 | `ExePath = exes[0]` في Steam | **اتصلح** (C# وRust) | `ExecutableClassifier` / `primary_game_exe` مع اختبار |
+| C-11 | `BattleNetProvider` (fuzzy match، `product.db`، مجلدات `Battle.net.<ver>`) | **غير متحقق** | |
+| C-12 | `XboxProvider` (PFN، `UniqueId`، `catch {}`) | **غير متحقق** | |
+| C-13 | أسماء شخصية في `ExcludedShortcutNames` | **غير متحقق** | اتضاف `assets/data/name_filters.json`. لازم أتأكد إن القوائم اتنقلت له |
+| C-14 | `.url`: `ExePath` = `IconFile` | **مفتوح (توثيق)** | |
+| C-15 | `CompositionRoot` (`--version`، `Usage`، flags الـ mascot) | **غير متحقق** | |
+| C-16 | DPAPI يفشل مفتوحًا | **اتصلح في الأغلب** | `AppSettings` بيعالج `CryptographicException`. **غير متحقق:** سلوك `ProtectString` نفسه (ملف partial تاني) |
+| C-17 | `Load`/`Save` في الـ settings | **اتصلح** | نسخة احتياطية للتالف، وكتابة atomic، وهجرة `keys.json`، وقبول `http/https` فقط للـ proxy |
+| C-18 | المفاتيح الافتراضية | **جزئي** | `Secrets.cs` untracked و`.gitignore` بيستثنيه. `BLOCKED-SECRETS` في تقاريرك: **تدوير المفاتيح عليك**. وأي exe بيتوزع بيحمل المفاتيح (الحل: الـ proxy). ما قريتش أي قيمة |
+| C-19 | `IgdbMediaService` (C#) | **غير متحقق** | المشاكل المقترحة سابقًا (استدلال من `StatusCode`، `Dispose` للـ 429، سباق الـ token، `\` في الـ query، static HttpClient) |
+
+---
+
+## 5) الـ Rust port (R)
+
+| ID | الموضوع | الحالة | ملاحظة |
+|---|---|---|---|
+| R-01 | الـ providers | **اتصلح (موجودين)، العمق غير متحقق** | عشرة providers، لكن أحجامهم صغيرة (Epic وGOG حوالي 1.7 KB، Ubisoft حوالي 1 KB، EA حوالي 2.4 KB، Xbox حوالي 2.9 KB). خدمة الـ scan (timeouts وcancellation ودمج الـ providers الفاشلة وwatchers وcache) **لم أتحقق من وجودها**؛ فيه `bin/` ما فحصتوش |
+| R-02 | Unicode lowercasing في `dedup.rs` | **غير متحقق** | الملف اتغيّر |
+| R-03 | Desktop/Documents المعاد توجيهها لـ OneDrive | **غير متحقق** | |
+| R-04 | log "possible duplicate" | **غير متحقق** | |
+| R-05 | تطابق الـ normalizer | **اتصلح** | راجع C-06 للفرق الصغير |
+| R-06 | `LauncherSettings` يحافظ على الحقول المجهولة | **غير متحقق** | `models.rs` اتغيّر |
+| R-07 | `registry.rs` (النوع و`REG_EXPAND_SZ`) | **غير متحقق** | |
+| R-08 | parity العجلة (hit-test وspin) | **غير متحقق** | `wheel.rs` اتغيّر؛ لازم fixtures مشتركة |
+| R-09 | خريطة Battle.net الثابتة | **غير متحقق** | `84596e2` نقلها لـ data file حسب سجل الـ commits |
+| R-10 | الـ `media` crate | **موجود، أتحقق منه جزئيًا** | الـ sources الستة والـ cache والـ resolver موجودين. في `igdb.rs`: بياخد أول نتيجة بدل أفضل score، وأول genre بس، ومفيش escape للـ backslash في الـ query. مصدر الـ credentials (DPAPI) والـ resolver والـ cache **لم أقرأهم** |
+
+---
+
+## 6) بنود جديدة (N)
+
+- **N-01 — Regression في `guard-service/src/actuators/registry.rs`:** **اتصلح** (التفاصيل: `RegCreateKeyExW` مع `KEY_WOW64_64KEY` وACL افتراضي عند غياب المفتاح، وتسجيل `key_created` في `JournalChange::Registry` مع `#[serde(default)]`، وحذف المفتاح عند الـ rollback فقط إذا كان فاضي تمامًا. الاختبارات: `cargo test -p radial-core -p guard-service` — `legacy_registry_journal_without_key_created_deserializes_as_false` و`missing_key_is_created_on_write_and_deleted_on_rollback_only_when_empty`؛ والفحص الحي على `HKLM` معلّق في `scripts/elevated/verify-registry-key-create.ps1` و`PENDING_APPROVALS.md`).
+- **N-02 — أوامر Tauri كلها متزامنة:** كل `#[tauri::command]` في `library_commands.rs` و`media_commands.rs` و`guard_commands.rs` وغيرها معرّف `pub fn` من غير `async`. في Tauri 2 الأوامر المتزامنة بتشتغل على الـ main thread `[VERIFY]` في الـ runtime. وفيها: `discover_games` (فحص الديسك/registry)، و`resolve_game_media` و`search_media_matches` (شبكة مع `std::thread::sleep` في إعادة المحاولة)، و`launch_game` (بيبعت `GameStarted` للـ agent بعد `ShellExecute`)، و`guard_*` (قراءة pipe بدون timeout). النتيجة المتوقعة: تجمّد النافذة. **الإصلاح:** `#[tauri::command(async)]` أو `async fn` مع `spawn_blocking`، وtimeouts على `send_to_agent`.
+- **N-03 — الـ Guard UI للقراءة فقط:** تاب Guard ينقل JSON خام (`<pre>`). مفيش تشغيل/إيقاف، ولا اختيار profile، ولا قايمة protect/throttle، ولا إيقاف الجلسة، ولا عرض `diagnosis`/`suggestion` من الـ telemetry (بتتجاهل). `dryRunProfile` select مخفي إلا في تاب Dry-Run.
+- **N-04 — ناقص من الخطة (M7):** مفيش tray (مفيش plugin في `main.rs`، و`tray_single_instance` mutex فقط)، ولا global hotkey (`hotkey_search` بمفتاح `/` داخل الصفحة بس)، ولا auto-update (`NOT DONE` في تقاريرك).
+- **N-05 — مفيش تتبع playtime في الـ Rust launcher:** `launch_game` بيسجل `launch history` و`group launch` بس، و`get_imported_playtime` بيقرا `_playtime.json` اللي بيكتبه الـ C#. مفيش بديل لـ `GameProcessMonitor`/`PlaytimeTracker`.
+- **N-06 — `events_pipe.rs`:** نمط الـ pipe القديم نفسه (راجع G-07)، وبيدفع كل أحداث بدء/إيقاف العمليات (اسم ومسار وPID) لأي عميل مصرّح له، وبدون فلترة. والـ SDDL فيه `GA` للمستخدم. لو ETW فشل في البدء، الـ session بتتسجل `Some` ببدون `trace` ولا إعادة محاولة (بتتسجل في اللوج بس).
+- **N-07 — مسار الصورة في أحداث ETW:** `kernel_process/payload.rs` بياخد `ImageName`، وفي Kernel-Process الحقيقية بيكون مسار NT (`\Device\HarddiskVolumeN\...`) مش Win32 `[VERIFY]`. الـ fixture فيه مسار Win32. لو الـ agent بيستخدم المسار للمطابقة مع `install_dirs` فهتفشل المطابقة. وكمان `start_time` في الحدث هو الـ raw timestamp بتاع الـ ETW مش وقت إنشاء الـ process.
+- **N-08 — الـ library لوحدها كفاية للتفعيل:** `scorer.rs` بيدّي +4 للـ library والـ threshold 4، فأي exe في الـ library يفعّل الـ Guard بعد 8 ثواني بإشارة واحدة. الخطة كانت "إشارتين على الأقل". محتاج قرار: إما تأكيد ده، أو تقليل الـ library لـ +3.
+- **N-09 — فحص الـ graphics DLL:** بيستخدم `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE)` على الـ candidate، وده بيفتح handle داخليًا على process ممكن يكون لعبة محمية بـ anti-cheat `[VERIFY]` على لعبة بـ Vanguard أو EAC.
+- **N-10 — مسار `AddUserProtected`/`AddUserThrottle`:** الـ agent بيحجبهم، فمفيش طريقة من الـ UI لحماية تطبيق بالاسم إلا `manual_exes` في `guard.json`. محتاج قرار: طلب آمن للـ UI، أو توثيق إنه CLI فقط.
+- **N-11 — حجم الملفات (قاعدة 300 سطر):** `crates/launcher-ui/ui/app.js` حوالي 1660 سطر، و`library_commands.rs` حوالي 938 سطر، و`media_commands.rs` حوالي 715 سطر، و`pipe_server.rs` (service) حوالي 17 KB، و`session.rs` (engine) حوالي 14 KB، و`hero.html` حوالي 41 KB. فحص "0 ملفات فوق 300 سطر" في `FINAL.md` قديم.
+- **N-12 — أذونات الـ pipes:** `GRGW` على pipe الـ service بتشمل `FILE_APPEND_DATA` (وهي نفسها `FILE_CREATE_PIPE_INSTANCE` على الـ pipes)، فالمستخدم ممكن يعمل instance إضافي `[VERIFY]`. الأدق: صلاحيات صريحة (`FILE_READ_DATA|FILE_WRITE_DATA|SYNCHRONIZE`). وpipe الـ agent والـ events لسه على `GA`.
+- **N-13 — `launch_game`:** بيبعت `GameStarted` متزامنًا بعد تشغيل اللعبة، وبـ `profile: "balanced"` ثابت (الـ agent بيفرض الـ profile الحقيقي فمفيش ضرر)، وبيحسب `exe_hint` من `exe_path` بس. لو `exe_path` فاضي (ألعاب Steam/Epic اللي بتتشغل بـ URI) مفيش إشعار.
+- **N-14 — الـ Guard والأجهزة:** `RADIAL_GUARD_DATA_DIR` (override للمجلد) موجود في الـ binary الإنتاجي. مقبول لأنه environment للجهاز (admin فقط) لكن الأفضل يتقفل في build الـ release.
+- **N-15 — نظافة الـ repo:** في جذر الـ repo ملف `Game_Launcher123_Review_Report.md` (التقرير الأول) و`New UI UX Rust.png` (1.7 MB) و`Old UI UX C#.jpeg`. وفي `docs/BUILD_REPORTS` ملفات CSV لمانيفست AppData (حوالي 91 KB لكل واحد) و`P0_live_state.txt`، وممكن تحتوي أسماء مستخدم أو مسارات شخصية `[VERIFY]`. انقل الصور والتقارير لـ `docs/` وراجع الـ CSV.
+- **N-16 — `search_steam_matches`:** مسجّل في `generate_handler!` لكن `app.js` مبيستدعيهوش (dead command؟). باقي الـ 34 أمر اللي بيستدعيها الـ JS كلها مسجّلة.
+- **N-17 — الـ UX:** عجلة الـ Collections في الـ Rust بتعرض أيقونات، بينما الـ C# كان بيعرض الألعاب مباشرة على العجلة. محتاج قرار هل ده المطلوب. ومفيش تحقق من سلوك الـ sub-wheel وpaging مقارنة بالـ C#.
+
+---
+
+## 7) اللي اتقرا في الجولة دي والجولات السابقة
+
+**Rust:** `core/guard/{protected,policy,catalog,profile,journal}.rs`، `core/wheel.rs`، `core/models.rs`، `core/naming/normalizer.rs`، `ipc/lib.rs`، `guard-service/{main,config,paths,pipe_server,events_pipe,telemetry (النسخة القديمة)}.rs`، `engine/{session,recovery,rollback_triggers}.rs`، `actuators/{process,registry,qos}.rs` و`actuators/services/{mod,mutation}.rs`، `kernel_process/{lifecycle,payload,session}.rs`، `guard-agent/{library,scorer,agent_pipe_server,pipe_client (القديم),main (القديم)}.rs` و`detector/scoring.rs`، `discovery/{dedup,registry}.rs` و`providers/steam.rs`، `media/sources/igdb.rs`، `launcher-ui/src/{main,guard_commands,agent_bridge}.rs` وأجزاء من `library_commands.rs` و`media_commands.rs` (التوقيعات و`launch_game`)، `launcher-ui/ui/{app.js (مسح بالـ grep)، index.html، hero_adapter.js}`.
+
+**C#:** `GameDiscoveryService`، `CompositionRoot`، `AppSettings`، `NameNormalizer`، `SteamProvider`، `XboxProvider`، `BattleNetProvider`، `FolderScanProvider` و`.Shortcuts`، `GameProcessMonitor`، `ProcessLauncher`، `GuardPipeClient`، `IgdbMediaService`، `DetectedGame`.
+
+**Installer/Docs:** `install.ps1` (النسخة القديمة)، `uninstall.ps1` (الحالية)، `.gitignore`، `AGENTS.md` وREADME وMASTER_PLAN وGUARD_DESIGN وFINAL-REPORT وDeep_Scan_Bugs وCODEMAP (القديمة)، `AUDIT_2026-11-27`، `M1`، `BUILD_REPORTS/{FINAL,C4,PENDING_APPROVALS}`.
+
+## 8) اللي لسه ما اتقراش
+
+- `core/guard/telemetry.rs`، و`guard-service/{event_hub,telemetry/*}.rs`، و`guard-service/engine/{rollback,mod}.rs` (قريت `session`/`recovery`/`rollback_triggers` فقط).
+- `guard-agent`: `tray/*`، `pipe_client.rs` الحالي، `detector/{events,runner}.rs`، `main.rs` الحالي. `guard-cli`.
+- `discovery`: `dedup.rs` الحالي، `bin/`، باقي providers (Epic وGOG وEA وUbisoft وXbox وBattle.net وFolderScan في Rust).
+- `media`: `resolver.rs` و`cache.rs` و`failure_cache.rs` و`sgdb.rs` و`wikipedia.rs` و`proxy.rs` و`local.rs`، وأي كود DPAPI.
+- `launcher-ui`: `hero.html` وفولدر `mascot/` و`styles.css`، وكل الأجزاء الباقية من `library_commands.rs` و`media_commands.rs` (`discover_games` و`load_sub_wheel`...)، و`voice_commands.rs` و`audio.rs` و`icon_commands.rs` و`p8_features.rs`.
+- C#: `Config.cs`، `SteamIdResolver`، `RadialWindow`، `WheelView`، `Infrastructure/Storage/*`، providers (`Epic` و`GOG` و`EA` و`Ubisoft` و`Registry` و`Manual`).
+- مستندات: `FINAL_PLAN.md` (35 KB)، وتقارير `C0` إلى `C6`، وسكربتات `verify-*.ps1`، و`install.ps1` الحالي، و`tools/`، و`proxy/worker.js`.
+
+## 9) الأولويات المقترحة
+
+1. **N-01** (regression الـ registry) ثم **N-02** (أوامر Tauri على الـ main thread).
+2. **G-07** المتبقي: `events_pipe.rs` وpipe الـ agent (retry بدل `break`، وinstances متعددة، وstop event، وصلاحيات أضيق).
+3. **M-09** (fail closed عند فساد `profiles.json`) و**N-08** (قرار الـ scoring) و**N-09** (فحص الـ DLL على لعبة محمية).
+4. **N-03/N-04/N-05** (واجهة تحكم الـ Guard، وtray/hotkey/auto-update، وplaytime).
+5. **N-11** (تقسيم الملفات الكبيرة) و**N-15** (نظافة الـ repo).
+6. فحوص حية معلّقة: `P2-LIVE-01` و`P9-LIVE-01` وVALORANT و`verify-all` بصلاحيات admin، وتدوير المفاتيح (`BLOCKED-SECRETS`).
+7. إكمال قراءة القسم 8 وتحديث الحالات المعلّمة "غير متحقق".
+
+**معيار القبول لكل مرحلة:** build بدون warnings، وعدد الاختبارات لا ينقص، وأرقام قياس حقيقية (A/B للـ ping، Private Working Set، CPU)، وتقرير يفرّق بين اتبنى واتجرّب واتفترض.

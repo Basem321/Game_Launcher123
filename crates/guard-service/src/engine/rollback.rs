@@ -44,9 +44,12 @@ impl GuardEngine {
                 process::resume_pid(*pid, *start_time)
             }
             JournalChange::QosPolicy { name } => qos::remove_throttle(name),
-            JournalChange::Registry { key, value, original } => {
-                registry::set_or_restore_hklm_dword(key, value, *original)
-            }
+            JournalChange::Registry {
+                key,
+                value,
+                original,
+                key_created,
+            } => registry::set_or_restore_hklm_dword(key, value, *original, *key_created),
             JournalChange::Service { name, original_start, was_running } => {
                 services::restore_service(name, *original_start, *was_running)
             }

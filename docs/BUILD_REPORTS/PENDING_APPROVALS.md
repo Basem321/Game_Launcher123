@@ -17,3 +17,12 @@
 - **Changes made during the check:** Installs/restarts `RadialGuard` and writes verification output to `docs/BUILD_REPORTS/live/verify-all.txt`.
 - **Rollback:** Run `powershell -ExecutionPolicy Bypass -File .\installer\uninstall.ps1` (or re-run `.\installer\install.ps1`).
 - **Status:** Not executed. No administrator command was run during C6.
+
+## N-01 — HKLM Registry Key Create/Rollback Live Check (Admin)
+
+- **Objective:** Verify creating a missing HKLM key under `HKLM\SOFTWARE\RadialGuardTest\N01Probe`, writing `REG_DWORD`, keeping non-empty keys, and deleting empty keys on rollback.
+- **Exact command:** `powershell -ExecutionPolicy Bypass -File .\scripts\elevated\verify-registry-key-create.ps1`
+- **Reason elevated execution is required:** Writes and deletes a temporary test key under `HKLM\SOFTWARE\RadialGuardTest`.
+- **Changes made during the check:** Creates `HKLM\SOFTWARE\RadialGuardTest\N01Probe` temporarily and writes `docs/BUILD_REPORTS/live/verify-registry-key-create.txt`.
+- **Rollback:** The `finally` block removes `HKLM\SOFTWARE\RadialGuardTest` recursively.
+- **Status:** Not executed. Unit tests cover the same Windows Registry APIs under `HKCU\Software\RadialGuardUnitTest_*`.

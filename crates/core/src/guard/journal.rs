@@ -43,6 +43,8 @@ pub enum JournalChange {
         key: String,
         value: String,
         original: Option<u32>,
+        #[serde(default)]
+        key_created: bool,
     },
     ProcessSuspended {
         pid: u32,
@@ -135,6 +137,7 @@ mod tests {
             key: r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization".into(),
             value: "DODownloadMode".into(),
             original: None,
+            key_created: true,
         });
         j.changes.push(JournalChange::ProcessSuspended {
             pid: 5100,
@@ -209,11 +212,13 @@ mod tests {
             key: "HKLM\\A".into(),
             value: "First".into(),
             original: Some(1),
+            key_created: false,
         });
         j.changes.push(JournalChange::Registry {
             key: "HKLM\\B".into(),
             value: "Second".into(),
             original: Some(2),
+            key_created: false,
         });
 
         let mut first_pass = Vec::new();
@@ -232,5 +237,34 @@ mod tests {
         assert!(matches!(retry_pass[0], JournalChange::Registry { ref value, .. } if value == "Second"));
         assert!(matches!(retry_pass[1], JournalChange::Registry { ref value, .. } if value == "First"));
         assert!(j.changes.is_empty());
+    }
+
+    #[test]
+    fn legacy_registry_journal_without_key_created_deserializes_as_false() {
+        let legacy = r#"{
+            "schema": 1,
+            "session_id": "sess-legacy",
+            "started_utc": "2026-11-27T12:00:00Z",
+            "profile": "balanced",
+            "game": { "pid": 4120, "exe": "game.exe" },
+            "state": "open",
+            "changes": [
+                {
+                    "type": "registry",
+                    "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization",
+                    "value": "DODownloadMode",
+                    "original": null
+                }
+            ]
+        }"#;
+        let parsed: Journal = serde_json::from_str(legacy).unwrap();
+        assert!(matches!(
+            parsed.changes.as_slice(),
+            [JournalChange::Registry {
+                original: None,
+                key_created: false,
+                ..
+            }]
+        ));
     }
 }
