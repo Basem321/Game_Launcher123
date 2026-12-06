@@ -1,28 +1,5 @@
+use super::apply_guard::{apply_with_immediate_rollback, ApplyFailure};
 use super::*;
-
-#[derive(Debug, PartialEq, Eq)]
-enum ApplyFailure {
-    Restored(String),
-    RestorePending { apply: String, restore: String },
-}
-
-/// Immediately undoes an actuator that reports a failure after it may have
-/// partially changed system state. A failed undo remains journaled for retry.
-fn apply_with_immediate_rollback(
-    apply: impl FnOnce() -> Result<(), String>,
-    rollback: impl FnOnce() -> Result<(), String>,
-) -> Result<(), ApplyFailure> {
-    match apply() {
-        Ok(()) => Ok(()),
-        Err(apply_error) => match rollback() {
-            Ok(()) => Err(ApplyFailure::Restored(apply_error)),
-            Err(restore_error) => Err(ApplyFailure::RestorePending {
-                apply: apply_error,
-                restore: restore_error,
-            }),
-        },
-    }
-}
 
 impl GuardEngine {
     pub(super) fn on_game_started(&mut self, exe_hint: String, profile: String) -> Response {
@@ -303,39 +280,5 @@ impl GuardEngine {
 }
 
 #[cfg(test)]
-mod apply_failure_tests {
-    use super::{apply_with_immediate_rollback, ApplyFailure};
-    use std::cell::Cell;
-
-    #[test]
-    fn failed_actuation_runs_immediate_rollback() {
-        let restored = Cell::new(false);
-        let result = apply_with_immediate_rollback(
-            || Err("injected partial failure".into()),
-            || {
-                restored.set(true);
-                Ok(())
-            },
-        );
-
-        assert_eq!(result, Err(ApplyFailure::Restored("injected partial failure".into())));
-        assert!(restored.get());
-    }
-
-    #[test]
-    fn failed_immediate_rollback_is_reported_as_retryable() {
-        let result = apply_with_immediate_rollback(
-            || Err("actuation failed".into()),
-            || Err("restore failed".into()),
-        );
-
-        assert_eq!(
-            result,
-            Err(ApplyFailure::RestorePending {
-                apply: "actuation failed".into(),
-                restore: "restore failed".into(),
-            })
-        );
-    }
-}
-
+#[path = "session_tests.rs"]
+mod apply_failure_tests;

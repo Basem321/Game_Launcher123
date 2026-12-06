@@ -1,0 +1,107 @@
+import { dom, invoke, selectedDetailsGame, state } from "./state.js";
+import { toMediaUrl } from "./theme.js";
+import { refreshAutoCollections } from "./collections.js";
+
+export function mediaFor(game) {
+  return state.mediaCache[game.UniqueId] || state.mediaCache[game.Name] || {};
+}
+
+export function setBackdrop(value) {
+  const url = toMediaUrl(value);
+  if (url === state.currentBackdropUrl) return;
+  state.currentBackdropUrl = url;
+  const front = document.getElementById(state.activeBackdrop === "A" ? "gameBackdropA" : "gameBackdropB");
+  if (!url) {
+    document.getElementById("gameBackdropA").style.opacity = "0";
+    document.getElementById("gameBackdropB").style.opacity = "0";
+    return;
+  }
+  const next = state.activeBackdrop === "A" ? "B" : "A";
+  const nextElement = document.getElementById(next === "A" ? "gameBackdropA" : "gameBackdropB");
+  const escaped = url.replace(/[\\"\n\r]/g, (ch) => `\\${ch}`);
+  nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.1), rgba(7,8,11,0.72)), url("${escaped}")`;
+  nextElement.style.opacity = "0.2";
+  front.style.opacity = "0";
+  state.activeBackdrop = next;
+}
+
+export function updateHero(game, media) {
+  const heroFallback = dom.heroFallback();
+  if (!game) {
+    window.RadialBridge.stopVideo();
+    return;
+  }
+  const image = media.HeroUrl || media.PosterUrl || media.CoverUrl || media.LocalHeroPath || "";
+  const hasVideo = !!(media.VideoUrl || (media.VideoIds || []).length);
+  heroFallback.textContent = image || hasVideo ? "" : "No game artwork available";
+  heroFallback.style.display = image || hasVideo ? "none" : "grid";
+  window.RadialBridge.updateHero({
+    title: game.Name || "Game",
+    genre: media.Genre || "",
+    desc: media.Description || "",
+    posterUrl: toMediaUrl(media.PosterUrl || media.HeroUrl || media.CoverUrl || media.LocalHeroPath || ""),
+    logoUrl: toMediaUrl(media.LogoUrl || media.LocalLogoPath || ""),
+    videoUrl: media.VideoUrl || "",
+    videoType: media.VideoType || "",
+    videoIds: media.VideoIds || [],
+    source: media.Source || "",
+  });
+}
+
+export function requestMedia(game, force, callbacks) {
+  if (!game || !game.UniqueId) return;
+  const key = `${game.UniqueId}:${force ? "rescan" : "load"}`;
+  if (state.pendingMedia.has(key) || (!force && Object.hasOwn(state.mediaCache, game.UniqueId))) return;
+  state.pendingMedia.add(key);
+  const command = force ? "rescan_game_media" : "resolve_game_media";
+  invoke(command, {
+    uniqueId: game.UniqueId,
+    name: game.RawName || game.Name || "",
+    steamAppId: game.SteamAppId || "",
+  }).then((media) => {
+    const oldGenre = mediaFor(game).Genre || "";
+    if (media) state.mediaCache[game.UniqueId] = media;
+    if (media && oldGenre !== (media.Genre || "") && state.autoCollections.length) {
+      refreshAutoCollections(true, callbacks.setPage);
+      return;
+    }
+    if (selectedDetailsGame()?.UniqueId === game.UniqueId) {
+      callbacks.renderWheel();
+      callbacks.renderDetails();
+    }
+  }).catch((error) => {
+    if (selectedDetailsGame()?.UniqueId === game.UniqueId) {
+      dom.descEl().textContent = `Media lookup failed: ${String(error)}`;
+    }
+  }).finally(() => state.pendingMedia.delete(key));
+}
+
+export function gameIconPath(game) {
+  return String(game?.ExePath || game?.LaunchTarget || "").trim();
+}
+
+export function itemIcon(game) {
+  if (game?.IconDataUrl) return game.IconDataUrl;
+  const key = gameIconPath(game).toLowerCase();
+  if (key && state.iconCache[key]) return state.iconCache[key];
+  const media = mediaFor(game);
+  if (state.features.images_per_slice) {
+    return toMediaUrl(media.LogoUrl || media.LocalLogoPath || media.CoverUrl || media.PosterUrl || "");
+  }
+  return toMediaUrl(media.LocalLogoPath || "");
+}
+
+export function requestGameIcon(game, renderWheel) {
+  const path = gameIconPath(game);
+  if (!path) return;
+  const key = path.toLowerCase();
+  if (Object.hasOwn(state.iconCache, key) || state.pendingIcons.has(key)) return;
+  state.pendingIcons.add(key);
+  invoke("get_game_icon", { path })
+    .then((dataUrl) => {
+      state.iconCache[key] = dataUrl || "";
+      if (dataUrl) renderWheel();
+    })
+    .catch(() => { state.iconCache[key] = ""; })
+    .finally(() => state.pendingIcons.delete(key));
+}

@@ -1,17 +1,19 @@
 //! Lightweight Win32 tray icon + global hotkey (`Ctrl+Alt+R`) for `guard-agent`.
 
 mod actions;
+mod launcher;
 mod rollback;
 
+pub(crate) use launcher::close_owned_launcher_ui;
+use launcher::open_launcher;
+
 use crate::detector::AgentStatus;
-use crate::library::{is_tauri_launcher_enabled, load_user_prefs, user_prefs_path};
 use crate::pipe_client::send_request;
 use radial_ipc::{Request, Response};
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::process::{Child, Command};
+use std::process::Child;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -246,63 +248,6 @@ fn toggle_guard(hwnd: HWND, enable: bool) {
 }
 
 static OWNED_LAUNCHER_UI: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
-
-pub(crate) fn close_owned_launcher_ui() {
-    let Some(cell) = OWNED_LAUNCHER_UI.get() else {
-        return;
-    };
-    let mut guard = cell.lock().unwrap();
-    let Some(mut child) = guard.take() else {
-        return;
-    };
-    std::thread::spawn(move || {
-        let pid = child.id().to_string();
-        let _ = Command::new("taskkill").args(["/PID", &pid]).output();
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-    });
-}
-
-fn open_launcher() {
-    if is_tauri_launcher_enabled() {
-        if let Ok(exe_path) = std::env::current_exe() {
-            if let Some(dir) = exe_path.parent() {
-                let ui_exe = dir.join("launcher-ui.exe");
-                if ui_exe.exists() {
-                    if let Ok(child) = Command::new(ui_exe).spawn() {
-                        let cell = OWNED_LAUNCHER_UI.get_or_init(|| Mutex::new(None));
-                        *cell.lock().unwrap() = Some(child);
-                        return;
-                    }
-                }
-            }
-        }
-    }
-    if let Some(path) = user_prefs_path() {
-        let prefs = load_user_prefs(&path);
-        if let Some(exe) = prefs.launcher_exe {
-            if std::path::Path::new(&exe).exists() {
-                let _ = Command::new(exe).spawn();
-                return;
-            }
-        }
-    }
-    if let Some(pf) = std::env::var_os("ProgramFiles") {
-        let candidate = std::path::PathBuf::from(pf)
-            .join("RadialLauncher")
-            .join("RadialLauncher.exe");
-        if candidate.exists() {
-            let _ = Command::new(candidate).spawn();
-        }
-    }
-}
 
 fn show_msg(hwnd: HWND, title: &str, body: &str) {
     let t = to_wide(title);

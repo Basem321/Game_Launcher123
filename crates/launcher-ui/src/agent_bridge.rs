@@ -1,4 +1,4 @@
-use radial_ipc::{read_frame, write_frame, Request, RequestEnvelope, Response, AGENT_PIPE_NAME};
+﻿use radial_ipc::{read_frame, write_frame, Request, RequestEnvelope, Response, AGENT_PIPE_NAME};
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
 use std::os::windows::ffi::OsStrExt;
@@ -229,74 +229,5 @@ impl Drop for SingleInstanceGuard {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::send_to_agent_with_pipe;
-    use radial_ipc::Request;
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-    use std::time::{Duration, Instant};
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{CloseHandle, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE};
-    use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
-    use windows::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
-    };
-
-    #[test]
-    fn missing_agent_pipe_fails_promptly() {
-        let started = Instant::now();
-        let err = send_to_agent_with_pipe(
-            r"\\.\pipe\RadialGuardMissingTestPipe",
-            Request::Status,
-            Duration::from_millis(500),
-        )
-        .unwrap_err();
-        assert!(err.contains("unavailable"), "unexpected error: {err}");
-        assert!(started.elapsed() < Duration::from_secs(1));
-    }
-
-    #[test]
-    fn stalled_agent_pipe_times_out_within_budget() {
-        let pipe_name = format!(r"\\.\pipe\RadialGuardTimeoutTest_{}", std::process::id());
-        let wide: Vec<u16> = OsStr::new(&pipe_name)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let pipe = unsafe {
-            CreateNamedPipeW(
-                PCWSTR(wide.as_ptr()),
-                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
-                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                1,
-                4096,
-                4096,
-                0,
-                None,
-            )
-        };
-        assert_ne!(pipe, INVALID_HANDLE_VALUE);
-        let pipe_raw = pipe.0 as usize;
-        let server = std::thread::spawn(move || {
-            let handle = windows::Win32::Foundation::HANDLE(pipe_raw as *mut std::ffi::c_void);
-            let _ = match unsafe { ConnectNamedPipe(handle, None) } {
-                Ok(()) => true,
-                Err(e) if e.code() == ERROR_PIPE_CONNECTED.into() => true,
-                Err(_) => false,
-            };
-            std::thread::sleep(Duration::from_millis(750));
-            unsafe {
-                let _ = DisconnectNamedPipe(handle);
-                let _ = CloseHandle(handle);
-            }
-        });
-
-        let started = Instant::now();
-        let err = send_to_agent_with_pipe(&pipe_name, Request::Status, Duration::from_millis(200))
-            .unwrap_err();
-        let elapsed = started.elapsed();
-        assert!(err.contains("timed out"), "unexpected error: {err}");
-        assert!(elapsed < Duration::from_secs(1), "took {elapsed:?}");
-        let _ = server.join();
-    }
-}
+#[path = "agent_bridge_tests.rs"]
+mod tests;

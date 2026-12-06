@@ -53,7 +53,7 @@
 | M-13 | الـ log وملفات temp | **اتصلح** | rotation عند 1 MB وملف temp فريد بـ `create_new` |
 | M-14 | coalescing في الـ detector | **اتصلح** | `detector/runner.rs` يطبّق `MIN_EVALUATION_INTERVAL = 500ms` مع اختبار `process_event_bursts_are_coalesced_for_at_least_half_a_second` |
 | M-15 | `.lock().unwrap()` مع panic=abort | **اتصلح (مراجَع)** | `Request::Status` يقرأ من القرص دون أخذ lock المحرك (`status_response_from_disk`)، والـ locks الداخلية قصيرة ما عدا تنفيذ الـ actuators |
-| M-16 | حجم الملفات | **مفتوح** | راجع N-11 |
+| M-16 | حجم الملفات | **اتصلح** | تم تقسيم جميع ملفات Rust وJS غير المُضمّنة تحت `crates/` لتصبح < 300 سطر، مع إضافة فحص `tools/check-line-limits.ps1` |
 | M-17 | مصدر الـ profile | **اتصلح** | الـ agent بيفرض الـ profile |
 | M-18 | توثيق الرسائل الإضافية | **غير متحقق** | |
 
@@ -126,7 +126,7 @@
 - **N-08 — الـ library لوحدها كفاية للتفعيل:** **اتصلح (افتراضي آمن + قرار معلّق للمالك)** (تم خفض وزن `in_discovered_library` إلى `+3` وإضافة `activation_threshold` قابل للضبط في `guard.json` بافتراضي `4` أي إشارتين على الأقل، مع تسجيل السؤال في `PENDING_APPROVALS.md`).
 - **N-09 — فحص الـ graphics DLL:** **اتصلح (افتراضي آمن + قرار معلّق للمالك)** (تم قفل `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE)` افتراضيًا خلف `check_graphics_dll = false` في `guard.json` حتى لا تُفتح لقطات module على عمليات ألعاب محمية بـ anti-cheat، وسُجّل القرار في `PENDING_APPROVALS.md`).
 - **N-10 — مسار `AddUserProtected`/`AddUserThrottle`:** **معلّق بقرار للمالك (الافتراضي الآمن: CLI فقط)** (تم تسجيل السؤال في `PENDING_APPROVALS.md` وبقيت الأوامر محجوبة في `agent_pipe_server.rs`).
-- **N-11 — حجم الملفات (قاعدة 300 سطر):** `crates/launcher-ui/ui/app.js` حوالي 1660 سطر، و`library_commands.rs` حوالي 938 سطر، و`media_commands.rs` حوالي 715 سطر، و`pipe_server.rs` (service) حوالي 17 KB، و`session.rs` (engine) حوالي 14 KB، و`hero.html` حوالي 41 KB. فحص "0 ملفات فوق 300 سطر" في `FINAL.md` قديم.
+- **N-11 — حجم الملفات (قاعدة 300 سطر):** **اتصلح** (تم تقسيم `app.js` إلى ES modules تحت `ui/modules/`، و`library_commands.rs` و`media_commands.rs` و`pipe_server.rs` و`session.rs` و`library.rs` و`process.rs` و`ipc/lib.rs` و`scoring.rs` و`engine/tests.rs` و`igdb.rs` و`scorer.rs` و`tray.rs` و`models.rs` و`protected.rs` و`agent_bridge.rs`؛ وفحص `tools/check-line-limits.ps1` يؤكد `0` ملفات >= 300 سطر).
 - **N-12 — أذونات الـ pipes:** **اتصلح** (SDDL الثلاثة pipes تستخدم الآن قناع الصلاحيات الصريح `0x00120183` = `FILE_READ_DATA|FILE_WRITE_DATA|FILE_READ_ATTRIBUTES|FILE_WRITE_ATTRIBUTES|READ_CONTROL|SYNCHRONIZE` بدون `FILE_APPEND_DATA`/`WRITE_DAC`/`WRITE_OWNER`/`GA`، مع تحديث العملاء لاستخدام `open_pipe_client`، واختبار `sddl_grants_explicit_rw_without_append_or_dac_and_blocks_extra_user_instances` في `radial-ipc`).
 - **N-13 — `launch_game`:** **اتصلح** (يستنتج `exe_hint` من `exe_path` أو `launch_target` أو `ExePath` في المكتبة المكتشفة، ويقرأ الـ profile من `guard.json` بدل القيمة الثابتة، ويرسل `GameStarted` في background thread بدون تعطيل الـ UI).
 - **N-14 — الـ Guard والأجهزة:** **اتصلح** (تم قصر `RADIAL_GUARD_DATA_DIR` في `guard-service/src/paths.rs` على `#[cfg(any(debug_assertions, test))]` بحيث يستخدم الـ release `%ProgramData%\RadialGuard` دائمًا).

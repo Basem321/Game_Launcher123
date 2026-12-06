@@ -1,5 +1,6 @@
 //! Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback.
 
+mod apply_guard;
 mod recovery;
 mod rollback_triggers;
 mod formatting;
@@ -9,6 +10,8 @@ mod status;
 pub(crate) use status::status_response_from_disk;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_fail_closed;
 
 use crate::actuators::{process, qos, registry, services};
 use crate::config::{

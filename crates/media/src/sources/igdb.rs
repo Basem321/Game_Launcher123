@@ -1,6 +1,10 @@
+#[path = "igdb_mapper.rs"]
+mod igdb_mapper;
+
 use super::{classify_http_status, is_title_match, url_encode, SourceOutcome};
 use crate::failure_cache::MediaFailureKind;
-use crate::models::{GameMediaImageCandidate, HttpResponse, HttpTransport, MediaCredentials, MediaResult};
+use crate::models::{HttpResponse, HttpTransport, MediaCredentials};
+use igdb_mapper::map_igdb_game;
 use crate::time::Clock;
 use radial_core::naming::{NameCandidate, NameCleaner};
 use serde_json::Value;
@@ -235,87 +239,6 @@ pub fn resolve_igdb(
         kind: MediaFailureKind::NotFound,
         reason: String::from("no IGDB candidate match"),
     }
-}
-
-fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult {
-    let mut media = MediaResult {
-        title: entry
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or(fallback_title)
-            .to_owned(),
-        ..Default::default()
-    };
-    if let Some(id) = entry.get("id").and_then(Value::as_u64) {
-        media.igdb_game_id = id.to_string();
-    }
-    media.source = String::from("IGDB");
-    media.description = entry
-        .get("summary")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    media.genre = entry
-        .get("genres")
-        .and_then(Value::as_array)
-        .map(|genres| {
-            genres
-                .iter()
-                .filter_map(|g| g.get("name").and_then(Value::as_str))
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default();
-
-    let mut urls = Vec::new();
-    for field in ["artworks", "screenshots"] {
-        if let Some(arr) = entry.get(field).and_then(Value::as_array) {
-            for item in arr {
-                if let Some(img_id) = item.get("image_id").and_then(Value::as_str) {
-                    urls.push(format!("https://images.igdb.com/igdb/image/upload/t_1080p/{img_id}.jpg"));
-                }
-            }
-        }
-    }
-    if let Some(cover_id) = entry.get("cover").and_then(|c| c.get("image_id")).and_then(Value::as_str) {
-        media.cover_url = format!("https://images.igdb.com/igdb/image/upload/t_cover_big/{cover_id}.jpg");
-        if urls.is_empty() {
-            urls.push(format!("https://images.igdb.com/igdb/image/upload/t_1080p/{cover_id}.jpg"));
-        }
-    }
-    if let Some(first_url) = urls.first() {
-        media.hero_url = first_url.clone();
-        media.poster_url = first_url.clone();
-        media.image_source = String::from("IGDB");
-    }
-    for url in urls {
-        media.background_candidates.push(GameMediaImageCandidate {
-            url,
-            source: String::from("IGDB"),
-            is_panoramic_fallback: false,
-            width: 1920,
-            height: 1080,
-            score: 8.0,
-        });
-    }
-
-    if let Some(videos) = entry.get("videos").and_then(Value::as_array) {
-        for v in videos.iter().take(3) {
-            if let Some(vid) = v.get("video_id").and_then(Value::as_str) {
-                media.video_ids.push(vid.to_owned());
-            }
-        }
-    }
-    if let Some(first_vid) = media.video_ids.first() {
-        media.video_url = first_vid.clone();
-        media.video_type = String::from("youtube");
-        media.video_source = String::from("IGDB");
-    } else {
-        media.video_source = String::from("none");
-    }
-    media
 }
 
 pub fn escape_igdb_query(input: &str) -> String {
