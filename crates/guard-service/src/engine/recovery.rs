@@ -118,6 +118,7 @@ mod tests {
             cfg: ServiceConfig::default(),
             catalog: Catalog::default_builtin(),
             profiles: GuardProfiles::default(),
+            profiles_unreadable: false,
             profile_load_warnings: Vec::new(),
             active_journal: None,
             session_counter: 0,

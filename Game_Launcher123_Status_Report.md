@@ -32,7 +32,7 @@
 | G-03 | الـ scoring | **اتصلح (مع قرار)** | anti-cheat بقى مربوط بالـ candidate، و`graphics_dll` بيتفحص فعلًا، وborderless بيشتغل. راجع N-08 وN-09 |
 | G-04 | عقد الـ PID | **اتصلح** | `GameStarted{exe_hint, profile}` بدون pid (والـ IPC بيرفض أي `pid` من العميل)، و`GameStopped` من غير pid، والـ service بيجيب الـ PID بنفسه. فيه watchdog لانقطاع الـ agent (30 ثانية) وسقف جلسة 12 ساعة. الـ C# `GameProcessMonitor`/`GuardPipeClient`: **غير متحقق** |
 | G-05 | فشل جزئي يسيب الخدمة Disabled | **اتصلح** | `apply_with_immediate_rollback` مع اختبارين |
-| G-06 | سلامة الـ catalog | **اتصلح في الأغلب** | `verify_secure_dir`/`verify_secure_input_files` في بدء الـ service، و`sanitize_catalog` بيحصر الخدمات ومفاتيح الـ registry على الـ built-in. المتبقي: `desired_dword` مش مقيّد بالقيمة المسموحة، و`SetOwner` في الـ installer غير متحقق |
+| G-06 | سلامة الـ catalog | **اتصلح** | `verify_secure_dir`/`verify_secure_input_files` في بدء الـ service، و`sanitize_catalog` بيحصر الخدمات ومفاتيح الـ registry و`desired_dword` على الـ built-in (`catalog_rejects_registry_policy_with_modified_desired_dword`). المتبقي الحي فقط: التحقق من `SetOwner` في الـ installer عند التنفيذ |
 | G-07 | الـ pipe server | **اتصلح** | تم توحيد نمط الـ overlapped accept/I/O في `radial_ipc::pipe_server` وتطبيقه على `pipe_server.rs` و`events_pipe.rs` و`agent_pipe_server.rs` مع `FILE_FLAG_FIRST_PIPE_INSTANCE` للـ instance الأول فقط، و`stop_event`، وretry مع backoff، واختبار تكامل `pipe_server_test.rs` (`cargo test -p radial-ipc`: 10/10) |
 | G-08 | الـ journal | **اتصلح** | LIFO في إعادة المحاولة مع اختبار، و`journal.json.bak`، و`force_clear` بيحاول restore أخير ويتطلب elevation، وخدمة اتشالت بقت نجاح. حالة `RolledBack` المتروكة على الديسك: **غير متحقق** |
 | G-09 | الـ agent وسيط | **اتصلح** | whitelist (`GameStarted`/`Off`/`Status`/`DryRun`/`GetMetrics`/`AgentHeartbeat`)، وبيفرض الـ profile. أثره الجانبي: راجع N-10 |
@@ -46,7 +46,7 @@
 | M-06 | `resume_pid` | **اتصلح** | بيميّز الـ process اللي خلصت من `ACCESS_DENIED` |
 | M-07 | نوع قيمة الـ registry | **اتصلح جزئيًا + regression** | بيفحص `REG_DWORD` والحجم. لكن راجع N-01 |
 | M-08 | `qos::remove_throttle` | **اتصلح** | الأخطاء بترجع |
-| M-09 | `load_profiles`/`load_config` | **اتصلح جزئيًا** | التحذيرات بتظهر في الـ status. لكن الـ JSON البايظ لسه بيرجع الـ default (يعني `user_protected` بتضيع). المفروض fail closed |
+| M-09 | `load_profiles`/`load_config` | **اتصلح** | عند فساد `profiles.json` مع غياب `.bak` صالحة يرفض التفعيل برمز `PROFILES_UNREADABLE` ويسجل في `status`؛ مع وجود `profiles.json.bak` يستعيدها مع تحذير؛ وفساد `config.json` يسجل تحذير قصر الـ pipe على `SYSTEM` و`Administrators` (`cargo test -p guard-service`: 55/55) |
 | M-10 | sentinel في الـ inheritance | **اتصلح** | `Option<u32>` مع اختبار |
 | M-11 | الـ IPC validation | **اتصلح** | `deny_unknown_fields`، رفض `pid`، حدود الطول، رفض الأحرف التحكمية والمسارات، نطاق `kbps` |
 | M-12 | Windows Update أثناء التثبيت | **اتصلح** | بيفحص `TiWorker`/`TrustedInstaller`/`MoUsoCoreWorker` ومفاتيح pending reboot. ملاحظة: `RebootPending` بيفضل أيام، فخدمات التحديث ممكن ما تتلمسش طول المدة دي (سلوك آمن، وثّقه) |

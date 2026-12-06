@@ -33,6 +33,7 @@ pub struct GuardEngine {
     pub cfg: ServiceConfig,
     pub catalog: Catalog,
     pub profiles: GuardProfiles,
+    pub(crate) profiles_unreadable: bool,
     profile_load_warnings: Vec<String>,
     active_journal: Option<Journal>,
     session_counter: u64,
@@ -51,7 +52,7 @@ impl GuardEngine {
         let (cfg, mut load_warnings) = load_config_with_warnings(&paths);
         let (catalog, catalog_warnings) = load_catalog_with_warnings(&paths);
         load_warnings.extend(catalog_warnings);
-        let (profiles, profile_warnings) = load_profiles_with_warnings(&paths);
+        let (profiles, profile_warnings, profiles_unreadable) = load_profiles_with_warnings(&paths);
         load_warnings.extend(profile_warnings);
 
         let mut engine = Self {
@@ -59,6 +60,7 @@ impl GuardEngine {
             cfg,
             catalog,
             profiles,
+            profiles_unreadable,
             profile_load_warnings: load_warnings,
             active_journal: None,
             session_counter: 0,

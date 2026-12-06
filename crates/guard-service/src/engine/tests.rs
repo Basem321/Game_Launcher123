@@ -26,6 +26,7 @@ use super::*;
             cfg: ServiceConfig::default(),
             catalog: Catalog::default_builtin(),
             profiles: GuardProfiles::default(),
+            profiles_unreadable: false,
             profile_load_warnings: Vec::new(),
             active_journal: None,
             session_counter: 0,
@@ -70,6 +71,7 @@ use super::*;
             cfg: ServiceConfig::default(),
             catalog: Catalog::default_builtin(),
             profiles: GuardProfiles::default(),
+            profiles_unreadable: false,
             profile_load_warnings: Vec::new(),
             active_journal: None,
             session_counter: 0,
@@ -126,6 +128,7 @@ use super::*;
             cfg: ServiceConfig::default(),
             catalog: Catalog::default_builtin(),
             profiles: GuardProfiles::default(),
+            profiles_unreadable: false,
             profile_load_warnings: Vec::new(),
             active_journal: None,
             session_counter: 0,
@@ -172,6 +175,7 @@ use super::*;
             cfg: ServiceConfig::default(),
             catalog: Catalog::default_builtin(),
             profiles,
+            profiles_unreadable: false,
             profile_load_warnings: Vec::new(),
             active_journal: None,
             session_counter: 0,
@@ -207,6 +211,7 @@ use super::*;
             cfg: ServiceConfig::default(),
             catalog: Catalog::default_builtin(),
             profiles: GuardProfiles::default(),
+            profiles_unreadable: false,
             profile_load_warnings: Vec::new(),
             active_journal: Some(journal),
             session_counter: 0,
@@ -300,6 +305,41 @@ use super::*;
         assert!(errors.is_empty());
         assert!(engine.active_journal.is_none());
         assert!(engine.session_started.is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn corrupt_profiles_rejects_game_started_without_mutating_system() {
+        let dir = test_dir("profiles-unreadable");
+        fs::write(dir.join("profiles.json"), b"{corrupt").unwrap();
+        let paths = GuardPaths::from_data_dir(dir.clone());
+        let (profiles, profile_load_warnings, profiles_unreadable) =
+            crate::config::load_profiles_with_warnings(&paths);
+        assert!(profiles_unreadable);
+
+        let mut engine = GuardEngine {
+            paths,
+            cfg: ServiceConfig::default(),
+            catalog: Catalog::default_builtin(),
+            profiles,
+            profiles_unreadable,
+            profile_load_warnings,
+            active_journal: None,
+            session_counter: 0,
+            active_game_exe: Arc::new(Mutex::new(None)),
+            manual_off_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            telemetry: None,
+            agent_last_seen: None,
+            session_started: None,
+        };
+
+        let resp = engine.handle(Request::GameStarted {
+            exe_hint: "game.exe".into(),
+            profile: "balanced".into(),
+        });
+        assert!(matches!(resp, Response::Error { code, .. } if code == "PROFILES_UNREADABLE"));
+        assert!(engine.active_journal.is_none());
+        assert!(!engine.paths.journal_file.exists());
         fs::remove_dir_all(dir).unwrap();
     }
 

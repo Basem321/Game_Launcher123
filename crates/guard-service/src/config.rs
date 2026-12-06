@@ -34,7 +34,7 @@ impl Default for ServiceConfig {
 
 /// Loads `config.json`, retaining read/parse diagnostics when defaults are used.
 pub fn load_config_with_warnings(paths: &GuardPaths) -> (ServiceConfig, Vec<String>) {
-    match fs::read_to_string(&paths.config_file) {
+    let (config, mut warnings): (ServiceConfig, Vec<String>) = match fs::read_to_string(&paths.config_file) {
         Ok(raw) => match serde_json::from_str(&raw) {
             Ok(config) => (config, Vec::new()),
             Err(error) => (
@@ -50,7 +50,17 @@ pub fn load_config_with_warnings(paths: &GuardPaths) -> (ServiceConfig, Vec<Stri
             ServiceConfig::default(),
             vec![format!("config file ignored: read failed ({error})")],
         ),
+    };
+    if config
+        .allowed_user_sid
+        .as_deref()
+        .is_none_or(|sid| sid.trim().is_empty())
+    {
+        warnings.push(String::from(
+            "pipe ACL restricted to SYSTEM and Administrators only (allowed_user_sid missing)",
+        ));
     }
+    (config, warnings)
 }
 
 /// Loads `catalog.json`, reporting when the built-in catalog replaces it.
@@ -88,10 +98,8 @@ fn sanitize_catalog(mut catalog: Catalog) -> Catalog {
         CatalogEntryKind::RegistryPolicy => {
             entry.desired_dword.is_some()
                 && builtin.registry_policies().any(|allowed| {
-                    allowed
-                        .registry_key
-                        .as_deref()
-                        .is_some_and(|key| {
+                    allowed.desired_dword == entry.desired_dword
+                        && allowed.registry_key.as_deref().is_some_and(|key| {
                             entry
                                 .registry_key
                                 .as_deref()
@@ -109,117 +117,67 @@ fn sanitize_catalog(mut catalog: Catalog) -> Catalog {
     catalog
 }
 
-/// Loads `profiles.json`, falling back to built-in default profiles.
-/// Loads profile data and retains parse/read diagnostics for `status` output.
-pub fn load_profiles_with_warnings(paths: &GuardPaths) -> (GuardProfiles, Vec<String>) {
-    match fs::read_to_string(&paths.profiles_file) {
-        Ok(raw) => match serde_json::from_str(&raw) {
-            Ok(profiles) => (profiles, Vec::new()),
-            Err(error) => (
-                GuardProfiles::default(),
-                vec![format!("profiles file ignored: invalid JSON/schema ({error})")],
-            ),
+/// Loads `profiles.json`, falling back to `profiles.json.bak` if the primary is corrupt.
+/// Returns `(profiles, warnings, unreadable)` where `unreadable = true` forces fail-closed
+/// rejection of `GameStarted` when an existing `profiles.json` cannot be read or recovered.
+pub fn load_profiles_with_warnings(paths: &GuardPaths) -> (GuardProfiles, Vec<String>, bool) {
+    let err_msg = match fs::read_to_string(&paths.profiles_file) {
+        Ok(raw) => match serde_json::from_str::<GuardProfiles>(&raw) {
+            Ok(profiles) => {
+                let backup = paths.profiles_file.with_extension("json.bak");
+                if !backup.exists() {
+                    let _ = write_atomic_fsync(&backup, raw.as_bytes());
+                }
+                return (profiles, Vec::new(), false);
+            }
+            Err(error) => format!("invalid JSON/schema ({error})"),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            (GuardProfiles::default(), Vec::new())
+            return (GuardProfiles::default(), Vec::new(), false);
         }
-        Err(error) => (
-            GuardProfiles::default(),
-            vec![format!("profiles file ignored: read failed ({error})")],
-        ),
+        Err(error) => format!("read failed ({error})"),
+    };
+
+    let backup = paths.profiles_file.with_extension("json.bak");
+    if let Ok(bak_raw) = fs::read_to_string(&backup) {
+        if let Ok(profiles) = serde_json::from_str::<GuardProfiles>(&bak_raw) {
+            return (
+                profiles,
+                vec![format!(
+                    "profiles.json unreadable ({err_msg}); restored from profiles.json.bak"
+                )],
+                false,
+            );
+        }
     }
+
+    (
+        GuardProfiles::default(),
+        vec![format!(
+            "PROFILES_UNREADABLE: profiles.json {err_msg} and no valid backup"
+        )],
+        true,
+    )
 }
 
-/// Atomically persists updated user overrides (`user_protected`, `user_throttles`) to `profiles.json`.
+/// Atomically persists updated user overrides (`user_protected`, `user_throttles`) to `profiles.json`,
+/// preserving the previous valid file in `profiles.json.bak`.
 pub fn save_profiles(paths: &GuardPaths, profiles: &GuardProfiles) -> std::io::Result<()> {
     let bytes = serde_json::to_vec_pretty(profiles)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let backup = paths.profiles_file.with_extension("json.bak");
+    if paths.profiles_file.exists() {
+        if let Ok(prev) = fs::read(&paths.profiles_file) {
+            if serde_json::from_slice::<GuardProfiles>(&prev).is_ok() {
+                write_atomic_fsync(&backup, &prev)?;
+            }
+        }
+    } else {
+        write_atomic_fsync(&backup, &bytes)?;
+    }
     write_atomic_fsync(&paths.profiles_file, &bytes)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use radial_core::guard::{CatalogEntry, CatalogEntryKind};
-
-    #[test]
-    fn config_and_catalog_fallbacks_are_reported() {
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../artifacts/test-data/rust-unit")
-            .join(format!("guard-config-diagnostics-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let paths = GuardPaths::from_data_dir(dir.clone());
-        fs::write(&paths.config_file, b"not json").unwrap();
-        fs::write(&paths.catalog_file, b"not json").unwrap();
-
-        let (_, config_warnings) = load_config_with_warnings(&paths);
-        let (_, catalog_warnings) = load_catalog_with_warnings(&paths);
-        assert!(config_warnings.iter().any(|w| w.contains("config file ignored")));
-        assert!(catalog_warnings.iter().any(|w| w.contains("catalog file ignored")));
-
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn old_catalog_entries_for_dosvc_and_deprecated_upload_value_are_filtered() {
-        let catalog = Catalog {
-            schema: 1,
-            entries: vec![
-                CatalogEntry {
-                    id: "svc:DoSvc".into(),
-                    kind: CatalogEntryKind::Service,
-                    target: "DoSvc".into(),
-                    registry_key: None,
-                    registry_value: None,
-                    desired_dword: None,
-                    default_kbps: None,
-                },
-                CatalogEntry {
-                    id: "reg:DOMaxUploadBandwidth".into(),
-                    kind: CatalogEntryKind::RegistryPolicy,
-                    target: "DOMaxUploadBandwidth".into(),
-                    registry_key: Some("SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization".into()),
-                    registry_value: Some("DOMaxUploadBandwidth".into()),
-                    desired_dword: Some(0),
-                    default_kbps: None,
-                },
-            ],
-        };
-        let filtered = sanitize_catalog(catalog);
-        assert!(filtered.entries.is_empty());
-    }
-
-    #[test]
-    fn catalog_keeps_only_builtin_service_and_registry_targets() {
-        let builtin = Catalog::default_builtin();
-        let mut entries = builtin.entries.clone();
-        entries.push(CatalogEntry {
-            id: "svc:WinDefend".into(),
-            kind: CatalogEntryKind::Service,
-            target: "WinDefend".into(),
-            registry_key: None,
-            registry_value: None,
-            desired_dword: None,
-            default_kbps: None,
-        });
-        entries.push(CatalogEntry {
-            id: "reg:Run".into(),
-            kind: CatalogEntryKind::RegistryPolicy,
-            target: "Run".into(),
-            registry_key: Some(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run".into()),
-            registry_value: Some("Evil".into()),
-            desired_dword: Some(1),
-            default_kbps: None,
-        });
-        let filtered = sanitize_catalog(Catalog { schema: 1, entries });
-
-        assert!(filtered.find(CatalogEntryKind::Service, "BITS").is_some());
-        assert!(filtered.find(CatalogEntryKind::Service, "WinDefend").is_none());
-        let registry: Vec<_> = filtered.registry_policies().collect();
-        assert_eq!(registry.len(), 1);
-        assert_eq!(
-            registry[0].registry_value.as_deref(),
-            Some("DODownloadMode")
-        );
-    }
-}
+#[path = "config_tests.rs"]
+mod tests;

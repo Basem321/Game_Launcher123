@@ -95,6 +95,12 @@ impl GuardEngine {
     }
 
     pub(super) fn add_user_protected(&mut self, exe: String) -> Response {
+        if self.profiles_unreadable {
+            return Response::Error {
+                code: "PROFILES_UNREADABLE".into(),
+                msg: "cannot modify profiles while profiles.json is unreadable".into(),
+            };
+        }
         if !self.profiles.user_protected.iter().any(|x| x.eq_ignore_ascii_case(&exe)) {
             self.profiles.user_protected.push(exe.clone());
             if let Err(e) = save_profiles(&self.paths, &self.profiles) {
@@ -110,6 +116,12 @@ impl GuardEngine {
     }
 
     pub(super) fn add_user_throttle(&mut self, exe: String, kbps: u32) -> Response {
+        if self.profiles_unreadable {
+            return Response::Error {
+                code: "PROFILES_UNREADABLE".into(),
+                msg: "cannot modify profiles while profiles.json is unreadable".into(),
+            };
+        }
         let pctx = ProtectedContext {
             user_protected: self.profiles.user_protected.clone(),
             ..Default::default()

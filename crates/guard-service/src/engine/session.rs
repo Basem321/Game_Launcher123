@@ -63,6 +63,14 @@ impl GuardEngine {
             }
         }
 
+        if self.profiles_unreadable {
+            return Response::Error {
+                code: "PROFILES_UNREADABLE".into(),
+                msg: "profiles.json is unreadable and no valid backup is available; Guard activation refused"
+                    .into(),
+            };
+        }
+
         let runtime_ctx = self.build_runtime_ctx(Some((None, &exe_hint)), &procs);
         let plan = match PolicyEngine::plan(&self.catalog, &self.profiles, &profile, &runtime_ctx) {
             Ok(p) => p,
