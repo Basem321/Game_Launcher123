@@ -11,7 +11,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[tauri::command]
-pub fn discover_games() -> Vec<DetectedGame> {
+pub async fn discover_games() -> Result<Vec<DetectedGame>, String> {
+    tauri::async_runtime::spawn_blocking(discover_games_sync)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+pub(crate) fn discover_games_sync() -> Vec<DetectedGame> {
     let hidden = read_id_list(&data_dir().join("hidden.json"));
     let (games, diagnostics) = discover_and_deduplicate_with_diagnostics();
     if !diagnostics.is_empty() {
@@ -37,7 +43,13 @@ pub fn discover_games() -> Vec<DetectedGame> {
 }
 
 #[tauri::command]
-pub fn load_startup_wheel() -> Result<serde_json::Value, String> {
+pub async fn load_startup_wheel() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(load_startup_wheel_sync)
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn load_startup_wheel_sync() -> Result<serde_json::Value, String> {
     let target = std::env::var("RADIAL_LAUNCHER_STARTUP_TARGET").unwrap_or_default();
     if target.trim().is_empty() {
         let mut group = group_value("Games", "", "gamble", Vec::new());
@@ -50,7 +62,13 @@ pub fn load_startup_wheel() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-pub fn load_sub_wheel(name: String, source: String) -> Result<serde_json::Value, String> {
+pub async fn load_sub_wheel(name: String, source: String) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || load_sub_wheel_sync(name, source))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn load_sub_wheel_sync(name: String, source: String) -> Result<serde_json::Value, String> {
     let target = PathBuf::from(name.trim());
     if target.exists() {
         return load_wheel_value(&target);
@@ -427,7 +445,31 @@ fn is_hidden_or_system(_: &std::fs::Metadata) -> bool {
 }
 
 #[tauri::command]
-pub fn launch_game(
+pub async fn launch_game(
+    launch_target: String,
+    launch_args: String,
+    exe_path: String,
+    working_dir: String,
+    name: String,
+    unique_id: String,
+    steam_app_id: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        launch_game_sync(
+            launch_target,
+            launch_args,
+            exe_path,
+            working_dir,
+            name,
+            unique_id,
+            steam_app_id,
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+fn launch_game_sync(
     launch_target: String,
     launch_args: String,
     exe_path: String,
@@ -496,21 +538,33 @@ pub fn launch_game(
         .unwrap_or("")
         .to_owned();
     if !hint.is_empty() && LauncherSettings::load(&data_dir()).game_guard_enabled {
-        let _ = send_to_agent(Request::GameStarted {
-            exe_hint: hint.to_owned(),
-            profile: "balanced".to_owned(),
+        std::thread::spawn(move || {
+            if let Err(err) = send_to_agent(Request::GameStarted {
+                exe_hint: hint,
+                profile: "balanced".to_owned(),
+            }) {
+                eprintln!("Guard GameStarted notification failed: {err}");
+            }
         });
     }
     Ok(())
 }
 
 #[tauri::command]
-pub fn get_pinned_ids() -> Vec<String> {
-    read_id_list(&data_dir().join("pins.json"))
+pub async fn get_pinned_ids() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| read_id_list(&data_dir().join("pins.json")))
+        .await
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
-pub fn toggle_pin(unique_id: String) -> Result<bool, String> {
+pub async fn toggle_pin(unique_id: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || toggle_pin_sync(unique_id))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn toggle_pin_sync(unique_id: String) -> Result<bool, String> {
     if unique_id.trim().is_empty() {
         return Err("game ID is empty".to_owned());
     }
@@ -531,7 +585,13 @@ pub fn toggle_pin(unique_id: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub fn hide_game(unique_id: String) -> Result<(), String> {
+pub async fn hide_game(unique_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || hide_game_sync(unique_id))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn hide_game_sync(unique_id: String) -> Result<(), String> {
     if unique_id.trim().is_empty() {
         return Err("game ID is empty".to_owned());
     }
@@ -545,7 +605,13 @@ pub fn hide_game(unique_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn open_game_location(launch_target: String, exe_path: String) -> Result<(), String> {
+pub async fn open_game_location(launch_target: String, exe_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || open_game_location_sync(launch_target, exe_path))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn open_game_location_sync(launch_target: String, exe_path: String) -> Result<(), String> {
     let target = if exe_path.trim().is_empty() {
         launch_target.trim()
     } else {
@@ -571,12 +637,22 @@ pub fn open_game_location(launch_target: String, exe_path: String) -> Result<(),
 }
 
 #[tauri::command]
-pub fn get_play_history() -> HashMap<String, serde_json::Value> {
-    read_json_file(&data_dir().join("launch_history.json")).unwrap_or_default()
+pub async fn get_play_history() -> Result<HashMap<String, serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        read_json_file(&data_dir().join("launch_history.json")).unwrap_or_default()
+    })
+    .await
+    .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
-pub fn get_imported_playtime() -> HashMap<String, f64> {
+pub async fn get_imported_playtime() -> Result<HashMap<String, f64>, String> {
+    tauri::async_runtime::spawn_blocking(get_imported_playtime_sync)
+        .await
+        .map_err(|err| err.to_string())
+}
+
+fn get_imported_playtime_sync() -> HashMap<String, f64> {
     let Some(groups_dir) = dirs::document_dir().map(|path| path.join("Game Groups")) else {
         return HashMap::new();
     };
@@ -596,7 +672,13 @@ pub fn get_imported_playtime() -> HashMap<String, f64> {
 }
 
 #[tauri::command]
-pub fn get_local_game_art(label: String) -> Option<String> {
+pub async fn get_local_game_art(label: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || get_local_game_art_sync(label))
+        .await
+        .map_err(|err| err.to_string())
+}
+
+fn get_local_game_art_sync(label: String) -> Option<String> {
     let label = label.trim();
     if label.is_empty() {
         return None;

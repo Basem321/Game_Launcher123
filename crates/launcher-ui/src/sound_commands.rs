@@ -7,7 +7,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 static MASCOT_SOUNDS: OnceLock<Mutex<SoundMap>> = OnceLock::new();
 
 #[tauri::command]
-pub fn play_sound(event: String) -> Result<(), String> {
+pub async fn play_sound(event: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || play_sound_sync(event))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn play_sound_sync(event: String) -> Result<(), String> {
     let settings = LauncherSettings::load(&data_dir());
     if !settings.sounds_enabled {
         return Ok(());

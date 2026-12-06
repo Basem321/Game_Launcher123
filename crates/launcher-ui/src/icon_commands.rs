@@ -7,7 +7,13 @@ use std::sync::{Mutex, OnceLock};
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
 
 #[tauri::command]
-pub fn get_game_icon(path: String) -> Option<String> {
+pub async fn get_game_icon(path: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || get_game_icon_sync(&path))
+        .await
+        .map_err(|err| err.to_string())
+}
+
+fn get_game_icon_sync(path: &str) -> Option<String> {
     let path = path.trim();
     if path.is_empty() {
         return None;

@@ -44,25 +44,45 @@ pub struct MediaConnectionTest {
 }
 
 #[tauri::command]
-pub fn get_cached_media() -> HashMap<String, serde_json::Value> {
-    std::fs::read_to_string(data_dir().join("Cache").join("cache.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+pub async fn get_cached_media() -> Result<HashMap<String, serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        std::fs::read_to_string(data_dir().join("Cache").join("cache.json"))
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    })
+    .await
+    .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
-pub fn get_media_credential_status() -> MediaCredentialStatus {
-    let credentials = load_media_credentials();
-    MediaCredentialStatus {
-        igdb_credentials_configured: !credentials.igdb_client_id.trim().is_empty()
-            && !credentials.igdb_client_secret.trim().is_empty(),
-        steam_grid_db_key_configured: !credentials.steam_grid_db_api_key.trim().is_empty(),
-    }
+pub async fn get_media_credential_status() -> Result<MediaCredentialStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let credentials = load_media_credentials();
+        MediaCredentialStatus {
+            igdb_credentials_configured: !credentials.igdb_client_id.trim().is_empty()
+                && !credentials.igdb_client_secret.trim().is_empty(),
+            steam_grid_db_key_configured: !credentials.steam_grid_db_api_key.trim().is_empty(),
+        }
+    })
+    .await
+    .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
-pub fn test_media_connections(
+pub async fn test_media_connections(
+    igdb_client_id: String,
+    igdb_client_secret: String,
+    steam_grid_db_api_key: String,
+) -> Result<MediaConnectionTest, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        test_media_connections_sync(igdb_client_id, igdb_client_secret, steam_grid_db_api_key)
+    })
+    .await
+    .map_err(|err| err.to_string())
+}
+
+fn test_media_connections_sync(
     igdb_client_id: String,
     igdb_client_secret: String,
     steam_grid_db_api_key: String,
@@ -171,7 +191,27 @@ fn media_failure_label(kind: radial_media::failure_cache::MediaFailureKind) -> S
 }
 
 #[tauri::command]
-pub fn set_media_credentials(
+pub async fn set_media_credentials(
+    igdb_client_id: String,
+    igdb_client_secret: String,
+    steam_grid_db_api_key: String,
+    clear_igdb: bool,
+    clear_sgdb: bool,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        set_media_credentials_sync(
+            igdb_client_id,
+            igdb_client_secret,
+            steam_grid_db_api_key,
+            clear_igdb,
+            clear_sgdb,
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+fn set_media_credentials_sync(
     igdb_client_id: String,
     igdb_client_secret: String,
     steam_grid_db_api_key: String,
@@ -247,7 +287,13 @@ pub fn set_media_credentials(
 }
 
 #[tauri::command]
-pub fn search_steam_matches(query: String) -> Result<Vec<SteamSearchHit>, String> {
+pub async fn search_steam_matches(query: String) -> Result<Vec<SteamSearchHit>, String> {
+    tauri::async_runtime::spawn_blocking(move || search_steam_matches_sync(query))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn search_steam_matches_sync(query: String) -> Result<Vec<SteamSearchHit>, String> {
     let clean = NameCandidateGenerator::generate(Some(&query), 1)
         .into_iter()
         .next()
@@ -295,7 +341,16 @@ pub fn search_steam_matches(query: String) -> Result<Vec<SteamSearchHit>, String
 }
 
 #[tauri::command]
-pub fn search_media_matches(
+pub async fn search_media_matches(
+    query: String,
+    provider: String,
+) -> Result<Vec<MediaSearchHit>, String> {
+    tauri::async_runtime::spawn_blocking(move || search_media_matches_sync(query, provider))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn search_media_matches_sync(
     query: String,
     provider: String,
 ) -> Result<Vec<MediaSearchHit>, String> {
@@ -304,7 +359,7 @@ pub fn search_media_matches(
         return Ok(Vec::new());
     }
     match provider.trim().to_ascii_lowercase().as_str() {
-        "steam" => search_steam_matches(clean).map(|items| {
+        "steam" => search_steam_matches_sync(clean).map(|items| {
             items
                 .into_iter()
                 .map(|item| MediaSearchHit {
@@ -429,25 +484,46 @@ fn search_sgdb_matches(query: &str) -> Result<Vec<MediaSearchHit>, String> {
 }
 
 #[tauri::command]
-pub fn resolve_game_media(
+pub async fn resolve_game_media(
     unique_id: String,
     name: String,
     steam_app_id: String,
 ) -> Result<serde_json::Value, String> {
-    resolve_media_for_game(&unique_id, &name, &steam_app_id, false)
+    tauri::async_runtime::spawn_blocking(move || {
+        resolve_media_for_game(&unique_id, &name, &steam_app_id, false)
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub fn rescan_game_media(
+pub async fn rescan_game_media(
     unique_id: String,
     name: String,
     steam_app_id: String,
 ) -> Result<serde_json::Value, String> {
-    resolve_media_for_game(&unique_id, &name, &steam_app_id, true)
+    tauri::async_runtime::spawn_blocking(move || {
+        resolve_media_for_game(&unique_id, &name, &steam_app_id, true)
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub fn save_game_override(
+pub async fn save_game_override(
+    unique_id: String,
+    title: String,
+    provider: String,
+    match_id: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        save_game_override_sync(unique_id, title, provider, match_id)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+fn save_game_override_sync(
     unique_id: String,
     title: String,
     provider: String,

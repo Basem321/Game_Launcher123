@@ -7,7 +7,13 @@ use std::time::{Duration, Instant};
 static VOICE_PROCESS: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
 
 #[tauri::command]
-pub fn start_voice_recognition(phrases: Vec<String>) -> Result<(), String> {
+pub async fn start_voice_recognition(phrases: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || start_voice_recognition_sync(phrases))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn start_voice_recognition_sync(phrases: Vec<String>) -> Result<(), String> {
     if phrases.is_empty() {
         return Err("There are no game names to recognize".to_owned());
     }
@@ -65,7 +71,13 @@ $recognizer.Dispose()
 }
 
 #[tauri::command]
-pub fn stop_voice_recognition() -> Result<Option<String>, String> {
+pub async fn stop_voice_recognition() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(stop_voice_recognition_sync)
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn stop_voice_recognition_sync() -> Result<Option<String>, String> {
     let slot = VOICE_PROCESS.get_or_init(|| Mutex::new(None));
     let mut child = slot
         .lock()
