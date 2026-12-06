@@ -36,7 +36,7 @@
 | G-07 | الـ pipe server | **اتصلح** | تم توحيد نمط الـ overlapped accept/I/O في `radial_ipc::pipe_server` وتطبيقه على `pipe_server.rs` و`events_pipe.rs` و`agent_pipe_server.rs` مع `FILE_FLAG_FIRST_PIPE_INSTANCE` للـ instance الأول فقط، و`stop_event`، وretry مع backoff، واختبار تكامل `pipe_server_test.rs` (`cargo test -p radial-ipc`: 10/10) |
 | G-08 | الـ journal | **اتصلح** | LIFO في إعادة المحاولة مع اختبار، و`journal.json.bak`، و`force_clear` بيحاول restore أخير ويتطلب elevation، وخدمة اتشالت بقت نجاح. حالة `RolledBack` المتروكة على الديسك: **غير متحقق** |
 | G-09 | الـ agent وسيط | **اتصلح** | whitelist (`GameStarted`/`Off`/`Status`/`DryRun`/`GetMetrics`/`AgentHeartbeat`)، وبيفرض الـ profile. أثره الجانبي: راجع N-10 |
-| G-10 | timeouts في الـ agent | **غير متحقق (agent)، مفتوح (UI)** | `pipe_client.rs` اتغيّر (+153 سطر) وما قريتوش. في الـ UI: راجع N-02 |
+| G-10 | timeouts في الـ agent | **اتصلح** | `pipe_client.rs` يستخدم overlapped I/O بـ `CONNECT_TIMEOUT = 2s` و`PIPE_IO_TIMEOUT_MS = 5s` و`WaitNamedPipeW` على `ERROR_PIPE_BUSY`؛ و`detector/runner.rs` يطبّق backoff أسي (`8s..300s`) عند فشل `Activate` (`failed_activation_backs_off_exponentially_and_resets`). وفي الـ UI: راجع N-02 |
 | G-11 | الـ telemetry شغالة دايمًا | **اتصلح في الكود، غير متحقق حيًا** | `set_session_active` بيربط الـ telemetry بالجلسة. فحص الـ idle الحي (`P2-LIVE-01`) لسه. ما قريتش `telemetry/*` الجديد |
 | M-01 | `DOMaxUploadBandwidth` | **اتصلح** | اتشال من الـ catalog، والـ config بيفلتر القديم |
 | M-02 | `DoSvc` | **اتصلح** | اتشال من الخدمات، وـ`is_policy_only` في الـ actuator |
@@ -51,7 +51,7 @@
 | M-11 | الـ IPC validation | **اتصلح** | `deny_unknown_fields`، رفض `pid`، حدود الطول، رفض الأحرف التحكمية والمسارات، نطاق `kbps` |
 | M-12 | Windows Update أثناء التثبيت | **اتصلح** | بيفحص `TiWorker`/`TrustedInstaller`/`MoUsoCoreWorker` ومفاتيح pending reboot. ملاحظة: `RebootPending` بيفضل أيام، فخدمات التحديث ممكن ما تتلمسش طول المدة دي (سلوك آمن، وثّقه) |
 | M-13 | الـ log وملفات temp | **اتصلح** | rotation عند 1 MB وملف temp فريد بـ `create_new` |
-| M-14 | coalescing في الـ detector | **غير متحقق** | `runner.rs` اتغيّر وما قريتوش |
+| M-14 | coalescing في الـ detector | **اتصلح** | `detector/runner.rs` يطبّق `MIN_EVALUATION_INTERVAL = 500ms` مع اختبار `process_event_bursts_are_coalesced_for_at_least_half_a_second` |
 | M-15 | `.lock().unwrap()` مع panic=abort | **غير متحقق** | |
 | M-16 | حجم الملفات | **مفتوح** | راجع N-11 |
 | M-17 | مصدر الـ profile | **اتصلح** | الـ agent بيفرض الـ profile |
@@ -122,9 +122,9 @@
 - **N-04 — ناقص من الخطة (M7):** مفيش tray (مفيش plugin في `main.rs`، و`tray_single_instance` mutex فقط)، ولا global hotkey (`hotkey_search` بمفتاح `/` داخل الصفحة بس)، ولا auto-update (`NOT DONE` في تقاريرك).
 - **N-05 — مفيش تتبع playtime في الـ Rust launcher:** `launch_game` بيسجل `launch history` و`group launch` بس، و`get_imported_playtime` بيقرا `_playtime.json` اللي بيكتبه الـ C#. مفيش بديل لـ `GameProcessMonitor`/`PlaytimeTracker`.
 - **N-06 — `events_pipe.rs`:** **اتصلح** (تم تحويله إلى `radial_ipc::pipe_server::run_overlapped_accept_loop` متعدد الـ instances مع `stop_event` وretry بـ backoff و`OverlappedPipeStream` لمنع تعليق المشترك البطيء، وإعادة محاولة ETW مع backoff وتسجيل الخطأ في `Response::Status.warnings`، وتوثيق حدود الخصوصية مع `allowed_user_sid` + `verify_client_exe`).
-- **N-07 — مسار الصورة في أحداث ETW:** `kernel_process/payload.rs` بياخد `ImageName`، وفي Kernel-Process الحقيقية بيكون مسار NT (`\Device\HarddiskVolumeN\...`) مش Win32 `[VERIFY]`. الـ fixture فيه مسار Win32. لو الـ agent بيستخدم المسار للمطابقة مع `install_dirs` فهتفشل المطابقة. وكمان `start_time` في الحدث هو الـ raw timestamp بتاع الـ ETW مش وقت إنشاء الـ process.
-- **N-08 — الـ library لوحدها كفاية للتفعيل:** `scorer.rs` بيدّي +4 للـ library والـ threshold 4، فأي exe في الـ library يفعّل الـ Guard بعد 8 ثواني بإشارة واحدة. الخطة كانت "إشارتين على الأقل". محتاج قرار: إما تأكيد ده، أو تقليل الـ library لـ +3.
-- **N-09 — فحص الـ graphics DLL:** بيستخدم `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE)` على الـ candidate، وده بيفتح handle داخليًا على process ممكن يكون لعبة محمية بـ anti-cheat `[VERIFY]` على لعبة بـ Vanguard أو EAC.
+- **N-07 — مسار الصورة في أحداث ETW:** **اتصلح** (تمت إضافة `nt_path.rs` لتحويل مسارات NT `\Device\HarddiskVolumeN\...` إلى Win32 عبر `QueryDosDeviceW` وتطبيقها في `KnownGames::is_discovered_exe` و`detector/scoring.rs` مع اختبار `converts_nt_harddisk_volume_paths_to_win32_drive_paths`؛ ملاحظة: `start_time` في الحدث يبقى `raw_timestamp` للمطابقة الداخلية مع `ProcessStopped`).
+- **N-08 — الـ library لوحدها كفاية للتفعيل:** **اتصلح (افتراضي آمن + قرار معلّق للمالك)** (تم خفض وزن `in_discovered_library` إلى `+3` وإضافة `activation_threshold` قابل للضبط في `guard.json` بافتراضي `4` أي إشارتين على الأقل، مع تسجيل السؤال في `PENDING_APPROVALS.md`).
+- **N-09 — فحص الـ graphics DLL:** **اتصلح (افتراضي آمن + قرار معلّق للمالك)** (تم قفل `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE)` افتراضيًا خلف `check_graphics_dll = false` في `guard.json` حتى لا تُفتح لقطات module على عمليات ألعاب محمية بـ anti-cheat، وسُجّل القرار في `PENDING_APPROVALS.md`).
 - **N-10 — مسار `AddUserProtected`/`AddUserThrottle`:** الـ agent بيحجبهم، فمفيش طريقة من الـ UI لحماية تطبيق بالاسم إلا `manual_exes` في `guard.json`. محتاج قرار: طلب آمن للـ UI، أو توثيق إنه CLI فقط.
 - **N-11 — حجم الملفات (قاعدة 300 سطر):** `crates/launcher-ui/ui/app.js` حوالي 1660 سطر، و`library_commands.rs` حوالي 938 سطر، و`media_commands.rs` حوالي 715 سطر، و`pipe_server.rs` (service) حوالي 17 KB، و`session.rs` (engine) حوالي 14 KB، و`hero.html` حوالي 41 KB. فحص "0 ملفات فوق 300 سطر" في `FINAL.md` قديم.
 - **N-12 — أذونات الـ pipes:** **اتصلح** (SDDL الثلاثة pipes تستخدم الآن قناع الصلاحيات الصريح `0x00120183` = `FILE_READ_DATA|FILE_WRITE_DATA|FILE_READ_ATTRIBUTES|FILE_WRITE_ATTRIBUTES|READ_CONTROL|SYNCHRONIZE` بدون `FILE_APPEND_DATA`/`WRITE_DAC`/`WRITE_OWNER`/`GA`، مع تحديث العملاء لاستخدام `open_pipe_client`، واختبار `sddl_grants_explicit_rw_without_append_or_dac_and_blocks_extra_user_instances` في `radial-ipc`).

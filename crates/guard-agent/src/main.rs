@@ -4,6 +4,7 @@
 mod detector;
 mod agent_pipe_server;
 mod library;
+mod nt_path;
 mod pipe_client;
 mod scorer;
 mod tray;

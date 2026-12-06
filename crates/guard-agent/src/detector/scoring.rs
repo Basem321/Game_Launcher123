@@ -1,5 +1,6 @@
 use crate::library::KnownGames;
-use crate::scorer::{DetectionSignals, ACTIVATION_THRESHOLD};
+use crate::nt_path::nt_path_to_win32;
+use crate::scorer::DetectionSignals;
 use radial_core::guard::{ProtectedContext, ProtectedList};
 use radial_ipc::GuardEvent;
 use std::collections::HashMap;
@@ -33,7 +34,7 @@ pub(super) fn update_processes(processes: &mut HashMap<u32, ProcessInfo>, event:
             processes.insert(
                 *pid,
                 ProcessInfo {
-                    image_path: image_path.clone(),
+                    image_path: nt_path_to_win32(image_path),
                     exe_name: exe_name.clone(),
                     parent_pid: *parent_pid,
                     start_time: *start_time,
@@ -75,17 +76,18 @@ pub(super) fn best_candidate(
             graphics_dll_loaded: false,
             user_manual_exe: known.is_manual_exe(&process.exe_name),
         };
+        let threshold = known.activation_threshold.max(1);
         let base_score = signals.score();
-        if base_score < ACTIVATION_THRESHOLD {
-            // Loading a graphics DLL is the only remaining signal, so avoid a
-            // Toolhelp snapshot for processes that still could not activate.
-            if base_score + 1 < ACTIVATION_THRESHOLD {
+        if base_score < threshold {
+            // Graphics DLL inspection via Toolhelp is opt-in (disabled by default)
+            // because it opens a snapshot on the candidate process.
+            if !known.check_graphics_dll || base_score + 1 < threshold {
                 continue;
             }
             signals.graphics_dll_loaded = graphics_dll_loaded(*pid);
         }
         let score = signals.score();
-        if score < ACTIVATION_THRESHOLD {
+        if score < threshold {
             continue;
         }
         let is_better = best
@@ -255,14 +257,24 @@ mod tests {
     }
 
     #[test]
-    fn discovered_library_game_activates_borderless_without_foreground() {
+    fn discovered_library_game_requires_second_signal_by_default() {
         let processes = HashMap::from([(10, process(r"C:\Games\Example\example.exe", 1))]);
         let known = KnownGames {
             exe_names: HashSet::from([String::from("example")]),
             ..Default::default()
         };
+        assert_eq!(best_candidate(&processes, &known, None), None);
         assert_eq!(
-            best_candidate(&processes, &known, None),
+            best_candidate(&processes, &known, Some((10, true))),
+            Some((10, String::from("example.exe")))
+        );
+
+        let single_signal = KnownGames {
+            activation_threshold: 3,
+            ..known
+        };
+        assert_eq!(
+            best_candidate(&processes, &single_signal, None),
             Some((10, String::from("example.exe")))
         );
     }

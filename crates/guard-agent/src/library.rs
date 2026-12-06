@@ -1,6 +1,7 @@
 //! Read-only loader for RadialLauncher's `library.json` and optional user `guard.json`.
 
-use crate::scorer::{START_DEBOUNCE, STOP_DEBOUNCE};
+use crate::nt_path::nt_path_to_win32;
+use crate::scorer::{ACTIVATION_THRESHOLD, START_DEBOUNCE, STOP_DEBOUNCE};
 use radial_core::guard::{GuardProfiles, ProtectedList};
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -45,14 +46,35 @@ pub struct UserGuardPrefs {
     pub manual_exes: Vec<String>,
     pub first_run_shown: bool,
     pub launcher_exe: Option<String>,
+    #[serde(default = "default_activation_threshold")]
+    pub activation_threshold: u32,
+    pub check_graphics_dll: bool,
+}
+
+fn default_activation_threshold() -> u32 {
+    ACTIVATION_THRESHOLD
 }
 
 /// Known discovered game executables and install directories (read-only snapshot).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct KnownGames {
     pub exe_names: HashSet<String>,
     pub install_dirs: Vec<String>,
     pub manual_exes: HashSet<String>,
+    pub activation_threshold: u32,
+    pub check_graphics_dll: bool,
+}
+
+impl Default for KnownGames {
+    fn default() -> Self {
+        Self {
+            exe_names: HashSet::new(),
+            install_dirs: Vec::new(),
+            manual_exes: HashSet::new(),
+            activation_threshold: ACTIVATION_THRESHOLD,
+            check_graphics_dll: false,
+        }
+    }
 }
 
 impl KnownGames {
@@ -63,6 +85,8 @@ impl KnownGames {
         };
         let mut out = Self::from_library_file(&dir.join("library.json"));
         let prefs = load_user_prefs(&dir.join("guard.json"));
+        out.activation_threshold = prefs.activation_threshold.max(1);
+        out.check_graphics_dll = prefs.check_graphics_dll;
         for exe in prefs.manual_exes {
             let norm = ProtectedList::normalize_name(&exe);
             if !norm.is_empty() {
@@ -125,7 +149,8 @@ impl KnownGames {
             return true;
         }
         if let Some(p) = full_path {
-            let norm_path = ProtectedList::normalize_path(p);
+            let win32 = nt_path_to_win32(p);
+            let norm_path = ProtectedList::normalize_path(&win32);
             return self.install_dirs.iter().any(|dir| {
                 let normalized_dir = dir.trim_end_matches('/');
                 norm_path == normalized_dir

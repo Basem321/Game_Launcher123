@@ -9,13 +9,13 @@ pub const STOP_DEBOUNCE: Duration = Duration::from_secs(30);
 /// Signals collected for a candidate foreground/running process.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DetectionSignals {
-    /// Exe or install folder matches `library.json` (+4).
+    /// Exe or install folder matches `library.json` (+3).
     pub in_discovered_library: bool,
     /// Known anti-cheat process is currently active (+3).
     pub anti_cheat_active: bool,
     /// Foreground window belongs to this PID and `SHQueryUserNotificationState == D3D_FULL_SCREEN` (+2).
     pub fullscreen_d3d: bool,
-    /// Process has `d3d11.dll`, `d3d12.dll`, or `vulkan-1.dll` loaded (+1).
+    /// Process has `d3d11.dll`, `d3d12.dll`, or `vulkan-1.dll` loaded (+1; disabled by default).
     pub graphics_dll_loaded: bool,
     /// User manually added this exe (+5).
     pub user_manual_exe: bool,
@@ -25,7 +25,7 @@ impl DetectionSignals {
     pub fn score(self) -> u32 {
         let mut total = 0;
         if self.in_discovered_library {
-            total += 4;
+            total += 3;
         }
         if self.anti_cheat_active {
             total += 3;
@@ -44,7 +44,12 @@ impl DetectionSignals {
 
     #[cfg(test)]
     pub fn is_game(self) -> bool {
-        self.score() >= ACTIVATION_THRESHOLD
+        self.is_game_with_threshold(ACTIVATION_THRESHOLD)
+    }
+
+    #[cfg(test)]
+    pub fn is_game_with_threshold(self, threshold: u32) -> bool {
+        self.score() >= threshold
     }
 }
 
@@ -203,23 +208,32 @@ mod tests {
 
     #[test]
     fn discovered_game_with_d3d_or_fullscreen_triggers() {
-        let sig = DetectionSignals {
-            in_discovered_library: true, // +4
+        let sig_alone = DetectionSignals {
+            in_discovered_library: true, // +3
             ..Default::default()
         };
-        assert_eq!(sig.score(), 4);
-        assert!(sig.is_game());
+        assert_eq!(sig_alone.score(), 3);
+        assert!(!sig_alone.is_game());
+        assert!(sig_alone.is_game_with_threshold(3));
 
         let sig_graphics = DetectionSignals {
-            in_discovered_library: true, // +4
+            in_discovered_library: true, // +3
             graphics_dll_loaded: true, // +1
             ..Default::default()
         };
-        assert_eq!(sig_graphics.score(), 5);
+        assert_eq!(sig_graphics.score(), 4);
         assert!(sig_graphics.is_game());
 
+        let sig_fullscreen = DetectionSignals {
+            in_discovered_library: true, // +3
+            fullscreen_d3d: true, // +2
+            ..Default::default()
+        };
+        assert_eq!(sig_fullscreen.score(), 5);
+        assert!(sig_fullscreen.is_game());
+
         let sig_ac = DetectionSignals {
-            in_discovered_library: true, // +4
+            in_discovered_library: true, // +3
             anti_cheat_active: true, // +3
             ..Default::default()
         };

@@ -26,3 +26,19 @@
 - **Changes made during the check:** Creates `HKLM\SOFTWARE\RadialGuardTest\N01Probe` temporarily and writes `docs/BUILD_REPORTS/live/verify-registry-key-create.txt`.
 - **Rollback:** The `finally` block removes `HKLM\SOFTWARE\RadialGuardTest` recursively.
 - **Status:** Not executed. Unit tests cover the same Windows Registry APIs under `HKCU\Software\RadialGuardUnitTest_*`.
+
+## N-08 — Library-only Guard Activation Threshold (Product Decision)
+
+- **Question:** Should a discovered `library.json` executable alone (`+4`) activate Game Guard, or should activation require at least two signals (`library` = `+3`, default threshold = `4`)?
+- **Options:**
+  1. Require two signals by default (`in_discovered_library = +3`, `activation_threshold = 4`, configurable in `guard.json`).
+  2. Allow single-signal activation (`activation_threshold = 3` in `guard.json`).
+- **Safe default implemented:** `in_discovered_library` is `+3` and `activation_threshold` defaults to `4` (configurable in `guard.json`).
+
+## N-09 — Graphics DLL Inspection Without Game Handle (Product/Security Decision)
+
+- **Question:** `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE)` inspects modules of candidate processes, which can touch anti-cheat-protected games. Should this signal remain disabled by default?
+- **Options:**
+  1. Keep `check_graphics_dll = false` by default in `guard.json` (zero module snapshots on candidate processes unless explicitly opted in).
+  2. Enable `check_graphics_dll = true` or replace with an ETW ImageLoad-based check in `guard-service`.
+- **Safe default implemented:** `check_graphics_dll` defaults to `false` in `guard.json`; Toolhelp module snapshots are skipped unless enabled.
