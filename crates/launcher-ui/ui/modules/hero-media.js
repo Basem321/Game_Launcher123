@@ -31,15 +31,24 @@ export function updateHero(game, media) {
     window.RadialBridge.stopVideo();
     return;
   }
-  const image = media.HeroUrl || media.PosterUrl || media.CoverUrl || media.LocalHeroPath || itemIcon(game) || "";
+  const image = media.HeroUrl || media.PosterUrl || media.CoverUrl || media.LocalHeroPath || "";
   const hasVideo = !!(media.VideoUrl || (media.VideoIds || []).length);
-  heroFallback.textContent = image || hasVideo ? "" : "No game artwork available";
-  heroFallback.style.display = image || hasVideo ? "none" : "grid";
+  const icon = !image && !hasVideo ? itemIcon(game) : "";
+  if (image || hasVideo) {
+    heroFallback.textContent = "";
+    heroFallback.style.display = "none";
+  } else if (icon) {
+    heroFallback.innerHTML = `<img src="${icon.replace(/"/g, "&quot;")}" alt="" style="width:64px;height:64px;object-fit:contain;border-radius:14px;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))" />`;
+    heroFallback.style.display = "grid";
+  } else {
+    heroFallback.textContent = "No game artwork available";
+    heroFallback.style.display = "grid";
+  }
   window.RadialBridge.updateHero({
     title: game.Name || "Game",
     genre: media.Genre || "",
     desc: media.Description || "",
-    posterUrl: toMediaUrl(media.PosterUrl || media.HeroUrl || media.CoverUrl || media.LocalHeroPath || itemIcon(game) || ""),
+    posterUrl: toMediaUrl(image),
     logoUrl: toMediaUrl(media.LogoUrl || media.LocalLogoPath || ""),
     videoUrl: media.VideoUrl || "",
     videoType: media.VideoType || "",

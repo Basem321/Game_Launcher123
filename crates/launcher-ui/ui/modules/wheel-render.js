@@ -1,5 +1,5 @@
 import { PAGE_SIZE, currentPageGames, dom, invoke, selectedDetailsGame, sfx, state } from "./state.js";
-import { applyAccent, escapeHtml, toMediaUrl, updateCenterHub } from "./theme.js";
+import { applyAccent, escapeHtml, toMediaUrl, updateCenterHub, wedgeBounds, wrapSliceLabel } from "./theme.js";
 import { formatPlaytime, lastPlayedTime } from "./collections.js";
 import { gameIconPath, mediaFor, requestMedia, setBackdrop, updateHero } from "./hero-media.js";
 
@@ -148,12 +148,13 @@ export function renderWheel(handlers) {
       const localArt = gameMedia.LocalHeroPath || state.localArtCache[String(game.UniqueId || game.Name || "")] || "";
       const imageUrl = gameMedia.PosterUrl || gameMedia.HeroUrl || localArt;
       if (imageUrl) {
+        const b = wedgeBounds(210, 210, state.uiTheme._innerRadius || 62, 188, a0, a1, polar);
         const image = document.createElementNS("http://www.w3.org/2000/svg", "image");
         image.setAttribute("href", toMediaUrl(imageUrl));
-        image.setAttribute("x", "0");
-        image.setAttribute("y", "0");
-        image.setAttribute("width", "420");
-        image.setAttribute("height", "420");
+        image.setAttribute("x", b.x.toFixed(1));
+        image.setAttribute("y", b.y.toFixed(1));
+        image.setAttribute("width", b.w.toFixed(1));
+        image.setAttribute("height", b.h.toFixed(1));
         image.setAttribute("preserveAspectRatio", "xMidYMid slice");
         image.setAttribute("clip-path", `url(#${clipId})`);
         image.setAttribute("class", "slice-image");
@@ -164,15 +165,15 @@ export function renderWheel(handlers) {
     }
     if (!hasImage) group.classList.remove("has-image");
 
-    const [x, y] = polar(210, 210, 128, (a0 + a1) / 2);
+    const [x, y] = polar(210, 210, hasImage ? 138 : 132, (a0 + a1) / 2);
     const iconUrl = itemIcon(game);
     if (iconUrl && !hasImage) {
       const icon = document.createElementNS("http://www.w3.org/2000/svg", "image");
       icon.setAttribute("href", iconUrl);
-      icon.setAttribute("x", (x - 15).toFixed(1));
-      icon.setAttribute("y", (y - 22).toFixed(1));
-      icon.setAttribute("width", "30");
-      icon.setAttribute("height", "30");
+      icon.setAttribute("x", (x - 14).toFixed(1));
+      icon.setAttribute("y", (y - 24).toFixed(1));
+      icon.setAttribute("width", "28");
+      icon.setAttribute("height", "28");
       icon.setAttribute("preserveAspectRatio", "xMidYMid meet");
       icon.setAttribute("clip-path", `url(#${clipId})`);
       icon.setAttribute("class", "slice-icon");
@@ -180,17 +181,21 @@ export function renderWheel(handlers) {
     } else if (!iconUrl) {
       requestGameIcon(game, redraw);
     }
-    const maxChars = count <= 4 ? 16 : count <= 6 ? 12 : 9;
-    const rawName = String(game.Name || "");
-    const shortName = rawName.length > maxChars ? `${rawName.slice(0, maxChars - 1)}…` : rawName;
-    const baseSize = (count >= 7 ? 8.5 : 10) * (state.uiTheme.fontScale || 1);
+    const lines = wrapSliceLabel(game.Name, count);
+    const baseSize = (count >= 7 ? 8.8 : 10) * (state.uiTheme.fontScale || 1);
     const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
     label.setAttribute("class", "slice-label");
     label.setAttribute("x", x.toFixed(1));
-    label.setAttribute("y", (y + (iconUrl && !hasImage ? 18 : 0)).toFixed(1));
+    label.setAttribute("y", (y + (iconUrl && !hasImage ? 14 : lines.length > 1 ? -4 : 0)).toFixed(1));
     label.setAttribute("font-size", baseSize.toFixed(1));
     label.setAttribute("clip-path", `url(#${clipId})`);
-    label.textContent = shortName;
+    lines.forEach((line, idx) => {
+      const span = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
+      span.setAttribute("x", x.toFixed(1));
+      if (idx > 0) span.setAttribute("dy", "1.12em");
+      span.textContent = line;
+      label.appendChild(span);
+    });
     group.appendChild(label);
     const played = formatPlaytime(game);
     if (played && count <= 6) {

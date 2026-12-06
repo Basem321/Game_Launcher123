@@ -12,7 +12,7 @@
   --text-primary: #f7f7fb;
   --text-muted: #a4a7b4;
   --green: #22d985;
-  --center-hub-size: 92px;
+  --center-hub-size: 82px;
   --wheel-label-scale: 1;
   --theme-dim-alpha: 0.48;
 }
@@ -316,7 +316,7 @@ body::after {
 .badge-dot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent-glow); }
 .game-title { position: relative; z-index: 1; max-width: calc(100% - 80px); margin-bottom: 22px; color: #f5f5fa; font-size: clamp(32px, 3vw, 48px); font-weight: 800; letter-spacing: -.035em; line-height: 1.1; overflow-wrap: anywhere; }
 .game-title .accent-word { color: var(--accent-bright); }
-.artwork-box { position: relative; width: 100%; height: clamp(190px, 20.3vh, 220px); margin-bottom: 19px; overflow: hidden; border: 1px solid rgba(210,216,234,.25); border-radius: 18px; background: linear-gradient(135deg, #272a35, #12141c); box-shadow: 0 16px 32px rgba(0,0,0,.22); }
+.artwork-box { position: relative; width: 100%; aspect-ratio: 16 / 9; height: auto; max-height: 245px; margin-bottom: 18px; overflow: hidden; border: 1px solid rgba(210,216,234,.25); border-radius: 18px; background: linear-gradient(135deg, #272a35, #12141c); box-shadow: 0 16px 32px rgba(0,0,0,.22); }
 .artwork-box::after { position: absolute; inset: 0; content: ""; pointer-events: none; background: linear-gradient(0deg, rgba(9,10,16,.28), transparent 36%); }
 .artwork-img { width: 100%; height: 100%; display: block; object-fit: cover; transition: transform .35s cubic-bezier(.22,1,.36,1); }
 .artwork-box:hover .artwork-img { transform: scale(1.025); }

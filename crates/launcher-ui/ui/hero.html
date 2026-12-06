@@ -983,8 +983,10 @@
     // ------------------------------------------------------------------
     // Public API called from C# via ExecuteScriptAsync
     // ------------------------------------------------------------------
+    let heroUpdateTimer = null;
     window.updateHero = function(data) {
       // data: { title, genre, desc, posterUrl, logoUrl, videoUrl, videoType, videoIds, source }
+      clearTimeout(heroUpdateTimer);
       clearYouTubePlayer();
       if (hls) {
         hls.destroy();
@@ -996,7 +998,7 @@
 
       // Card entrance animation
       heroCard.classList.remove('visible');
-      setTimeout(() => {
+      heroUpdateTimer = setTimeout(() => {
         const accent = (data.accent && String(data.accent).trim()) || '#f33156';
         document.documentElement.style.setProperty('--accent', accent);
         document.documentElement.style.setProperty('--accent-glow', accent + '44');

@@ -83,3 +83,37 @@ export function updateCenterHub(game, iconUrl) {
     centerHub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 14.6 9.4 21.5 12l-6.9 2.6L12 21.5l-2.6-6.9L2.5 12l6.9-2.6Z" fill="var(--accent-bright)"/></svg>';
   }
 }
+
+export function wedgeBounds(cx, cy, inner, outer, a0, a1, polarFn) {
+  const pts = [];
+  for (const r of [inner, (inner + outer) / 2, outer]) {
+    for (const a of [a0, (a0 + a1) / 2, a1]) pts.push(polarFn(cx, cy, r, a));
+  }
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const pad = 4;
+  const x = Math.min(...xs) - pad;
+  const y = Math.min(...ys) - pad;
+  return { x, y, w: Math.max(...xs) - x + pad, h: Math.max(...ys) - y + pad };
+}
+
+export function wrapSliceLabel(name, count) {
+  const clean = String(name || "").trim();
+  const maxLine = count <= 4 ? 16 : count <= 6 ? 13 : 11;
+  if (clean.length <= maxLine) return [clean];
+  const words = clean.split(/\s+/);
+  let line1 = "";
+  let idx = 0;
+  while (idx < words.length && (line1 ? `${line1} ${words[idx]}` : words[idx]).length <= maxLine) {
+    line1 = line1 ? `${line1} ${words[idx]}` : words[idx];
+    idx += 1;
+  }
+  if (!line1) {
+    line1 = clean.slice(0, maxLine);
+    const rest = clean.slice(maxLine).trim();
+    return rest ? [line1, rest.slice(0, maxLine)] : [line1];
+  }
+  const rest = words.slice(idx).join(" ");
+  if (!rest) return [line1];
+  return [line1, rest.length > maxLine + 2 ? `${rest.slice(0, maxLine + 1)}…` : rest];
+}
