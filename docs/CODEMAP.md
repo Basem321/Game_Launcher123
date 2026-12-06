@@ -1,40 +1,42 @@
-# Codebase Map (CODEMAP)
+﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-12-05 12:23:50 (C# source: 115; Rust source: 117)
+Generated on: 2026-12-06 09:31:03 (C# source: 115; Rust source: 146)
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
 | `crates/core/src/emulator.rs` | 81 | Read-only emulator and placeholder AppID indicators shared with the C# resolver. | `EmulatorDetector, is_config_file, read_app_id, is_trusted_app_id` |
 | `crates/core/src/guard/catalog.rs` | 136 | Allowlist catalog of targets Game Guard is permitted to act upon. | `CatalogEntryKind, CatalogEntry, Catalog, default_builtin, find` |
-| `crates/core/src/guard/journal.rs` | 236 | Crash-recovery journal model persisted with fsync before any OS mutation. | `ServiceStartKind, GameRef, JournalState, JournalChange, Journal` |
+| `crates/core/src/guard/journal.rs` | 270 | Crash-recovery journal model persisted with fsync before any OS mutation. | `ServiceStartKind, GameRef, JournalState, JournalChange, Journal` |
 | `crates/core/src/guard/mod.rs` | 15 | Game Guard pure domain layer: catalog, deny list, profiles, policy planning, and journal types. | `catalog, journal, policy, profile, protected` |
-| `crates/core/src/guard/policy_tests.rs` | 115 | policy_tests | `-` |
 | `crates/core/src/guard/policy.rs` | 227 | Pure Guard policy resolver: combines catalog, profile, runtime context, and Deny List. | `RuntimeContext, PlannedAction, SkippedTarget, PlanResult, PolicyError` |
+| `crates/core/src/guard/policy_tests.rs` | 115 | policy_tests | `-` |
 | `crates/core/src/guard/profile.rs` | 248 | Guard profile definitions (`guard.json` schema from Master Plan 6.7). | `ThrottleSpec, ProfileConfig, ResolvedProfile, GuardProfiles, validate_catalog` |
-| `crates/core/src/guard/protected.rs` | 312 | Hardcoded safety Deny List that always overrides catalogs and user configuration. | `ProtectedContext, ProtectedList, normalize_name, normalize_path, is_protected_exe` |
+| `crates/core/src/guard/protected.rs` | 219 | Hardcoded safety Deny List that always overrides catalogs and user configuration. | `ProtectedContext, ProtectedList, normalize_name, normalize_path, is_protected_exe` |
+| `crates/core/src/guard/protected_tests.rs` | 93 | protected_tests | `-` |
 | `crates/core/src/guard/telemetry.rs` | 193 | Pure bufferbloat diagnosis and throttle suggestion logic (Section 6.6 / M3). | `BufferbloatKind, BufferbloatAnalysis, analyze_bufferbloat` |
 | `crates/core/src/lib.rs` | 10 | Pure domain logic for Radial Launcher and Game Guard. | `guard, mascot, models, naming, parsing` |
 | `crates/core/src/mascot.rs` | 10 | Framework-free mascot sequence contracts used by the Rust core. | `-` |
 | `crates/core/src/mascot/cancellation.rs` | 59 | cancellation | `CancellationToken, new, cancel, is_cancelled, cancelled` |
-| `crates/core/src/mascot/spin_sequence_tests.rs` | 242 | spin_sequence_tests | `-` |
 | `crates/core/src/mascot/spin_sequence.rs` | 242 | spin_sequence | `StageFuture, CompletionFuture, ImpactHandler, SpinSequenceState, MascotStage` |
-| `crates/core/src/models.rs` | 317 | Core data models matching C# `library.json`, `ItemConfig`, and `settings.json` schemas. | `DetectedGame, get_media_lookup_name, ItemConfig, GroupConfig, LauncherSettings` |
+| `crates/core/src/mascot/spin_sequence_tests.rs` | 242 | spin_sequence_tests | `-` |
+| `crates/core/src/models.rs` | 269 | Core data models matching C# `library.json`, `ItemConfig`, and `settings.json` schemas. | `DetectedGame, get_media_lookup_name, ItemConfig, GroupConfig, LauncherSettings` |
+| `crates/core/src/models_tests.rs` | 48 | models_tests | `-` |
 | `crates/core/src/naming.rs` | 13 | Name cleaning, normalization, and identity gating matching C# `Core/Naming`. | `-` |
 | `crates/core/src/naming/candidate.rs` | 278 | candidate | `NameCandidate, NameCandidateGenerator, generate` |
 | `crates/core/src/naming/cleaner.rs` | 277 | Name cleaning and executable-name helpers. | `NameCleaner, clean, is_generic_exe_name, levenshtein_similarity` |
 | `crates/core/src/naming/identity_gate.rs` | 50 | Library identity gate matching C# `GameIdentityGate`. | `GameIdentityGate, is_placeholder_title, should_drop_as_not_a_game` |
-| `crates/core/src/naming/normalizer.rs` | 118 | Name normalization and identity matching. | `NameNormalizer, normalize, are_same_game, clean_display, collapse_ws` |
+| `crates/core/src/naming/normalizer.rs` | 130 | Name normalization and identity matching. | `NameNormalizer, normalize, are_same_game, clean_display, collapse_ws` |
 | `crates/core/src/naming/title_sanity.rs` | 79 | title_sanity | `TitleSanity, is_sane_name, first_sane` |
 | `crates/core/src/parsing.rs` | 182 | Valve Data Format (VDF/ACF) parser matching C# `Core/Parsing/VdfParser.cs`. | `VdfValue, VdfMap, insert, get_section, get_str` |
 | `crates/core/src/wheel.rs` | 229 | Pure radial wheel geometry, spin planning, and game sorting matching C# `Core/Wheel`. | `WheelGeometry, polar, slice_span, slice_center_angle, hit_test` |
 | `crates/discovery/src/bin/discovery-snapshot.rs` | 13 | discovery-snapshot | `-` |
 | `crates/discovery/src/dedup.rs` | 246 | Source-priority deduplication matching C# `GameDiscoveryService.MergeAndDedup`. | `source_priority, is_official_store, merge_and_dedup, merge_and_dedup_with_diagnostics` |
-| `crates/discovery/src/lib.rs` | 22 | Rust game discovery primitives matching the current C# launcher. | `dedup, registry, providers, discover_all, discover_and_deduplicate` |
+| `crates/discovery/src/lib.rs` | 23 | Rust game discovery primitives matching the current C# launcher. | `dedup, registry, providers, scan_service, discover_all` |
 | `crates/discovery/src/providers/battlenet.rs` | 76 | battlenet | `BattleNetProvider` |
 | `crates/discovery/src/providers/common.rs` | 133 | common | `game, env_path, program_files, fixed_drive_roots, find_named_dirs` |
 | `crates/discovery/src/providers/ea.rs` | 46 | ea | `EaProvider` |
 | `crates/discovery/src/providers/epic.rs` | 31 | epic | `EpicProvider` |
-| `crates/discovery/src/providers/folder_scan.rs` | 204 | folder_scan | `FolderScanProvider` |
+| `crates/discovery/src/providers/folder_scan.rs` | 234 | folder_scan | `FolderScanProvider` |
 | `crates/discovery/src/providers/gog.rs` | 33 | gog | `GogProvider` |
 | `crates/discovery/src/providers/lnk.rs` | 32 | Read-only Windows ShellLink target lookup through `IShellLinkW::GetPath`. | `target` |
 | `crates/discovery/src/providers/manual.rs` | 23 | manual | `ManualProvider` |
@@ -44,68 +46,94 @@ Generated on: 2026-12-05 12:23:50 (C# source: 115; Rust source: 117)
 | `crates/discovery/src/providers/ubisoft.rs` | 22 | ubisoft | `UbisoftProvider` |
 | `crates/discovery/src/providers/xbox.rs` | 53 | xbox | `XboxProvider` |
 | `crates/discovery/src/registry.rs` | 229 | Lightweight read-only Win32 Registry helpers for game providers. | `to_wide, read_hklm_string, read_hkcu_string, read_reg_dword, read_reg_string` |
-| `crates/guard-agent/src/agent_pipe_server.rs` | 495 | Local user-session pipe: launcher clients go through the agent, which alone calls the service. | `spawn` |
+| `crates/discovery/src/scan_service.rs` | 169 | Discovery scan service matching C# `GameDiscoveryService.RescanAsync` semantics: | `merge_preserving_failed_provider_games, discover_with_timeouts, load_library_cache, save_library_cache_atomic` |
+| `crates/guard-agent/src/agent_pipe_server.rs` | 262 | Local user-session pipe: launcher clients go through the agent, which alone calls the service. | `spawn` |
 | `crates/guard-agent/src/detector.rs` | 27 | Event-driven game detector driven by service ETW events and foreground changes. | `AgentStatus, spawn_detector` |
 | `crates/guard-agent/src/detector/events.rs` | 73 | events | `spawn_subscriber` |
 | `crates/guard-agent/src/detector/foreground.rs` | 81 | foreground | `spawn, stop` |
-| `crates/guard-agent/src/detector/runner.rs` | 189 | runner | `DetectorSignal, DetectorTask, stop, spawn` |
-| `crates/guard-agent/src/detector/scoring.rs` | 343 | scoring | `ProcessInfo, update_processes, best_candidate, foreground_state, graphics_dll_loaded` |
-| `crates/guard-agent/src/library.rs` | 359 | Read-only loader for RadialLauncher's `library.json` and optional user `guard.json`. | `UserGuardPrefs, KnownGames, load_default, from_library_file, from_library_json` |
-| `crates/guard-agent/src/main.rs` | 51 | Radial Guard user-session agent: event-driven detector + tray + global hotkey. | `-` |
-| `crates/guard-agent/src/pipe_client.rs` | 180 | Minimal Named Pipe IPC client for `guard-agent`. | `send_request, spawn_heartbeat` |
-| `crates/guard-agent/src/scorer.rs` | 319 | Pure game detection scoring (Section 6.1) and 8s/30s debounce state machine. | `DetectionSignals, score, is_game, DebounceAction, GameDebounce` |
-| `crates/guard-agent/src/tray.rs` | 322 | Lightweight Win32 tray icon + global hotkey (`Ctrl+Alt+R`) for `guard-agent`. | `run_tray, close_owned_launcher_ui` |
+| `crates/guard-agent/src/detector/runner.rs` | 280 | runner | `DetectorSignal, DetectorTask, stop, spawn` |
+| `crates/guard-agent/src/detector/scoring.rs` | 234 | scoring | `ProcessInfo, update_processes, best_candidate, foreground_state, graphics_dll_loaded` |
+| `crates/guard-agent/src/detector/scoring_tests.rs` | 121 | scoring_tests | `-` |
+| `crates/guard-agent/src/library.rs` | 270 | Read-only loader for RadialLauncher's `library.json` and optional user `guard.json`. | `UserGuardPrefs, KnownGames, load_default, from_library_file, from_library_json` |
+| `crates/guard-agent/src/library_tests.rs` | 114 | library_tests | `-` |
+| `crates/guard-agent/src/main.rs` | 52 | Radial Guard user-session agent: event-driven detector + tray + global hotkey. | `-` |
+| `crates/guard-agent/src/nt_path.rs` | 77 | Converts NT device paths (`\Device\HarddiskVolumeN\...`) from ETW to Win32 drive paths. | `nt_path_to_win32, nt_path_to_win32_with_map` |
+| `crates/guard-agent/src/pipe_client.rs` | 179 | Minimal Named Pipe IPC client for `guard-agent`. | `send_request, spawn_heartbeat` |
+| `crates/guard-agent/src/scorer.rs` | 196 | Pure game detection scoring (Section 6.1) and 8s/30s debounce state machine. | `DetectionSignals, score, is_game, is_game_with_threshold, DebounceAction` |
+| `crates/guard-agent/src/scorer_tests.rs` | 137 | scorer_tests | `-` |
+| `crates/guard-agent/src/tray.rs` | 267 | Lightweight Win32 tray icon + global hotkey (`Ctrl+Alt+R`) for `guard-agent`. | `run_tray` |
 | `crates/guard-agent/src/tray/actions.rs` | 71 | Tray actions for profile previews and requested network metrics. | `show_dry_run, show_telemetry` |
+| `crates/guard-agent/src/tray/launcher.rs` | 61 | launcher | `close_owned_launcher_ui, open_launcher` |
 | `crates/guard-agent/src/tray/rollback.rs` | 65 | Tray presentation and retry action for a retained rollback journal. | `refresh_status_from_service, update_tray_icon, retry_recovery` |
 | `crates/guard-cli/src/main.rs` | 232 | Small CLI client (`on`, `off`, `status`, `dry-run`) talking to `RadialGuard` over Named Pipe. | `-` |
 | `crates/guard-service/src/actuators/mod.rs` | 6 | Win32 actuators for services, Delivery Optimization registry, processes, and NetQoS. | `process, qos, registry, services` |
-| `crates/guard-service/src/actuators/process.rs` | 368 | Process tree discovery and safe NtSuspendProcess / NtResumeProcess actuator. | `ProcEntry, snapshot_processes, process_image_path, find_game_pid, collect_process_tree` |
+| `crates/guard-service/src/actuators/process.rs` | 297 | Process tree discovery and safe NtSuspendProcess / NtResumeProcess actuator. | `ProcEntry, snapshot_processes, process_image_path, find_game_pid, collect_process_tree` |
+| `crates/guard-service/src/actuators/process_tests.rs` | 71 | process_tests | `-` |
 | `crates/guard-service/src/actuators/qos.rs` | 150 | NetQoS `ActiveStore` actuator via native WMI COM (`MSFT_NetQosPolicySettingData`). | `apply_throttle, remove_throttle` |
-| `crates/guard-service/src/actuators/registry.rs` | 135 | HKLM Delivery Optimization registry policy actuator with exact rollback. | `read_hklm_dword, set_or_restore_hklm_dword` |
+| `crates/guard-service/src/actuators/registry.rs` | 279 | HKLM Delivery Optimization registry policy actuator with exact rollback. | `read_hklm_dword_with_key_state, read_hklm_dword, set_or_restore_hklm_dword` |
 | `crates/guard-service/src/actuators/services.rs` | 17 | services | `ServiceSnapshot, ScmGuard` |
 | `crates/guard-service/src/actuators/services/config.rs` | 101 | Read-only SCM configuration queries and service start-type mapping. | `start_configuration, query_start_kind, query_status` |
 | `crates/guard-service/src/actuators/services/mutation.rs` | 298 | mutation | `disable_and_stop, restore_service, is_policy_only` |
 | `crates/guard-service/src/actuators/services/mutation/tests.rs` | 32 | tests | `-` |
 | `crates/guard-service/src/actuators/services/query.rs` | 113 | query | `to_wide, query_active_dependents, inspect_service` |
-| `crates/guard-service/src/config.rs` | 225 | Loads and persists protected service configuration, catalog, and profiles. | `ServiceConfig, load_config_with_warnings, load_catalog_with_warnings, load_profiles_with_warnings, save_profiles` |
-| `crates/guard-service/src/engine.rs` | 216 | Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback. | `GuardEngine, init_and_recover, active_game_exe_shared, set_telemetry, recover_open_journal` |
+| `crates/guard-service/src/config.rs` | 183 | Loads and persists protected service configuration, catalog, and profiles. | `ServiceConfig, load_config_with_warnings, load_catalog_with_warnings, load_profiles_with_warnings, save_profiles` |
+| `crates/guard-service/src/config_tests.rs` | 139 | config_tests | `-` |
+| `crates/guard-service/src/engine.rs` | 229 | Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback. | `GuardEngine, init_and_recover, active_game_exe_shared, manual_off_signal, set_telemetry` |
+| `crates/guard-service/src/engine/apply_guard.rs` | 23 | apply_guard | `ApplyFailure, apply_with_immediate_rollback` |
 | `crates/guard-service/src/engine/formatting.rs` | 23 | formatting | `summarize_change, summarize_action` |
-| `crates/guard-service/src/engine/recovery.rs` | 255 | Explicit journal retry and audited force-clear commands. | `recover, force_clear` |
+| `crates/guard-service/src/engine/recovery.rs` | 258 | Explicit journal retry and audited force-clear commands. | `recover, force_clear` |
+| `crates/guard-service/src/engine/rollback.rs` | 126 | rollback | `rollback_active, restore_change, rollback_after_agent_disconnect, rollback_after_agent_disconnect_at, rollback_for_service_stop` |
 | `crates/guard-service/src/engine/rollback_triggers.rs` | 96 | Pure rollback trigger decisions; the clock is supplied by the caller. | `RollbackTrigger, should_rollback, agent_timeout_elapsed, session_ttl_elapsed, game_process_matches` |
-| `crates/guard-service/src/engine/rollback.rs` | 123 | rollback | `rollback_active, restore_change, rollback_after_agent_disconnect, rollback_after_agent_disconnect_at, rollback_for_service_stop` |
-| `crates/guard-service/src/engine/session.rs` | 307 | session | `on_game_started, on_game_stopped` |
-| `crates/guard-service/src/engine/status.rs` | 138 | status | `status_response, dry_run, add_user_protected, add_user_throttle, build_runtime_ctx` |
-| `crates/guard-service/src/engine/tests.rs` | 300 | tests | `-` |
+| `crates/guard-service/src/engine/session.rs` | 284 | session | `on_game_started, on_game_stopped` |
+| `crates/guard-service/src/engine/session_tests.rs` | 33 | session_tests | `-` |
+| `crates/guard-service/src/engine/status.rs` | 245 | status | `status_response_from_disk, status_response, dry_run, add_user_protected, add_user_throttle` |
+| `crates/guard-service/src/engine/tests.rs` | 289 | tests | `-` |
+| `crates/guard-service/src/engine/tests_fail_closed.rs` | 80 | tests_fail_closed | `-` |
 | `crates/guard-service/src/event_hub.rs` | 36 | event_hub | `EventHub, subscribe, unsubscribe, subscriber_count, publish` |
-| `crates/guard-service/src/events_pipe.rs` | 220 | Persistent service-to-agent event subscription pipe. | `spawn` |
-| `crates/guard-service/src/kernel_process/lifecycle.rs` | 184 | lifecycle | `KernelProcessDemand, set_subscribers, set_guard_enabled, should_run, KernelProcessControl` |
+| `crates/guard-service/src/events_pipe.rs` | 182 | Persistent service-to-agent event subscription pipe. | `spawn` |
+| `crates/guard-service/src/kernel_process/lifecycle.rs` | 233 | lifecycle | `KernelProcessDemand, set_subscribers, set_guard_enabled, should_run, KernelProcessControl` |
 | `crates/guard-service/src/kernel_process/mod.rs` | 5 | mod | `lifecycle, payload, session` |
 | `crates/guard-service/src/kernel_process/payload.rs` | 194 | payload | `parse_record` |
 | `crates/guard-service/src/kernel_process/session.rs` | 71 | session | `KernelProcessSession, start, stop` |
-| `crates/guard-service/src/main.rs` | 191 | Windows Service entry point for `RadialGuard` (no tokio runtime). | `-` |
-| `crates/guard-service/src/paths.rs` | 331 | Service filesystem paths, atomic fsync writes, and lightweight file logging. | `GuardPaths, from_program_data, from_data_dir, ensure_dir, verify_secure_dir` |
-| `crates/guard-service/src/pipe_server.rs` | 455 | Named Pipe server with SDDL SID DACL, overlapped stop wakeup, and client path validation. | `run_pipe_loop` |
+| `crates/guard-service/src/main.rs` | 209 | Windows Service entry point for `RadialGuard` (no tokio runtime). | `-` |
+| `crates/guard-service/src/paths.rs` | 215 | Service filesystem paths, atomic fsync writes, and lightweight file logging. | `GuardPaths, from_program_data, from_data_dir, ensure_dir, verify_secure_dir` |
+| `crates/guard-service/src/paths/security.rs` | 189 | security | `verify_secure_input_files, verify_secure_path` |
+| `crates/guard-service/src/pipe_server.rs` | 238 | Named Pipe server with SDDL SID DACL, overlapped stop wakeup, and client path validation. | `run_pipe_loop` |
 | `crates/guard-service/src/telemetry.rs` | 120 | ETW per-process network bandwidth + ICMP ping monitor + bufferbloat analyzer. | `TelemetrySnapshot, TelemetryControl, set_session_active, request_metrics, TelemetryHandle` |
 | `crates/guard-service/src/telemetry/lifecycle.rs` | 61 | / Pure demand gate for the ETW and ICMP worker. | `TelemetryDemand, set_session_active, request_metrics, should_run` |
-| `crates/guard-service/src/telemetry/session.rs` | 250 | ETW session implementation, started only while telemetry is demanded. | `TelemetrySession, start, stop` |
+| `crates/guard-service/src/telemetry/session.rs` | 244 | ETW session implementation, started only while telemetry is demanded. | `TelemetrySession, start, stop` |
 | `crates/ipc/src/events.rs` | 70 | events | `GuardEvent, GuardEventEnvelope, new` |
-| `crates/ipc/src/lib.rs` | 354 | Shared IPC wire protocol and 4-byte length-prefixed JSON framing | `RequestEnvelope, new, Request, validate, read_request_frame` |
-| `crates/launcher-ui/src/agent_bridge.rs` | 44 | agent_bridge | `send_to_agent, SingleInstanceGuard, try_acquire` |
+| `crates/ipc/src/lib.rs` | 227 | Shared IPC wire protocol and 4-byte length-prefixed JSON framing | `pipe_server, RequestEnvelope, new, Request, validate` |
+| `crates/ipc/src/pipe_server.rs` | 272 | Shared Windows Named Pipe server helpers (SDDL DACL, overlapped accept, bounded I/O). | `to_wide, build_user_pipe_sddl, create_overlapped_pipe, connect_overlapped, run_overlapped_accept_loop` |
+| `crates/ipc/src/pipe_stream.rs` | 104 | Overlapped Windows Named Pipe stream with stop-event wakeup and per-operation timeout. | `OverlappedPipeStream, new` |
+| `crates/ipc/src/wire_tests.rs` | 131 | wire_tests | `-` |
+| `crates/launcher-ui/src/agent_bridge.rs` | 233 | agent_bridge | `send_to_agent, SingleInstanceGuard, try_acquire` |
+| `crates/launcher-ui/src/agent_bridge_tests.rs` | 69 | agent_bridge_tests | `-` |
 | `crates/launcher-ui/src/audio.rs` | 229 | audio | `SoundEventEntry, SoundMap, bundled, resolve_entry, choose_file` |
-| `crates/launcher-ui/src/features.rs` | 100 | features | `FeaturesConfig, resolve_data_dir, default_path, load_from, save_to` |
-| `crates/launcher-ui/src/guard_commands.rs` | 17 | guard_commands | `guard_status, guard_dry_run, guard_metrics` |
-| `crates/launcher-ui/src/icon_commands.rs` | 225 | icon_commands | `get_game_icon` |
+| `crates/launcher-ui/src/features.rs` | 104 | features | `FeaturesConfig, resolve_data_dir, default_path, load_from, save_to` |
+| `crates/launcher-ui/src/guard_commands.rs` | 106 | guard_commands | `guard_status, guard_dry_run, guard_metrics, guard_stop, guard_start` |
+| `crates/launcher-ui/src/icon_commands.rs` | 231 | icon_commands | `get_game_icon` |
 | `crates/launcher-ui/src/launcher_settings.rs` | 134 | launcher_settings | `LauncherSettings, load, save, data_dir` |
 | `crates/launcher-ui/src/legacy_theme.rs` | 106 | legacy_theme | `LegacyUiTheme, load, sound_path, groups_root` |
-| `crates/launcher-ui/src/library_commands.rs` | 938 | library_commands | `discover_games, load_startup_wheel, load_sub_wheel, launch_game, get_pinned_ids` |
-| `crates/launcher-ui/src/main.rs` | 97 | main | `-` |
+| `crates/launcher-ui/src/library_commands.rs` | 204 | library_commands | `discover_games, discover_games_sync, load_startup_wheel, load_sub_wheel, launch_game` |
+| `crates/launcher-ui/src/library_history.rs` | 100 | library_history | `record_launch_history, record_group_launch, update_group_launch_log` |
+| `crates/launcher-ui/src/library_launch.rs` | 278 | library_launch | `launch_game_sync, resolve_guard_exe_path, open_game_location_sync, get_imported_playtime_sync, get_local_game_art_sync` |
+| `crates/launcher-ui/src/library_tests.rs` | 108 | library_tests | `-` |
+| `crates/launcher-ui/src/library_wheel.rs` | 211 | library_wheel | `is_shell_target, load_startup_wheel_sync, load_sub_wheel_sync, load_wheel_value, load_group_file` |
+| `crates/launcher-ui/src/library_wheel_helpers.rs` | 189 | library_wheel_helpers | `franchise_item_value, load_folder_wheel, manual_item, group_value, manual_id` |
+| `crates/launcher-ui/src/main.rs` | 108 | main | `-` |
 | `crates/launcher-ui/src/mascot_stage.rs` | 29 | mascot_stage | `plan_immediate_spin` |
-| `crates/launcher-ui/src/media_commands.rs` | 715 | media_commands | `MediaCredentialStatus, SteamSearchHit, MediaSearchHit, MediaConnectionTest, get_cached_media` |
+| `crates/launcher-ui/src/media_commands.rs` | 244 | media_commands | `MediaCredentialStatus, SteamSearchHit, MediaSearchHit, MediaConnectionTest, get_cached_media` |
+| `crates/launcher-ui/src/media_dpapi.rs` | 104 | media_dpapi | `protect_dpapi, unprotect_dpapi` |
+| `crates/launcher-ui/src/media_resolve.rs` | 251 | media_resolve | `set_media_credentials_sync, save_game_override_sync, resolve_media_for_game, create_media_resolver, load_media_credentials` |
+| `crates/launcher-ui/src/media_search.rs` | 186 | media_search | `search_steam_matches_sync, search_media_matches_sync, search_igdb_matches, search_sgdb_matches` |
 | `crates/launcher-ui/src/p8_features.rs` | 179 | p8_features | `contrast_safe_accent, filter_games_by_query, ThemeOverride, load_theme_override, ExportBundle` |
-| `crates/launcher-ui/src/settings_commands.rs` | 84 | settings_commands | `get_features, set_features, get_launcher_settings, set_launcher_settings, get_ui_theme` |
-| `crates/launcher-ui/src/sound_commands.rs` | 45 | sound_commands | `play_sound` |
+| `crates/launcher-ui/src/playtime.rs` | 179 | Background playtime tracker behind `features.playtime_lastplayed`. | `track_launched_game, process_matches_target, merge_playtime_file, merge_playtime_map` |
+| `crates/launcher-ui/src/settings_commands.rs` | 122 | settings_commands | `get_features, set_features, get_launcher_settings, set_launcher_settings, get_ui_theme` |
+| `crates/launcher-ui/src/sound_commands.rs` | 51 | sound_commands | `play_sound` |
+| `crates/launcher-ui/src/tray_hotkey.rs` | 220 | Optional Win32 tray icon and global hotkey for Tauri launcher UI (N-04). | `init, parse_hotkey` |
 | `crates/launcher-ui/src/ui_commands.rs` | 28 | ui_commands | `window_control, spin_wheel` |
-| `crates/launcher-ui/src/voice_commands.rs` | 99 | voice_commands | `start_voice_recognition, stop_voice_recognition` |
+| `crates/launcher-ui/src/voice_commands.rs` | 111 | voice_commands | `start_voice_recognition, stop_voice_recognition` |
 | `crates/media/src/cache.rs` | 161 | cache | `resolve_media_data_dir, MediaPaths, from_env, from_dir, load_media_cache` |
 | `crates/media/src/failure_cache.rs` | 142 | failure_cache | `MediaFailureKind, as_str, from_str, ttl_ms, FailureEntry` |
 | `crates/media/src/lib.rs` | 20 | lib | `cache, failure_cache, models, resolver, sources` |
@@ -113,7 +141,8 @@ Generated on: 2026-12-05 12:23:50 (C# source: 115; Rust source: 117)
 | `crates/media/src/resolver.rs` | 260 | resolver | `MediaResolver, load, on_credentials_changed, on_rescan_game, on_fix_match` |
 | `crates/media/src/Secrets.example.rs` | 3 | Secrets.example | `-` |
 | `crates/media/src/Secrets.rs` | 3 | Secrets | `-` |
-| `crates/media/src/sources/igdb.rs` | 292 | igdb | `IgdbClientState, invalidate_token, ensure_token, post_with_rate_limit, resolve_igdb` |
+| `crates/media/src/sources/igdb.rs` | 261 | igdb | `IgdbClientState, invalidate_token, ensure_token, post_with_rate_limit, resolve_igdb` |
+| `crates/media/src/sources/igdb_mapper.rs` | 83 | igdb_mapper | `map_igdb_game` |
 | `crates/media/src/sources/local.rs` | 13 | local | `build_local_fallback` |
 | `crates/media/src/sources/mod.rs` | 70 | mod | `igdb, local, proxy, sgdb, steam` |
 | `crates/media/src/sources/proxy.rs` | 62 | proxy | `resolve_proxy` |

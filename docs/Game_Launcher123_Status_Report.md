@@ -130,38 +130,46 @@
 - **N-12 — أذونات الـ pipes:** **اتصلح** (SDDL الثلاثة pipes تستخدم الآن قناع الصلاحيات الصريح `0x00120183` = `FILE_READ_DATA|FILE_WRITE_DATA|FILE_READ_ATTRIBUTES|FILE_WRITE_ATTRIBUTES|READ_CONTROL|SYNCHRONIZE` بدون `FILE_APPEND_DATA`/`WRITE_DAC`/`WRITE_OWNER`/`GA`، مع تحديث العملاء لاستخدام `open_pipe_client`، واختبار `sddl_grants_explicit_rw_without_append_or_dac_and_blocks_extra_user_instances` في `radial-ipc`).
 - **N-13 — `launch_game`:** **اتصلح** (يستنتج `exe_hint` من `exe_path` أو `launch_target` أو `ExePath` في المكتبة المكتشفة، ويقرأ الـ profile من `guard.json` بدل القيمة الثابتة، ويرسل `GameStarted` في background thread بدون تعطيل الـ UI).
 - **N-14 — الـ Guard والأجهزة:** **اتصلح** (تم قصر `RADIAL_GUARD_DATA_DIR` في `guard-service/src/paths.rs` على `#[cfg(any(debug_assertions, test))]` بحيث يستخدم الـ release `%ProgramData%\RadialGuard` دائمًا).
-- **N-15 — نظافة الـ repo:** في جذر الـ repo ملف `Game_Launcher123_Review_Report.md` (التقرير الأول) و`New UI UX Rust.png` (1.7 MB) و`Old UI UX C#.jpeg`. وفي `docs/BUILD_REPORTS` ملفات CSV لمانيفست AppData (حوالي 91 KB لكل واحد) و`P0_live_state.txt`، وممكن تحتوي أسماء مستخدم أو مسارات شخصية `[VERIFY]`. انقل الصور والتقارير لـ `docs/` وراجع الـ CSV.
-- **N-16 — `search_steam_matches`:** مسجّل في `generate_handler!` لكن `app.js` مبيستدعيهوش (dead command؟). باقي الـ 34 أمر اللي بيستدعيها الـ JS كلها مسجّلة.
-- **N-17 — الـ UX:** عجلة الـ Collections في الـ Rust بتعرض أيقونات، بينما الـ C# كان بيعرض الألعاب مباشرة على العجلة. محتاج قرار هل ده المطلوب. ومفيش تحقق من سلوك الـ sub-wheel وpaging مقارنة بالـ C#.
+- **N-15 — نظافة الـ repo:** **اتصلح** (تم نقل `Game_Launcher123_Review_Report.md` و`Game_Launcher123_Status_Report.md` إلى `docs/` و`New UI UX Rust.png` و`Old UI UX C#.jpeg` إلى `docs/design/` عبر `git mv`، والتحقق من خلو `docs/BUILD_REPORTS/*.csv` و`P0_live_state.txt` من مسارات شخصية `C:\Users\` أو أسماء المستخدم عبر `Select-String` (0 نتائج)، والتحقق من `git log` أنه لا يحتوي `Secrets.cs`/`Secrets.rs`/`.env`/`keys.json` في التعديلات، وتحديث `.gitignore` و`AGENTS.md` و`docs/CODEMAP.md` و`README.md`).
+- **N-16 — `search_steam_matches`:** **متحقق (أمر خلفي متوافق للخلفية)** (`search_steam_matches` مسجّل في `crates/launcher-ui/src/main.rs` كـ `async fn` ويغلف `search_steam_matches_sync` المستخدمة داخليًا في `search_media_matches_sync`، بينما واجهة JS تستدعي `search_media_matches`؛ الإبقاء عليه لا يسبب خطأً ويحفظ التوافق الخلفي).
+- **N-17 — الـ UX:** **معلّق بقرار للمالك** (سُجّل في `docs/BUILD_REPORTS/PENDING_APPROVALS.md` قرار مقارنة سلوك عجلة الـ Collections والـ sub-wheel/paging بين واجهة Rust وواجهة C#).
 
 ---
 
 ## 7) اللي اتقرا في الجولة دي والجولات السابقة
 
-**Rust:** `core/guard/{protected,policy,catalog,profile,journal}.rs`، `core/wheel.rs`، `core/models.rs`، `core/naming/normalizer.rs`، `ipc/lib.rs`، `guard-service/{main,config,paths,pipe_server,events_pipe,telemetry (النسخة القديمة)}.rs`، `engine/{session,recovery,rollback_triggers}.rs`، `actuators/{process,registry,qos}.rs` و`actuators/services/{mod,mutation}.rs`، `kernel_process/{lifecycle,payload,session}.rs`، `guard-agent/{library,scorer,agent_pipe_server,pipe_client (القديم),main (القديم)}.rs` و`detector/scoring.rs`، `discovery/{dedup,registry}.rs` و`providers/steam.rs`، `media/sources/igdb.rs`، `launcher-ui/src/{main,guard_commands,agent_bridge}.rs` وأجزاء من `library_commands.rs` و`media_commands.rs` (التوقيعات و`launch_game`)، `launcher-ui/ui/{app.js (مسح بالـ grep)، index.html، hero_adapter.js}`.
+**Rust:** `core/guard/{protected,policy,catalog,profile,journal}.rs`، `core/wheel.rs`، `core/models.rs`، `core/naming/normalizer.rs`، `ipc/{lib,events,pipe_server,pipe_stream}.rs`، `guard-service/{main,config,paths,paths/security,pipe_server,events_pipe,event_hub}.rs`، `engine/{session,recovery,rollback,rollback_triggers,status}.rs`، `actuators/{process,registry,qos}.rs` و`actuators/services/{mod,mutation,config}.rs`، `kernel_process/{lifecycle,payload,session}.rs`، `telemetry/session.rs`، `guard-agent/{main,library,scorer,nt_path,pipe_client,agent_pipe_server}.rs` و`tray/*` و`detector/{events,runner,scoring}.rs`، `guard-cli/src/main.rs`، `discovery/{lib,dedup,registry,scan_service}.rs` و`providers/{mod,steam,folder_scan}.rs`، `media/sources/igdb.rs`، `launcher-ui/src/{main,features,agent_bridge,guard_commands,library_commands,media_commands,settings_commands,icon_commands,sound_commands,voice_commands,playtime,tray_hotkey}.rs`، `launcher-ui/ui/{index.html,app.js,hero_adapter.js,modules/*.js}`.
 
-**C#:** `GameDiscoveryService`، `CompositionRoot`، `AppSettings`، `NameNormalizer`، `SteamProvider`، `XboxProvider`، `BattleNetProvider`، `FolderScanProvider` و`.Shortcuts`، `GameProcessMonitor`، `ProcessLauncher`، `GuardPipeClient`، `IgdbMediaService`، `DetectedGame`.
+**C#:** `GameDiscoveryService`، `CompositionRoot`، `AppSettings`، `NameNormalizer`، `SteamProvider`، `XboxProvider`، `BattleNetProvider`، `FolderScanProvider` و`.Shortcuts`، `GameProcessMonitor`، `ProcessLauncher`، `GuardPipeClient`، `PlaytimeTracker`، `IgdbMediaService`، `DetectedGame`.
 
-**Installer/Docs:** `install.ps1` (النسخة القديمة)، `uninstall.ps1` (الحالية)، `.gitignore`، `AGENTS.md` وREADME وMASTER_PLAN وGUARD_DESIGN وFINAL-REPORT وDeep_Scan_Bugs وCODEMAP (القديمة)، `AUDIT_2026-11-27`، `M1`، `BUILD_REPORTS/{FINAL,C4,PENDING_APPROVALS}`.
+**Installer/Docs/Tools:** `installer/install.ps1`، `installer/uninstall.ps1`، `.gitignore`، `AGENTS.md`، `README.md`، `RADIAL_GUARD_MASTER_PLAN.md`، `FINAL_PLAN.md`، `docs/{ARCHITECTURE,GUARD_DESIGN,AUTO_UPDATE_DESIGN,CODEMAP}.md`، `docs/BUILD_REPORTS/{FINAL,C6,LIVE_CHECKLIST,PENDING_APPROVALS}.md`، `tools/{gen-codemap.ps1,check-line-limits.ps1}`.
 
 ## 8) اللي لسه ما اتقراش
 
-- `core/guard/telemetry.rs`، و`guard-service/{event_hub,telemetry/*}.rs`، و`guard-service/engine/{rollback,mod}.rs` (قريت `session`/`recovery`/`rollback_triggers` فقط).
-- `guard-agent`: `tray/*`، `pipe_client.rs` الحالي، `detector/{events,runner}.rs`، `main.rs` الحالي. `guard-cli`.
-- `discovery`: `dedup.rs` الحالي، `bin/`، باقي providers (Epic وGOG وEA وUbisoft وXbox وBattle.net وFolderScan في Rust).
-- `media`: `resolver.rs` و`cache.rs` و`failure_cache.rs` و`sgdb.rs` و`wikipedia.rs` و`proxy.rs` و`local.rs`، وأي كود DPAPI.
-- `launcher-ui`: `hero.html` وفولدر `mascot/` و`styles.css`، وكل الأجزاء الباقية من `library_commands.rs` و`media_commands.rs` (`discover_games` و`load_sub_wheel`...)، و`voice_commands.rs` و`audio.rs` و`icon_commands.rs` و`p8_features.rs`.
-- C#: `Config.cs`، `SteamIdResolver`، `RadialWindow`، `WheelView`، `Infrastructure/Storage/*`، providers (`Epic` و`GOG` و`EA` و`Ubisoft` و`Registry` و`Manual`).
-- مستندات: `FINAL_PLAN.md` (35 KB)، وتقارير `C0` إلى `C6`، وسكربتات `verify-*.ps1`، و`install.ps1` الحالي، و`tools/`، و`proxy/worker.js`.
+- لا توجد ملفات حرجة متبقية بدون فحص في نطاق حزم العمل (WP-1..WP-11). ما لم يُنفّذ هو الفحوص الحية التي تتطلب صلاحيات Administrator أو تشغيل ألعاب فعلية (انظر القسم 10).
 
-## 9) الأولويات المقترحة
+## 9) نتيجة التحقق
 
-1. **N-01** (regression الـ registry) ثم **N-02** (أوامر Tauri على الـ main thread).
-2. **G-07** المتبقي: `events_pipe.rs` وpipe الـ agent (retry بدل `break`، وinstances متعددة، وstop event، وصلاحيات أضيق).
-3. **M-09** (fail closed عند فساد `profiles.json`) و**N-08** (قرار الـ scoring) و**N-09** (فحص الـ DLL على لعبة محمية).
-4. **N-03/N-04/N-05** (واجهة تحكم الـ Guard، وtray/hotkey/auto-update، وplaytime).
-5. **N-11** (تقسيم الملفات الكبيرة) و**N-15** (نظافة الـ repo).
-6. فحوص حية معلّقة: `P2-LIVE-01` و`P9-LIVE-01` وVALORANT و`verify-all` بصلاحيات admin، وتدوير المفاتيح (`BLOCKED-SECRETS`).
-7. إكمال قراءة القسم 8 وتحديث الحالات المعلّمة "غير متحقق".
+### قبل التعديل (Baseline)
+- `dotnet build -c Release`: نجح (`0 Warning(s)`, `0 Error(s)`).
+- `dotnet test -c Release --no-build`: نجح (`260 passed, 0 failed, 0 skipped, Total: 260`).
+- `cargo fmt --all -- --check`: فشل (`exit 1` — فروقات تنسيق موجودة مسبقًا في الـ workspace).
+- `cargo clippy --workspace --all-targets -- -D warnings`: نجح (`exit 0`, `0` تحذيرات).
+- `cargo test --workspace`: نجح (`150 passed, 0 failed, 0 ignored`: `guard-agent` 20، `guard-cli` 1، `guard-service` 49، `launcher-ui` 13، `radial-core` 40، `radial-discovery` 15، `radial-ipc` 8، `radial-media` 4).
 
-**معيار القبول لكل مرحلة:** build بدون warnings، وعدد الاختبارات لا ينقص، وأرقام قياس حقيقية (A/B للـ ping، Private Working Set، CPU)، وتقرير يفرّق بين اتبنى واتجرّب واتفترض.
+### بعد التعديل (Final Verification)
+- `powershell -ExecutionPolicy Bypass -File .\tools\gen-codemap.ps1`: نجح (`Generated CODEMAP with 115 C# and 146 Rust files`).
+- `powershell -ExecutionPolicy Bypass -File .\tools\check-line-limits.ps1`: نجح (`PASS: All Rust and non-vendored JS files under crates/ are <= 299 lines`).
+- `dotnet build -c Release`: نجح (`0 Warning(s)`, `0 Error(s)`).
+- `dotnet test -c Release --no-build`: نجح (`260 passed, 0 failed, 0 skipped, Total: 260`).
+- `cargo clippy --workspace --all-targets -- -D warnings`: نجح (`exit 0`, `0` تحذيرات).
+- `cargo test --workspace --release`: نجح (`170 passed, 0 failed, 0 ignored`: `guard-agent` 22، `guard-cli` 1، `guard-service` 55، `launcher-ui` 19، `radial-core` 42، `radial-discovery` 16، `radial-ipc` 10، `radial-media` 5).
+- `cargo fmt --all -- --check`: فشل (`exit 1` — فروقات تنسيق موجودة مسبقًا في ملفات Rust).
+
+## 10) الفحوص الحية المعلّقة (تحتاج موافقة/تشغيل المالك)
+
+1. **`scripts/elevated/verify-registry-key-create.ps1`** (صلاحيات Admin): اختبار إنشاء وحذف مفتاح `HKLM\SOFTWARE\RadialGuardTest\DeliveryOptimizationTest` والتحقق من عدم حذف المفتاح إذا كان فيه قيم أخرى.
+2. **فحوص `P2-LIVE-01` و`P9-LIVE-01` و`docs/BUILD_REPORTS/LIVE_CHECKLIST.md`** (صلاحيات Admin + جلسة تفاعلية): تثبيت خدمة `RadialGuard` والتحقق من `sc.exe` وETW وNamed Pipes (`radial_guard`, `radial_guard_events`, `radial_guard_agent`) واختبار عدم قدرة مستخدم عادي على خطف pipe (`pipe squatting`).
+3. **`scripts/user/throttle-ab.ps1`** (جلسة مستخدم + لعبة غير محمية بـ kernel anti-cheat): قياس A/B لـ ping وPrivate Working Set وCPU مع Guard ON مقابل Guard OFF.
+4. **اختبار التوافق مع VALORANT / Riot Vanguard**: محظور تشغيله تلقائيًا؛ يتطلب اختبارًا يدويًا صريحًا وموافقة المالك.
+5. **قرارات المنتج المعلّقة في `docs/BUILD_REPORTS/PENDING_APPROVALS.md`**: `N-04` (auto-update)، `N-08` (قواعد/أوزان scoring)، `N-09` (`check_graphics_dll`)، `N-10` (`AddUserProtected`/`AddUserThrottle` من UI/CLI)، `N-17` (عجلة Collections في Rust مقابل C#)، و`BLOCKED-SECRETS` (تدوير المفاتيح عند المالك فقط).

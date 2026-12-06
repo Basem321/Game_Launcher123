@@ -37,3 +37,5 @@ Fortnite-style radial game launcher in .NET 8 (WPF code-only + WebView2). Design
 4. **Secrets Privacy**: Never log, hardcode, or commit API keys. Use untracked `Secrets.cs`.
 5. **Continuous Verification**: Run `dotnet test -c Release` after every single modification before committing.
 6. For Rust changes, also run the affected crate's `cargo test -p <crate> --release`; run `cargo test --workspace --release` for cross-crate or protocol changes.
+7. **File Size Limit**: Keep all Rust and non-vendored JS source files under `crates/` below 300 lines (`powershell -ExecutionPolicy Bypass -File .\tools\check-line-limits.ps1`).
+8. **Guard Safety Invariants**: Deny list overrides any catalog or user setting; `journal.json` is written with `fsync` before any OS mutation; rollback is LIFO; IPC clients never pass PIDs, paths, or commands; `guard-service` never opens handles to game processes; fail closed on unreadable `profiles.json` or insecure `%ProgramData%\RadialGuard` ACLs.

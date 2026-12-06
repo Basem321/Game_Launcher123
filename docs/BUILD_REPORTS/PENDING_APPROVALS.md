@@ -71,3 +71,18 @@
   - `NtSuspendProcess` on user-session processes as `LocalSystem` works without `SeDebugPrivilege` unless PPL/protected; keep `SeDebugPrivilege` only if needed for non-admin user processes, or omit if only normal user apps are suspended.
   - `NetQoS` WMI (`ROOT\StandardCimv2`) and `Kernel-Process` / `Kernel-Network` ETW sessions require `LocalSystem` (or `Performance Log Users` for ETW). `sidtype unrestricted` is compatible with WMI and ETW; `sidtype restricted` can break WMI/SCM/ETW access unless explicit service-SID ACLs are added.
 - **Status:** Proposal only; not executed.
+
+## N-15 — UI Logo / Icon Trademark Review (Owner Decision)
+
+- **Question:** Verify whether the custom icon/logo assets used in the UI resemble any third-party trademark before public distribution.
+- **Safe default implemented:** Left unchanged; flagged for owner review.
+
+## N-17 — Collections Wheel UX (Owner Decision)
+
+- **Question:** In the Rust Tauri UI, Collections are cycled/shown via wheel collections vs direct game slices on the main wheel in C#. Should the current Rust UX be kept or changed?
+- **Safe default implemented:** Kept current Rust UX unchanged.
+
+## Pipe Squatting Live Check (Admin / Multi-Process)
+
+- **Objective:** Verify on a live installed service that a non-admin user cannot create an additional instance of `\\.\pipe\RadialGuard` or `\\.\pipe\RadialGuardEvents` (`0x00120183` SDDL blocks `FILE_CREATE_PIPE_INSTANCE`).
+- **Automated coverage:** `sddl_grants_explicit_rw_without_append_or_dac_and_blocks_extra_user_instances` in `crates/ipc/tests/pipe_server_test.rs`.

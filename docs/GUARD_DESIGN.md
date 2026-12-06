@@ -23,6 +23,16 @@ Use service ETW process start/stop events as the authoritative lifecycle source 
 
 This is a design only: no detector, service, IPC, UI, or process-handling code was changed for the probe result.
 
+## Current Implementation Notes (Updated)
+
+- **Crates & Binaries:** `guard-service` (SYSTEM Windows Service), `guard-agent` (non-admin user-session agent), `guard-cli` (CLI), `radial-ipc` (wire protocol + shared overlapped pipe server), and `radial-core::guard` (policy, catalog, profiles, journal, telemetry analysis).
+- **Storage Split:** Service-owned `config.json`, `catalog.json`, `profiles.json` (+ `profiles.json.bak`), and `journal.json` (+ `journal.json.bak`) live under `%ProgramData%\RadialGuard` (release builds ignore `RADIAL_GUARD_DATA_DIR`). User Guard preferences (`profile`, `manual_exes`, `activation_threshold`, `check_graphics_dll`) live in `%APPDATA%\RadialLauncher\guard.json`.
+- **Three Named Pipes & SDDL:**
+  - `\\.\pipe\RadialGuard` (service), `\\.\pipe\RadialGuardEvents` (service-to-agent ETW events), and `\\.\pipe\RadialGuardAgent` (UI-to-agent) all use overlapped I/O with bounded timeouts and explicit SDDL (`0x00120183`: `FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE` — omitting `FILE_APPEND_DATA`/`FILE_CREATE_PIPE_INSTANCE`, `WRITE_DAC`, and `WRITE_OWNER`).
+- **IPC Contract:** `GameStarted { exe_hint, profile }` (no client `pid`), `Off`, `Status`, `DryRun { profile }`, `GetMetrics`, `AgentHeartbeat`, `Recover`, and `RecoverForceClear` (elevated CLI only). `AddUserProtected`/`AddUserThrottle` remain CLI-only (`N-10`).
+- **ETW & Anti-Cheat Safety:** `guard-service` owns `RadialGuardKernelProcess` ETW (demand-gated, with exponential backoff retry and `Status.warnings` reporting), converts NT device paths (`\Device\HarddiskVolumeN\...`) via `QueryDosDeviceW` in `guard-agent` (`N-07`), defaults to two-signal activation (`in_discovered_library = +3`, threshold `4`, `N-08`), and disables `TH32CS_SNAPMODULE` (`check_graphics_dll = false`, `N-09`) by default.
+- **`RebootPending` Behavior:** When Windows Update servicing or `RebootPending` is detected, update-download services (`BITS`, `UsoSvc`, `wuauserv`) are safely skipped to avoid corrupting pending OS updates.
+
 ## Microsoft references
 
 - [Controlling Event Tracing Sessions](https://learn.microsoft.com/en-us/windows/win32/etw/controlling-event-tracing-sessions) — identities permitted to control ETW sessions.

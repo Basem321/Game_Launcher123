@@ -121,7 +121,7 @@ dotnet build RadialLauncher.csproj -c Release
 ```
 
 ### Running Unit Tests
-The test suite includes **260 automated xUnit tests** (all passing in the current working tree) covering pure wheel math geometry, architecture dependency guard rules via reflection, VDF parsing, name normalization and candidate generation, title sanity, the game identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein matching, IGDB/SteamGridDB selection, media failure caching, secret masking/DPAPI behavior, AppID 480 rejection, MediaResolver pipeline and fallback degradation, and live machine discovery:
+The test suite includes **260 automated xUnit tests** (C#) and **170 Cargo tests** (Rust workspace), all passing in the current working tree, covering pure wheel math geometry, architecture dependency guard rules via reflection, VDF parsing, name normalization and candidate generation, title sanity, the game identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein matching, IGDB/SteamGridDB selection, media failure caching, secret masking/DPAPI behavior, AppID 480 rejection, MediaResolver pipeline and fallback degradation, live machine discovery, and RadialGuard IPC/journal/policy/UI logic:
 
 ```powershell
 dotnet test -c Release
@@ -129,13 +129,22 @@ dotnet test -c Release
 
 ## Rust Workspace and Optional Game Guard
 
-The repository also contains a Windows Rust workspace with shared core contracts, game discovery providers, media sources, the optional `RadialGuard` service and user agent, a CLI, and a Tauri launcher. The C# launcher remains the default UI. Game Guard is opt-in in launcher settings and requires the elevated installer to deploy its service and interactive agent.
+The repository also contains a Windows Rust workspace with shared core contracts, game discovery providers, media sources, the optional `RadialGuard` service and user agent, `guard-cli`, and a Tauri launcher. The C# launcher remains the default UI. Game Guard is opt-in in launcher settings and requires the elevated installer (`installer/install.ps1`) to deploy its service and interactive agent.
+
+> **Anti-Cheat Warning:** Do not use Game Guard with games protected by kernel anti-cheat systems (such as **VALORANT / Riot Vanguard**) without explicit testing and approval.
 
 Build and test the Rust workspace from the repository root:
 
 ```powershell
 cargo build --workspace --release
 cargo test --workspace --release
+```
+
+Inspect or manage Game Guard from the CLI (`guard-cli`):
+
+```powershell
+cargo run -p guard-cli -- status
+cargo run -p guard-cli -- recover --dry-run
 ```
 
 The elevated installer and user-run live checks are documented in `installer/install.ps1` and [`docs/BUILD_REPORTS/LIVE_CHECKLIST.md`](docs/BUILD_REPORTS/LIVE_CHECKLIST.md). Automated Rust tests do not replace those administrator and interactive desktop checks. Architecture and process-detection notes are in [`docs/GUARD_DESIGN.md`](docs/GUARD_DESIGN.md).
