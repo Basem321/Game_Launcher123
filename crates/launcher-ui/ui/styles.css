@@ -42,21 +42,20 @@ button { color: inherit; }
 
 .game-backdrop {
   position: fixed;
-  inset: -5%;
+  inset: 0;
   z-index: 0;
   pointer-events: none;
   opacity: 0;
   background-position: center;
   background-size: cover;
-  filter: saturate(.75) blur(2px);
-  transform: scale(1.035);
-  transition: opacity .6s ease;
+  filter: saturate(.95);
+  transition: opacity .5s ease;
 }
 .game-backdrop::after {
   position: absolute;
   inset: 0;
   content: "";
-  background: linear-gradient(90deg, rgba(8,9,15,.63), rgba(8,9,15,.73) 46%, rgba(8,9,15,.64)), linear-gradient(0deg, rgba(8,9,15,.88), transparent 48%, rgba(8,9,15,.52));
+  background: linear-gradient(90deg, rgba(8,9,15,.52), rgba(8,9,15,.62) 46%, rgba(8,9,15,.5)), linear-gradient(0deg, rgba(8,9,15,.82), transparent 46%, rgba(8,9,15,.42));
 }
 .ambient-glow { position: fixed; z-index: 0; pointer-events: none; filter: blur(48px); opacity: .4; }
 .ambient-glow-left { left: -12vw; top: 30vh; width: 32vw; height: 46vh; background: color-mix(in srgb, var(--accent) 32%, transparent); transform: rotate(-24deg); }
@@ -67,7 +66,7 @@ body::after {
   z-index: 0;
   pointer-events: none;
   content: "";
-  opacity: .14;
+  opacity: .05;
   background-image: radial-gradient(rgba(255,255,255,.22) .55px, transparent .7px);
   background-size: 5px 5px;
   mask-image: linear-gradient(90deg, black, transparent 55%, black);

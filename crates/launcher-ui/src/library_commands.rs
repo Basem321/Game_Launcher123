@@ -43,9 +43,23 @@ pub(crate) fn discover_games_sync() -> Vec<DetectedGame> {
             }
         }
     }
+    let failures = radial_media::failure_cache::MediaFailureCache::load(
+        &data_dir().join("cache_failures.json"),
+    );
     games
         .into_iter()
-        .filter(|game| !contains_id(&hidden, &game.unique_id))
+        .filter(|game| {
+            let is_spacewar = game.steam_app_id.trim() == "480"
+                || radial_core::naming::NameNormalizer::normalize(&game.name) == "spacewar";
+            let is_manual = game.unique_id.to_ascii_lowercase().starts_with("manual_");
+            let blocked_not_a_game = !is_manual
+                && failures
+                    .is_blocked(&game.unique_id, "GameIdentityGate", &SystemClock)
+                    .is_some_and(|(kind, _)| {
+                        kind == radial_media::failure_cache::MediaFailureKind::NotAGame
+                    });
+            !is_spacewar && !blocked_not_a_game && !contains_id(&hidden, &game.unique_id)
+        })
         .collect()
 }
 

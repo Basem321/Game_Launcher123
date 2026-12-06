@@ -115,14 +115,26 @@ impl FolderScanProvider {
     fn scan_lnk(&self, path: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
         let Some(name) = path.file_stem().and_then(|value| value.to_str()) else { return };
         if is_excluded_shortcut(name) { return; }
+        let Some(target) = super::lnk::target(path) else { return };
+        if !target.is_file()
+            || !target.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("exe")
+                    || ext.eq_ignore_ascii_case("bat")
+                    || ext.eq_ignore_ascii_case("cmd")
+            })
+        {
+            return;
+        }
+        let target_lower = path_string(&target).to_ascii_lowercase();
+        if target_lower.contains("\\windows\\") {
+            return;
+        }
         let clean = NameCleaner::clean(name);
         let clean = if clean.trim().is_empty() { name } else { &clean };
         let uid = format!("LNK_{}", NameNormalizer::normalize(clean));
         if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) { return; }
-        let target = super::lnk::target(path);
-        let (exe, install) = target.as_ref().filter(|target| target.is_file() && target.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")))
-            .map(|target| (path_string(target), target.parent().map(path_string).unwrap_or_default()))
-            .unwrap_or_default();
+        let exe = path_string(&target);
+        let install = target.parent().map(path_string).unwrap_or_default();
         seen.push(uid.clone());
         let mut found = game(clean, "FolderScan", &path_string(path), &install, &exe, "", &uid);
         found.raw_name = Some(name.to_owned());

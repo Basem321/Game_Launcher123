@@ -7,7 +7,10 @@ export function mediaFor(game) {
 }
 
 export function setBackdrop(value) {
-  const url = toMediaUrl(value);
+  let url = toMediaUrl(value);
+  if (/images\.igdb\.com\/igdb\/image\/upload\//i.test(url)) {
+    url = url.replace(/\/t_(?:thumb|cover_small|cover_big|screenshot_med)\//i, "/t_1080p/");
+  }
   if (url === state.currentBackdropUrl) return;
   state.currentBackdropUrl = url;
   const front = document.getElementById(state.activeBackdrop === "A" ? "gameBackdropA" : "gameBackdropB");
@@ -19,8 +22,8 @@ export function setBackdrop(value) {
   const next = state.activeBackdrop === "A" ? "B" : "A";
   const nextElement = document.getElementById(next === "A" ? "gameBackdropA" : "gameBackdropB");
   const escaped = url.replace(/[\\"\n\r]/g, (ch) => `\\${ch}`);
-  nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.15), rgba(7,8,11,0.68)), url("${escaped}")`;
-  nextElement.style.opacity = "0.55";
+  nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.12), rgba(7,8,11,0.58)), url("${escaped}")`;
+  nextElement.style.opacity = "0.68";
   front.style.opacity = "0";
   state.activeBackdrop = next;
 }
