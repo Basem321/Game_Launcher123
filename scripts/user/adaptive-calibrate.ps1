@@ -52,7 +52,7 @@ foreach ($state in $states) {
         $loadJob = $null
         if ($load -ne 'none') {
             $loadJob = Start-Job -FilePath $loadScript -ArgumentList @(
-                '-Direction', $load, '-DurationSeconds', ($DurationSeconds + $WarmupSeconds), '-UrlBase', $UrlBase
+                $load, ($DurationSeconds + $WarmupSeconds), $UrlBase
             )
             Start-Sleep -Seconds $WarmupSeconds
         }

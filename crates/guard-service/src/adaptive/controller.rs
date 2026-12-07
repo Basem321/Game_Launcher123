@@ -191,6 +191,12 @@ impl AdaptiveController {
             return out;
         }
         let Some(baseline_ms) = self.baseline.as_ref().map(|b| b.internet_ms) else {
+            // A first session cannot compare against a baseline, but it must
+            // still accumulate the quiet window so `finish_session` can export
+            // one for the next session.
+            if let Some(current) = signals.internet_median_ms {
+                self.on_normal_rtt(current, signals, now_ms, now_unix_s, now_utc, &mut out);
+            }
             self.report.note = Some("No trusted baseline yet; measuring only".into());
             self.sync_report();
             return out;
@@ -252,3 +258,7 @@ impl AdaptiveController {
 #[cfg(test)]
 #[path = "controller_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "controller_bootstrap_tests.rs"]
+mod bootstrap_tests;

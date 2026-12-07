@@ -6,6 +6,7 @@ use std::process;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let json_output = args.first().is_some_and(|arg| arg == "status-json");
     let req = match parse_args(&args) {
         Ok(r) => r,
         Err(msg) => {
@@ -32,7 +33,15 @@ fn main() {
 
     match read_frame::<_, Response>(&mut pipe) {
         Ok(resp) => {
-            if !print_response(resp) {
+            if json_output {
+                match serde_json::to_string_pretty(&resp) {
+                    Ok(text) => println!("{text}"),
+                    Err(e) => {
+                        eprintln!("JSON encode failed: {e}");
+                        process::exit(1);
+                    }
+                }
+            } else if !print_response(resp) {
                 process::exit(1);
             }
         }
@@ -73,7 +82,7 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
             })
         }
         "off" => Ok(Request::Off),
-        "status" => Ok(Request::Status),
+        "status" | "status-json" => Ok(Request::Status),
         "metrics" => Ok(Request::GetMetrics),
         "recover" => match rest {
             [] => Ok(Request::Recover),
@@ -218,6 +227,7 @@ fn print_usage() {
     eprintln!("  guard-cli on [--profile balanced|aggressive] [--exe-hint <name.exe>]");
     eprintln!("  guard-cli off");
     eprintln!("  guard-cli status");
+    eprintln!("  guard-cli status-json");
     eprintln!("  guard-cli metrics");
     eprintln!("  guard-cli recover [--force-clear]");
     eprintln!("  guard-cli dry-run [--profile balanced|aggressive]");

@@ -67,6 +67,9 @@ if (Test-Path -LiteralPath $gatePath) {
     Copy-Item -LiteralPath $gatePath -Destination "$gatePath.bak" -Force
 }
 $temp = "$gatePath.tmp"
-$gate | ConvertTo-Json | Set-Content -LiteralPath $temp -Encoding UTF8
+# Windows PowerShell 5.1's -Encoding UTF8 writes a BOM. Write without one so
+# the service's strict JSON parser reads the gate exactly as intended.
+$json = $gate | ConvertTo-Json
+[System.IO.File]::WriteAllText($temp, $json, [System.Text.UTF8Encoding]::new($false))
 Move-Item -LiteralPath $temp -Destination $gatePath -Force
 Write-Host "Wrote $gatePath (backup: $gatePath.bak if it existed)"

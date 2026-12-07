@@ -41,7 +41,7 @@ function Measure-Arm {
     $loadJob = $null
     if ($Load -ne 'none') {
         $loadJob = Start-Job -FilePath $loadScript -ArgumentList @(
-            '-Direction', $Load, '-DurationSeconds', ($DurationSeconds + $WarmupSeconds), '-UrlBase', $UrlBase
+            $Load, ($DurationSeconds + $WarmupSeconds), $UrlBase
         )
         Start-Sleep -Seconds $WarmupSeconds
     }

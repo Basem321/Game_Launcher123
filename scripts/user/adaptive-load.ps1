@@ -17,57 +17,48 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $base = $UrlBase.TrimEnd('/')
+$curl = (Get-Command curl.exe -ErrorAction Stop).Source
 
 function Invoke-Download {
-    param([string]$Url, [int]$DurationSeconds)
-    $client = [System.Net.Http.HttpClient]::new()
-    $client.Timeout = [TimeSpan]::FromSeconds(30)
+    param([string]$Curl, [string]$Url, [int]$DurationSeconds)
     $total = 0L
     $deadline = [DateTime]::UtcNow.AddSeconds($DurationSeconds)
-    try {
-        while ([DateTime]::UtcNow -lt $deadline) {
-            $response = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
-            $response.EnsureSuccessStatusCode() | Out-Null
-            $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
-            $buffer = [byte[]]::new(65536)
-            try {
-                while ([DateTime]::UtcNow -lt $deadline) {
-                    $read = $stream.Read($buffer, 0, $buffer.Length)
-                    if ($read -le 0) { break }
-                    $total += $read
-                }
-            } finally { $stream.Dispose(); $response.Dispose() }
-        }
-    } finally { $client.Dispose() }
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $remaining = [math]::Max(1, [int][math]::Ceiling(($deadline - [DateTime]::UtcNow).TotalSeconds))
+        $out = & $Curl -sS --noproxy '*' --max-time $remaining -o NUL -w '%{size_download}' $Url 2>$null
+        if ($out -match '^\d+$') { $total += [int64]$out }
+        elseif ($LASTEXITCODE -ne 0) { break }
+    }
     $total
 }
 
 function Invoke-Upload {
-    param([string]$Url, [int]$PayloadBytes, [int]$DurationSeconds)
-    $client = [System.Net.Http.HttpClient]::new()
-    $client.Timeout = [TimeSpan]::FromSeconds(30)
+    param([string]$Curl, [string]$Url, [int]$PayloadBytes, [int]$DurationSeconds)
+    $temp = [System.IO.Path]::GetTempFileName()
     $payload = [byte[]]::new($PayloadBytes)
     ([System.Random]::new()).NextBytes($payload)
+    [System.IO.File]::WriteAllBytes($temp, $payload)
     $total = 0L
     $deadline = [DateTime]::UtcNow.AddSeconds($DurationSeconds)
     try {
         while ([DateTime]::UtcNow -lt $deadline) {
-            $content = [System.Net.Http.ByteArrayContent]::new($payload)
-            $response = $client.PostAsync($Url, $content).GetAwaiter().GetResult()
-            $response.EnsureSuccessStatusCode() | Out-Null
-            $total += $PayloadBytes
-            $response.Dispose()
+            $remaining = [math]::Max(1, [int][math]::Ceiling(($deadline - [DateTime]::UtcNow).TotalSeconds))
+            $out = & $Curl -sS --noproxy '*' --max-time $remaining -o NUL -w '%{size_upload}' -X POST --data-binary "@$temp" $Url 2>$null
+            if ($out -match '^\d+$') { $total += [int64]$out }
+            elseif ($LASTEXITCODE -ne 0) { break }
         }
-    } finally { $client.Dispose() }
+    } finally {
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+    }
     $total
 }
 
 $jobs = [System.Collections.Generic.List[object]]::new()
 if ($Direction -in @('download', 'both')) {
-    $jobs.Add((Start-Job -ScriptBlock ${function:Invoke-Download} -ArgumentList "$base/__down?bytes=$DownloadBytes", $DurationSeconds | ForEach-Object { @{ Kind = 'download'; Job = $_ } }))
+    $jobs.Add(@{ Kind = 'download'; Job = (Start-Job -ScriptBlock ${function:Invoke-Download} -ArgumentList @($curl, "$base/__down?bytes=$DownloadBytes", $DurationSeconds)) })
 }
 if ($Direction -in @('upload', 'both')) {
-    $jobs.Add((Start-Job -ScriptBlock ${function:Invoke-Upload} -ArgumentList "$base/__up", $UploadBytes, $DurationSeconds | ForEach-Object { @{ Kind = 'upload'; Job = $_ } }))
+    $jobs.Add(@{ Kind = 'upload'; Job = (Start-Job -ScriptBlock ${function:Invoke-Upload} -ArgumentList @($curl, "$base/__up", $UploadBytes, $DurationSeconds)) })
 }
 
 $started = Get-Date

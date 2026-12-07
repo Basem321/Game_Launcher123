@@ -1338,6 +1338,7 @@ name = "guard-cli"
 version = "0.1.0"
 dependencies = [
  "radial-ipc",
+ "serde_json",
 ]
 
 [[package]]

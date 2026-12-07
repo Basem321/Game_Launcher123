@@ -97,7 +97,7 @@ impl AdaptiveController {
                         ping_before: Some(experiment.before_ms),
                         ping_after: None,
                         bytes_bps: bytes,
-                        reason: "download load; stage 2 temporary suspension".into(),
+                        reason: "throttle did not restore RTT; stage 2 temporary suspension".into(),
                         applied: false,
                     });
                     if let Some(active) = self.experiment.as_mut() {

@@ -32,7 +32,7 @@ function Get-Stats {
             label = $Label; target = $Target; attempts = $Attempts; samples = 0
             loss_pct = 100.0; median_ms = $null; mean_ms = $null; p95_ms = $null
             p99_ms = $null; max_ms = $null; stdev_ms = $null; jitter_ms = $null
-            spikes = 0
+            spikes = 0; samples_ms = @()
         }
     }
     $sorted = @($Samples | Sort-Object)
@@ -60,6 +60,7 @@ function Get-Stats {
         stdev_ms = [math]::Round([math]::Sqrt($variance), 2)
         jitter_ms = [math]::Round($jitter, 2)
         spikes = @($sorted | Where-Object { $_ -gt ($median + $SpikeMs) }).Count
+        samples_ms = @($Samples)
     }
 }
 

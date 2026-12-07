@@ -97,7 +97,12 @@ if ($existingSvc) {
         throw "sc stop failed; refusing to overwrite a running service: $stopText"
     }
     Start-Sleep 2
-    $stopped = Get-Service $svcName
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        $stopped = Get-Service $svcName
+        if ($stopped.Status -eq 'Stopped') { break }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
     if ($stopped.Status -ne 'Stopped') { throw "RadialGuard did not stop (Status=$($stopped.Status)); refusing to overwrite binaries." }
 }
 

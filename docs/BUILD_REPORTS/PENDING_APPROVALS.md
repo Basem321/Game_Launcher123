@@ -94,42 +94,52 @@
   the stated duration. Confirm the data allowance before running.
 - **Changes made:** none to the system; writes JSON under
   `docs/BUILD_REPORTS/adaptive/`.
-- **Status:** Not executed. No load or live network calibration has been run.
+- **Status:** **Executed 2026-12-07** with synthetic HTTP load only. No game
+  host was available, so gateway and internet RTT were measured. Results are in
+  [`ADAPTIVE_CALIBRATION.md`](ADAPTIVE_CALIBRATION.md).
 
 ### A-LIVE-02 — Tuning A/B and gate write (admin, changes system settings)
 
 - **Objective:** Prove whether DSCP 46/8, `TcpAckFrequency=1`, and/or
   `CPMINCORES=100` improve p95/p99 RTT before enabling them.
 - **Exact commands (one candidate at a time):**
-  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-tuning-ab.ps1 -Candidate tcp_ack -Rounds 3 -EnableCommand '<candidate-enable command>' -DisableCommand '<candidate-disable command>'`
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\admin\live-ab.ps1 -Candidates tcp_ack -Rounds 5 -DurationSeconds 60 -ResetGate`
   - `powershell -ExecutionPolicy Bypass -File .\scripts\admin\calibrate-tuning.ps1 -ReportPath <report.json> -Apply`
 - **Reason elevated execution is required:** `%ProgramData%\RadialGuard` is
   ACL-protected; the A/B enable/disable commands may write NetQoS policies,
   `TcpAckFrequency`, or the active power scheme.
-- **Changes made:** the owner supplies the exact candidate enable/disable
-  commands; the scripts themselves do not alter settings. Only
-  `scripts/admin/calibrate-tuning.ps1` writes `tuning_gate.json`, after
-  validating ≥3 randomized rounds and ≥10% improvement on every target. It
-  backs up an existing gate to `tuning_gate.json.bak`.
+- **Changes made:** `scripts/admin/live-ab.ps1` toggles one candidate at a time
+  through `scripts/admin/set-candidate.ps1`, which records the original value
+  and restores it on Disable. Only `scripts/admin/calibrate-tuning.ps1` writes
+  `tuning_gate.json`, after validating ≥3 randomized rounds and ≥10% improvement
+  on every target. It backs up an existing gate to `tuning_gate.json.bak`.
 - **Rollback:** delete `%ProgramData%\RadialGuard\tuning_gate.json` and restore
   `tuning_gate.json.bak` if it existed; restore the candidate's original
   registry/power values with the owner's disable command.
-- **Status:** Not executed. All tuning candidates remain disabled.
+- **Status:** **Executed 2026-12-07.** `tcp_ack` passed the 3 × 30 s screen at
+  +11.11% worst-target but failed the 5 × 60 s confirmation at −188.99%.
+  `dscp_offender` (−38.18%) and `dscp_game` (−147.22%) regressed.
+  `core_parking` was invalid because `CPMINCORES` was already 100. The gate is
+  absent and every candidate is restored. Results are in
+  [`ADAPTIVE_CALIBRATION.md`](ADAPTIVE_CALIBRATION.md).
 
 ### A-LIVE-03 — Full rollback after session end and simulated crash (admin)
 
 - **Objective:** Verify QoS, registry, and power values return 100% to their
   originals and `journal.json` is empty after a normal stop, a failed apply,
   and a simulated service crash.
-- **Exact command:** `powershell -ExecutionPolicy Bypass -File .\scripts\elevated\verify-all.ps1` after installing a build that contains the adaptive
-  feature; then repeat with the service process terminated while a session is
-  active.
+- **Exact command:** `powershell -ExecutionPolicy Bypass -File .\scripts\admin\live-rollback.ps1`
+  after installing the release build.
 - **Reason elevated execution is required:** installs/replaces the service and
   writes under `%ProgramData%\RadialGuard`.
-- **Changes made:** service files and Guard data; the script's `finally`
-  restores the prior service state.
-- **Status:** Not executed. Automated fakes cover journal/rollback paths, but
-  not live SCM/NetQoS/power behavior.
+- **Changes made:** the harness adds a temporary `curl.exe` throttle and a
+  registry/power fixture, then restores all of them; `profiles.json` is written
+  BOM-free so the service parses it.
+- **Status:** **Executed 2026-12-07** on installed build SHA-256
+  `9167CB182E99A6DDD4DDAC78551348EBAFDC871C234AF23B0442C9EE0C3DD5C8`.
+  **18/18 checks passed** for normal session, simulated crash, and simulated
+  power-scheme change; no journal, QoS policy, registry fixture, or test process
+  remained. Evidence: `docs/BUILD_REPORTS/live/rollback-20261207-110809.json`.
 
 ### A-LIVE-04 — Test on a kernel anti-cheat game (owner approval only)
 

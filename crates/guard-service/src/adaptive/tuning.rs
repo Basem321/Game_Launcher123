@@ -61,7 +61,9 @@ pub fn allowed(gate: &TuningGate, candidate: TuningCandidate) -> bool {
 /// Any read or schema error disables all tuning (fail closed).
 pub fn load(path: &Path) -> (TuningGate, Option<String>) {
     match std::fs::read_to_string(path) {
-        Ok(raw) => match serde_json::from_str::<TuningGate>(&raw) {
+        // Windows PowerShell 5.1 writes UTF-8 with a BOM by default; a BOM is
+        // an encoding artifact, not a corrupt gate, so tolerate it.
+        Ok(raw) => match serde_json::from_str::<TuningGate>(raw.trim_start_matches('\u{feff}')) {
             Ok(gate) => (gate, None),
             Err(error) => (
                 TuningGate::default(),
@@ -143,6 +145,27 @@ mod tests {
         let (gate, warning) = load(&path);
         assert_eq!(gate, TuningGate::default());
         assert!(warning.unwrap().contains("all tuning disabled"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn utf8_bom_gate_is_parsed_but_schema_is_still_enforced() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit/tuning-gate-bom");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tuning_gate.json");
+        let measured = "\u{feff}{\"tcp_ack\":true,\"runs\":3,\"improvement_pct\":10}";
+        std::fs::write(&path, measured).unwrap();
+        let (gate, warning) = load(&path);
+        assert!(warning.is_none());
+        assert!(allowed(&gate, TuningCandidate::TcpAck));
+        assert!(!allowed(&gate, TuningCandidate::CoreParking));
+
+        let weak = "\u{feff}{\"tcp_ack\":true,\"runs\":1,\"improvement_pct\":1}";
+        std::fs::write(&path, weak).unwrap();
+        let (gate, warning) = load(&path);
+        assert!(warning.is_none());
+        assert!(!allowed(&gate, TuningCandidate::TcpAck));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -1,40 +1,51 @@
 //! Fixed adaptive-Guard values. There are no user sensitivity modes.
 //!
 //! Each value carries its source. Values marked `[UNMEASURED]` are conservative
-//! safety bounds and MUST be replaced by `docs/BUILD_REPORTS/ADAPTIVE_CALIBRATION.md`
-//! numbers after the owner runs the approved A/B scripts on this machine.
+//! safety bounds; measured values cite `docs/BUILD_REPORTS/ADAPTIVE_CALIBRATION.md`
+//! and the run files under `docs/BUILD_REPORTS/adaptive/`.
 
 /// RTT degradation that counts as "ping worsened", in milliseconds.
 ///
-/// Source: M3 observed a +233 ms spike during a 25 MB download (65 ms idle vs
-/// 298 ms loaded). 20 ms is below that observed spike and above normal jitter.
+/// Source: live guard-off runs on 2026-12-07 (`calibration-20261207-091850`
+/// and `repeat/calibration-20261207-092442`). Idle internet median was 64 ms;
+/// upload, download, and both held the median at 72-73 ms (+1..+9 ms) while
+/// p95 rose to 265-491 ms. 20 ms stays above the measured median shift but
+/// below the p95 damage, so only sustained median degradation triggers action.
 pub const DEGRADE_THRESHOLD_MS: f64 = 20.0;
 
 /// How long the median RTT must stay above `DEGRADE_THRESHOLD_MS`.
 ///
-/// Source: [UNMEASURED] safety bound derived from the M3 1-second sampler.
+/// Source: measured 1 s sampler. Upload p95 stayed elevated for the full
+/// 60-120 s runs, so a five-sample median hold is reachable; 5 s is retained
+/// as a safety bound well below the shortest measured episode.
 pub const DEGRADE_TIMEOUT_MS: u64 = 5_000;
 
 /// Minimum combined bytes per second before a process is a candidate.
 ///
-/// Source: M1/M3 used a 25 MB transfer (multi-Mbps). 400 kbps avoids blaming
-/// idle background chatter while still catching sync clients.
+/// Source: synthetic `curl.exe` load on 2026-12-07 moved 99.6-113 kB/s upload
+/// (~0.8-0.9 Mbps) and ~357 kB/s download (~2.9 Mbps); 400 kbps sits below both
+/// while still ignoring idle background chatter.
 pub const MIN_CANDIDATE_BPS: u64 = 400_000;
 
 /// Measurement window after applying one experiment stage.
 ///
-/// Source: [UNMEASURED] must exceed the M3 1-second sampler plus queue drain.
+/// Source: the 120 s guard-on upload run (`rtt-guard-on-upload-120s.json`)
+/// throttled `curl.exe`, measured one fixed window, then escalated to
+/// suspension because RTT stayed at 567 ms. 10 s covers the five-sample median
+/// plus queue drain.
 pub const MEASURE_WINDOW_MS: u64 = 10_000;
 
 /// Fractional RTT improvement required to confirm a causal experiment.
 ///
-/// Source: M1 Guard ON restored p95 265 ms -> 78 ms (>70% improvement); a 20%
-/// floor is deliberately conservative.
+/// Source: live guard-off upload p95 was 312-429 ms; guard-on runs measured
+/// 85-123 ms. The offender throttle also lowers the load rate, so that
+/// comparison is confounded; a 20% floor remains deliberately conservative.
 pub const IMPROVEMENT_RATIO: f64 = 0.20;
 
 /// "Near baseline" allowance after an improvement.
 ///
-/// Source: [UNMEASURED] safety bound; M3 idle median was 65 ms.
+/// Source: measured session baseline 72 ms; guard-off idle median 64 ms.
+/// 15 ms covers the observed idle spread.
 pub const NEAR_BASELINE_MARGIN_MS: f64 = 15.0;
 
 /// Maximum candidates tried in one degradation incident.
@@ -64,7 +75,10 @@ pub const RESTORE_HYSTERESIS_MS: u64 = 20_000;
 
 /// Outbound throttle rate for a confirmed offender.
 ///
-/// Source: M1/M3 used 256 kbps for `steamwebhelper.exe` and restored ping.
+/// Source: 256 kbps (~32 kB/s) is about one third of the ~100 kB/s synthetic
+/// upload measured on 2026-12-07. In the 120 s guard-on run the throttle alone
+/// did not restore RTT (567 -> 567 ms) and the controller escalated to
+/// suspension; the rate itself was not A/B tested, so it is retained.
 pub const OFFENDER_THROTTLE_KBPS: u32 = 256;
 
 /// DSCP marking for game packets (expedited forwarding).
@@ -100,7 +114,9 @@ pub const INNOCENT_EXPIRY_SECS: u64 = 10 * 60;
 
 /// Candidate score weights (score = tx_kbps*w + rx_kbps*w + memory + spike).
 ///
-/// Source: M3 bufferbloat was upload-driven; upload is weighted 3x download.
+/// Source: guard-off 2026-12-07 matrix. Upload raised internet p95 to
+/// 312-429 ms and jitter to 44.8-71.7 ms; download/both raised gateway median
+/// to 88-133 ms. Upload is weighted 3x because it drove the worst p95.
 pub const SCORE_TX_WEIGHT: i64 = 3;
 pub const SCORE_RX_WEIGHT: i64 = 1;
 pub const SCORE_CONVICTION_BONUS: i64 = 500;

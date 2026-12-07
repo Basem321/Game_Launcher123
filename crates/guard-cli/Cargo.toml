@@ -6,3 +6,4 @@ license = "MIT"
 
 [dependencies]
 radial-ipc = { path = "../ipc" }
+serde_json = "1"
