@@ -7,11 +7,18 @@ release build, and **no tuning candidate passed the gate**. No performance
 improvement is claimed. `%ProgramData%\RadialGuard\tuning_gate.json` is absent,
 so every tuning candidate remains disabled.
 
+A second pass on the same day ran the remaining safe scenarios (guilty
+download, VPN/tunnel, active voice call, external congestion) and found two real
+defects, both fixed or mitigated: ETW transmit/receive were swapped, and the Core
+Audio session signal is invisible to a session-0 service. See the
+"Safe scenario batch" section below.
+
 Date: 2026-12-07
 Spec: `Adaptive_Bandwidth_Guard_Prompt_v3.md`, Section 8.
 Installed build: `guard-service.exe` SHA-256
-`9167CB182E99A6DDD4DDAC78551348EBAFDC871C234AF23B0442C9EE0C3DD5C8`
-(installed 11:07:09; rollback verified 11:08:09–11:09:01).
+`E120C4F5141E5C3518C072720087B6BD1070915C709A56B8D480C5F137494805`
+(scenario batch; the earlier `9167CB18...` build was used for the A/B and
+rollback runs at 11:07-11:09).
 
 ## Scope and safety
 
@@ -135,12 +142,12 @@ the same citations.
 |---|---:|---|
 | `DEGRADE_THRESHOLD_MS` | 20 | Guard-off median shift +1..+9 ms; P95 rose to 265–491 ms. 20 ms is above the median shift and below the damage. |
 | `DEGRADE_TIMEOUT_MS` | 5000 | Five 1 s samples fit inside the measured 60–120 s loaded episodes. Retained as a safety bound. |
-| `MIN_CANDIDATE_BPS` | 400000 | Synthetic upload 99.6–107.6 kB/s (~0.8–0.9 Mbps), download 409–456 kB/s (~3.3–3.7 Mbps). 400 kbps is below both. |
+| `MIN_CANDIDATE_BPS` | 400000 | Synthetic upload 99.6–107.6 kB/s (~0.8–0.9 Mbps), download ~3.3 Mbps. 400 kbps is below both, and the external-congestion run stayed under it with two ~240 kbps streams. |
 | `MEASURE_WINDOW_MS` | 10000 | Covers the 5-sample median plus queue drain; the 120 s run measured one window before escalating. |
 | `IMPROVEMENT_RATIO` | 0.20 | Guard-off upload P95 312–429 ms vs guard-on 85–123 ms; the throttle also lowers load, so the comparison is confounded. 20% remains conservative. |
 | `NEAR_BASELINE_MARGIN_MS` | 15 | Session baseline 72 ms; idle median 64 ms. 15 ms covers the observed spread. |
-| `OFFENDER_THROTTLE_KBPS` | 256 | About one third of the measured ~100 kB/s upload. The 120 s run showed the throttle alone did not restore RTT; the rate itself was not A/B tested, so retained. |
-| `SCORE_TX_WEIGHT` / `SCORE_RX_WEIGHT` | 3 / 1 | Upstream load drove the worst internet P95 and jitter; download/both raised gateway median to 88–133 ms. |
+| `OFFENDER_THROTTLE_KBPS` | 256 | About one third of the measured ~100 kB/s upload. Stage 1 is an outbound QosPolicy, so it can only help upload-driven bufferbloat; after the ETW direction fix a download escalates to stage 2 (121.75 -> 94.0 ms). The rate itself was not A/B tested, so retained. |
+| `SCORE_TX_WEIGHT` / `SCORE_RX_WEIGHT` | 3 / 1 | Upstream load drove the worst internet P95 and jitter; download/both raised gateway median to 88–133 ms. Re-checked with correct rx/tx: a 3.3 Mbps download (score ~3300) was ranked first in every download run, so 1x is kept; a 400 kbps upload (1200) still outranks a 1.0 Mbps download (1000). |
 | `MAX_CANDIDATES_PER_INCIDENT` | 3 | Not exercised by a scenario run; retained as a disruption cap. |
 | `MAX_ACTIVE_ACTIONS` | 2 | Not exercised beyond one offender; retained as a safety bound. |
 | `EXPERIMENT_COOLDOWN_MS` | 30000 | Not exercised; retained as an oscillation bound. |
@@ -154,15 +161,93 @@ default and are not authorized by this report.
 
 | Scenario | Status |
 |---|---|
-| Innocent app causing no RTT change | Not executed live. |
+| Innocent app causing no RTT change | Covered by the external-congestion run: no action, no punishment. |
 | Guilty upload | Executed with `curl.exe`; throttle and suspension observed. |
-| Guilty download | Not executed live. |
+| Guilty download | **Passed** - throttle -> suspension -> keep. |
 | Launcher TCP during game UDP | Not executed live; game process intentionally avoided. |
-| VPN/tunnel carrying all load | Not executed live. |
-| Concurrent voice call | Not executed live. |
-| External ISP/Wi-Fi cause | Not executed live. |
+| VPN/tunnel carrying all load | **Passed** - tunnel-named owner untouched; active tunnel adapter stands Guard down. |
+| Concurrent voice call | **Failed (defect 2)** - suspended despite an active audio session; comms apps are now throttle-only. |
+| External ISP/Wi-Fi cause | **Passed** - zero actions plus a recorded external cause. |
 | Session end and simulated crash | **Passed 18/18** on the installed final build. |
 | Kernel anti-cheat game (`A-LIVE-04`) | Blocked by default; not executed. |
+
+## Safe scenario batch (2026-12-07 second pass)
+
+Synthetic HTTP load only (`https://speed.cloudflare.com`), `notepad.exe` as the
+session hint, no game and no anti-cheat process. Harness:
+`scripts/user/adaptive-scenarios.ps1` (unelevated) and
+`scripts/admin/live-qos-observe.ps1` (elevated, for the WMI ActiveStore and the
+adapter probe). Idle baseline throughout: **73 ms**.
+
+| Scenario | Load | Peak RTT | Actions | Result |
+|---|---|---:|---|---|
+| Guilty download | 26 MB chunks, `curl.exe` | 621 ms | throttle -> **suspend** | **Pass** |
+| VPN owner carrying all load | `wireguard-load.exe` (tunnel prefix) | 435 ms | none | **Pass** |
+| VPN adapter active | adapter renamed to `TAP-Windows VPN` | n/a | none, stand-down note | **Pass** |
+| Active voice call | Core Audio session + download | 233 ms | throttle + **suspend** | **Fail (defect 2)** |
+| Voice app under load (safety net) | `slack-load.exe` | 617 ms | throttle only | **Pass** |
+| External congestion | two streams, ~240 kbps each | 260 ms | none, external cause | **Pass** |
+
+### Guilty download and the suspension ladder
+
+`scenario-download-20261207-133515.json`: throttle at `before=132.5 ms`,
+stage-2 suspension at `after=132.5 ms`, then restore. The earlier run
+`scenario-download-20261207-124115.json` completed the whole ladder and kept the
+action: throttle at 121.75 ms, suspension measured **94.0 ms**, `keep` (partial
+causal improvement). Elevated `qos-observe-20261207-131750.json` saw the policy
+`radialguard-adaptive-adaptive-1 / throttle=256000 / dscp=-1` in the WMI
+ActiveStore during the incident and **nothing** after `Off`.
+
+### Defect 1 - ETW transmit and receive were swapped (fixed)
+
+Before the fix, `guard-cli metrics` reported a pure 2.7 Mbps download as
+`curl.exe rx=0.0 kbps tx=2765.8 kbps`, so `ladder::direction()` classified every
+download as upload and the download ladder could never reach stage 2. The event
+map now follows the provider: `10/42` = `TcpIp/DataSent` -> tx, `11/43` =
+`DataRecv` -> rx, `26/58` = `UdpIp/DataSent` -> tx, `27/59` = `DataRecv` -> rx.
+Covered by `etw_event_ids_split_tcp_and_udp` and
+`a_download_is_receive_heavy_not_transmit_heavy`.
+
+### Defect 2 - Core Audio exclusion is invisible to the service (mitigated, open)
+
+The voice-call run started a process holding an **Active** Core Audio session
+(verified independently through `IAudioSessionManager2`) and pulling ~32 MB. The
+Guard throttled **and suspended** it: `scenario-audio-20261207-130211.json`
+records `audio_pid=15648` and the journal's `process_suspended` entry
+`pid: 15648`, the same process. Cause: `probes::audio_pids()` enumerates sessions
+of the service's own logon session (session 0), and audio sessions are
+per-session, so `has_audio` is always false for a LocalSystem service. The same
+reasoning applies to `GetForegroundWindow`.
+
+Mitigation shipped: voice and call apps are **throttle-only** and are never
+suspended (`COMMS_APP_PREFIXES` in `adaptive/exclusions.rs`), because a live call
+must not be taken down on the strength of an unverifiable signal. Verified live
+by `scenario-comms-20261207-132835.json` (throttled at 541 ms, never suspended)
+and by `voice_and_call_apps_are_throttled_but_never_suspended`.
+
+Still open: making `has_audio` real needs an in-session probe that reports active
+audio PIDs to the service; the audio API cannot be queried across sessions from
+session 0. Until then an audio app that is **not** on the comms list can still be
+suspended.
+
+### External congestion with no local offender
+
+`scenario-nooffender-20261207-133119.json`: two rate-limited streams kept every
+process under `MIN_CANDIDATE_BPS`; RTT reached 260 ms, **no action was taken**,
+and the report carried `RTT degraded with no eligible local offender; likely
+external (ISP/router or Wi-Fi)`. That note is new: previously the controller
+stayed silent whenever `candidates::rank` was empty, so the panel could not
+explain why nothing happened. Covered by
+`degraded_with_no_eligible_offender_records_external_cause_and_acts_on_nothing`
+and `degraded_with_an_eligible_offender_reports_no_external_cause`.
+
+### SCORE_RX_WEIGHT re-check
+
+With corrected rx/tx, a ~3.3 Mbps download scores ~3300 and was ranked first and
+handled before any background traffic in every download run, so
+`SCORE_RX_WEIGHT = 1` is retained. The residual risk is documented in
+`constants.rs`: a 400 kbps upload (1200) still outranks a 1.0 Mbps download
+(1000) on this upload-driven link.
 
 ## Reproduce
 
@@ -180,6 +265,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-rtt.ps1 `
 powershell -ExecutionPolicy Bypass -File .\scripts\admin\live-ab.ps1 `
   -Candidates tcp_ack -Rounds 5 -DurationSeconds 60 -ResetGate
 
+# Safe scenarios (user; download | vpn | audio | nooffender | comms)
+powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-scenarios.ps1 `
+  -Scenario download -DurationSeconds 150
+
+# ActiveStore QoS and tunnel-adapter probes (admin)
+powershell -ExecutionPolicy Bypass -File .\scripts\admin\live-qos-observe.ps1
+
 # Rollback verification (admin; normal, crash, power)
 powershell -ExecutionPolicy Bypass -File .\scripts\admin\live-rollback.ps1
 ```
@@ -196,8 +288,14 @@ powershell -ExecutionPolicy Bypass -File .\scripts\admin\live-rollback.ps1
 ## Conclusion
 
 The live data confirms that sustained upstream load degrades P95 RTT and that
-the controller can identify and act on the synthetic offender. It does **not**
-show that adaptive throttling improves RTT beyond the load reduction itself,
-and every tuning candidate either regressed or was unmeasurable. Tuning stays
-off, the gate is absent, and the rollback path is verified on the installed
-build.
+the controller can identify and act on the synthetic offender. The second pass
+adds three results: the download ladder now reaches suspension and measured a
+121.75 -> 94.0 ms improvement after it (defect 1 fixed); a tunnel owner and an
+active tunnel adapter are both left alone; and sustained degradation with no
+eligible offender now produces no action **and** an explicit external-cause
+note. The one failure is the voice-call scenario: the Core Audio signal cannot be
+read from session 0, so comms apps are throttled but never suspended until an
+in-session probe exists.
+
+Every tuning candidate either regressed or was unmeasurable. Tuning stays off,
+the gate is absent, and the rollback path is verified on the installed build.

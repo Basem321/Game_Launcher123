@@ -96,6 +96,16 @@ impl AdaptiveController {
             return;
         }
         let ranked = candidates::rank(signals, &self.memory, now_unix_s);
+        if ranked.is_empty() {
+            // Sustained degradation with nothing local to blame: every process
+            // is either under the byte floor or excluded. Record the cause so
+            // the panel can explain the silence; never invent an offender.
+            self.report.external_cause = Some(
+                "RTT degraded with no eligible local offender; likely external (ISP/router or Wi-Fi)"
+                    .into(),
+            );
+            return;
+        }
         let candidate = ranked.into_iter().find(|candidate| {
             !self.tried.contains(&candidate.key())
                 && !self

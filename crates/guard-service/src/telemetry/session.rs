@@ -134,11 +134,16 @@ enum Transport {
 }
 
 fn classify_event(event_id: u16) -> Option<Transport> {
+    // Microsoft-Windows-Kernel-Network: 10/42 are TcpIp/DataSent, 11/43 are
+    // DataRecv, 26/58 are UdpIp/DataSent and 27/59 are DataRecv. Sent bytes are
+    // transmit and received bytes are receive; the two must not be swapped or a
+    // pure download is reported as upload and the download ladder can never
+    // reach the suspension stage.
     match event_id {
-        10 | 42 => Some(Transport::TcpRx),
-        11 | 43 => Some(Transport::TcpTx),
-        26 | 58 => Some(Transport::UdpRx),
-        27 | 59 => Some(Transport::UdpTx),
+        10 | 42 => Some(Transport::TcpTx),
+        11 | 43 => Some(Transport::TcpRx),
+        26 | 58 => Some(Transport::UdpTx),
+        27 | 59 => Some(Transport::UdpRx),
         _ => None,
     }
 }
@@ -149,10 +154,26 @@ mod tests {
 
     #[test]
     fn etw_event_ids_split_tcp_and_udp() {
-        assert!(matches!(classify_event(10), Some(Transport::TcpRx)));
-        assert!(matches!(classify_event(43), Some(Transport::TcpTx)));
-        assert!(matches!(classify_event(26), Some(Transport::UdpRx)));
-        assert!(matches!(classify_event(59), Some(Transport::UdpTx)));
+        // Sent is transmit, received is receive.
+        assert!(matches!(classify_event(10), Some(Transport::TcpTx)));
+        assert!(matches!(classify_event(11), Some(Transport::TcpRx)));
+        assert!(matches!(classify_event(42), Some(Transport::TcpTx)));
+        assert!(matches!(classify_event(43), Some(Transport::TcpRx)));
+        assert!(matches!(classify_event(26), Some(Transport::UdpTx)));
+        assert!(matches!(classify_event(27), Some(Transport::UdpRx)));
+        assert!(matches!(classify_event(58), Some(Transport::UdpTx)));
+        assert!(matches!(classify_event(59), Some(Transport::UdpRx)));
         assert!(classify_event(12).is_none());
+    }
+
+    #[test]
+    fn a_download_is_receive_heavy_not_transmit_heavy() {
+        // Downloaded bytes arrive on DataRecv (11); they must land in rx so the
+        // adaptive ladder can classify the process as download-heavy.
+        let mut bytes = NetBytes::default();
+        let transport = classify_event(11).unwrap();
+        assert!(matches!(transport, Transport::TcpRx));
+        bytes.tcp_rx = bytes.tcp_rx.saturating_add(3_000_000);
+        assert!(bytes.rx() > bytes.tx());
     }
 }

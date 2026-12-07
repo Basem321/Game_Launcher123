@@ -23,8 +23,10 @@ pub const DEGRADE_TIMEOUT_MS: u64 = 5_000;
 /// Minimum combined bytes per second before a process is a candidate.
 ///
 /// Source: synthetic `curl.exe` load on 2026-12-07 moved 99.6-113 kB/s upload
-/// (~0.8-0.9 Mbps) and ~357 kB/s download (~2.9 Mbps); 400 kbps sits below both
-/// while still ignoring idle background chatter.
+/// (~0.8-0.9 Mbps) and ~3.3 Mbps download; 400 kbps sits below both while still
+/// ignoring idle background chatter. The external-congestion run kept two
+/// streams at ~240 kbps each and every process stayed under this floor, which is
+/// what makes the no-offender stand-down path reachable.
 pub const MIN_CANDIDATE_BPS: u64 = 400_000;
 
 /// Measurement window after applying one experiment stage.
@@ -76,9 +78,14 @@ pub const RESTORE_HYSTERESIS_MS: u64 = 20_000;
 /// Outbound throttle rate for a confirmed offender.
 ///
 /// Source: 256 kbps (~32 kB/s) is about one third of the ~100 kB/s synthetic
-/// upload measured on 2026-12-07. In the 120 s guard-on run the throttle alone
-/// did not restore RTT (567 -> 567 ms) and the controller escalated to
-/// suspension; the rate itself was not A/B tested, so it is retained.
+/// upload measured on 2026-12-07. Stage 1 is an outbound QosPolicy throttle, so
+/// it can only help upload-driven bufferbloat. Once the telemetry direction was
+/// corrected (see `telemetry::session::classify_event`), a download-heavy
+/// offender escalates to stage-2 suspension instead of retrying the throttle:
+/// download run `scenario-download-20261207-133515` measured throttle at
+/// 132.5 ms, suspension at 132.5 ms, and keep at 94.0 ms in the earlier
+/// `scenario-download-20261207-124115` run. The rate itself was not A/B tested,
+/// so it is retained.
 pub const OFFENDER_THROTTLE_KBPS: u32 = 256;
 
 /// DSCP marking for game packets (expedited forwarding).
@@ -117,6 +124,14 @@ pub const INNOCENT_EXPIRY_SECS: u64 = 10 * 60;
 /// Source: guard-off 2026-12-07 matrix. Upload raised internet p95 to
 /// 312-429 ms and jitter to 44.8-71.7 ms; download/both raised gateway median
 /// to 88-133 ms. Upload is weighted 3x because it drove the worst p95.
+///
+/// Re-checked after the ETW direction fix with correct rx/tx attribution: a
+/// ~3.3 Mbps download scores ~3300 and was ranked first and handled before any
+/// background traffic in every download scenario run, so 1x is sufficient for
+/// the throughput seen on this link. The remaining risk is explicit: a 400 kbps
+/// upload (score 1200) still outranks a 1.0 Mbps download (score 1000) on a link
+/// whose p95 damage was upload-driven. Raising rx would invert that trade-off,
+/// so the measured values are retained.
 pub const SCORE_TX_WEIGHT: i64 = 3;
 pub const SCORE_RX_WEIGHT: i64 = 1;
 pub const SCORE_CONVICTION_BONUS: i64 = 500;

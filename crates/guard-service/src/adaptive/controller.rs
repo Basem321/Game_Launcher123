@@ -262,3 +262,7 @@ mod tests;
 #[cfg(test)]
 #[path = "controller_bootstrap_tests.rs"]
 mod bootstrap_tests;
+
+#[cfg(test)]
+#[path = "controller_degrade_tests.rs"]
+mod degrade_tests;

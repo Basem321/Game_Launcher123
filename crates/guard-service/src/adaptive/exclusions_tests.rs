@@ -170,3 +170,33 @@ fn why_excluded_reports_only_observed_processes() {
     assert_eq!(why_excluded(&s, 5000), None);
     assert_eq!(why_excluded(&s, 9999), None);
 }
+
+#[test]
+fn voice_and_call_apps_are_throttled_but_never_suspended() {
+    // The live Core Audio signal is session-scoped and the service runs in
+    // session 0, so a call is invisible to it. These apps must never be
+    // suspended on the strength of that unverifiable signal.
+    let s = signals();
+    for exe in [
+        "Teams.exe",
+        "ms-teams.exe",
+        "Discord.exe",
+        "Zoom.exe",
+        "Skype.exe",
+        "webexmta.exe",
+        "slack.exe",
+        "Telegram.exe",
+        "WhatsApp.exe",
+        "Teamspeak3.exe",
+    ] {
+        // Some of these are also on the shipped deny list; the invariant under
+        // test is only that a call app is never suspended.
+        match evaluate(&sample(exe), &s) {
+            Ok(permission) => {
+                assert!(permission.throttle, "{exe} must stay throttlable");
+                assert!(!permission.suspend, "{exe} must never be suspended");
+            }
+            Err(_) => {}
+        }
+    }
+}

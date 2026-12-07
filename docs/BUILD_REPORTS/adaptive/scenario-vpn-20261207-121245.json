@@ -1,0 +1,245 @@
+﻿{
+    "scenario":  "vpn",
+    "generated_at":  "2026-12-07T12:14:05.7124115+02:00",
+    "cli":  "C:\\Program Files\\RadialGuard\\guard-cli.exe",
+    "duration_s":  45,
+    "load_bytes":  {
+                       "value":  15063205,
+                       "PSComputerName":  "localhost",
+                       "RunspaceId":  "fb26a409-6c8c-4a8e-bfe8-e5548a776db8",
+                       "PSShowComputerName":  false
+                   },
+    "audio_pid":  0,
+    "peak_current_ms":  268,
+    "baseline_ms":  73.0,
+    "action_kinds":  [
+
+                     ],
+    "external_causes":  [
+
+                        ],
+    "pre_qos":  [
+
+                ],
+    "during_qos":  [
+
+                   ],
+    "post_qos":  [
+
+                 ],
+    "checks":  [
+                   {
+                       "check":  "session started",
+                       "pass":  true,
+                       "detail":  "active=True profile=balanced"
+                   },
+                   {
+                       "check":  "session ended cleanly",
+                       "pass":  true,
+                       "detail":  "active=False"
+                   },
+                   {
+                       "check":  "no session warning about profiles",
+                       "pass":  true,
+                       "detail":  "warnings=catalog file missing; using built-in catalog; catalog file missing; using built-in catalog"
+                   },
+                   {
+                       "check":  "no RG_* QoS policy remained",
+                       "pass":  true,
+                       "detail":  "after="
+                   },
+                   {
+                       "check":  "journal removed",
+                       "pass":  true,
+                       "detail":  "exists=False"
+                   },
+                   {
+                       "check":  "tunnel-named loader never touched",
+                       "pass":  true,
+                       "detail":  "kinds="
+                   }
+               ],
+    "failed":  0,
+    "samples":  [
+                    {
+                        "t_s":  5.9,
+                        "current_ms":  null,
+                        "baseline_ms":  null,
+                        "gateway_ms":  null,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "session baseline 73 ms",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  8,
+                        "current_ms":  null,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  null,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  10,
+                        "current_ms":  null,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  null,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  12.1,
+                        "current_ms":  113.5,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  34.5,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  14.2,
+                        "current_ms":  113.5,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  34.5,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  16.2,
+                        "current_ms":  113.5,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  34.5,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  18.3,
+                        "current_ms":  115.0,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  26.0,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  20.4,
+                        "current_ms":  115.0,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  26.0,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  22.5,
+                        "current_ms":  268.0,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  70.0,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  24.5,
+                        "current_ms":  268.0,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  70.0,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  26.6,
+                        "current_ms":  159.0,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  187.0,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  28.7,
+                        "current_ms":  159.0,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  187.0,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  30.7,
+                        "current_ms":  159.0,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  187.0,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  32.8,
+                        "current_ms":  225.0,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  238.0,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    },
+                    {
+                        "t_s":  34.8,
+                        "current_ms":  225.0,
+                        "baseline_ms":  73.0,
+                        "gateway_ms":  238.0,
+                        "action_kinds":  "",
+                        "active_actions":  0,
+                        "decisions":  "",
+                        "external_cause":  null,
+                        "note":  "no DNS servers detected on the active adapter (diagnostic only)",
+                        "qos":  ""
+                    }
+                ]
+}

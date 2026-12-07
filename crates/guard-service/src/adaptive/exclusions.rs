@@ -76,6 +76,33 @@ const BROWSER_STEMS: &[&str] = &[
     "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "iexplore",
 ];
 
+/// Voice and call apps. `has_audio` is the intended signal for these, but the
+/// Core Audio session enumerator is session-scoped: the service runs in
+/// session 0 and cannot see the interactive user's sessions, so a live call is
+/// invisible to it. A call must never be taken down on the strength of an
+/// unverifiable signal, so these are throttled at most and never suspended.
+const COMMS_APP_PREFIXES: &[&str] = &[
+    "teams",
+    "ms-teams",
+    "msteams",
+    "discord",
+    "zoom",
+    "skype",
+    "webex",
+    "slack",
+    "telegram",
+    "whatsapp",
+    "viber",
+    "mumble",
+    "linphone",
+    "zoiper",
+    "jitsi",
+    "bluejeans",
+    "gotomeeting",
+    "ringcentral",
+    "teamspeak",
+];
+
 pub fn is_browser_exe(exe: &str) -> bool {
     let stem = ProtectedList::normalize_name(exe);
     BROWSER_STEMS.contains(&stem.as_str())
@@ -189,6 +216,13 @@ pub fn evaluate(
     }
     if is_tunnel_owner(&stem) {
         return Err(ExclusionReason::TunnelOwner);
+    }
+    if matches_prefix(&stem, COMMS_APP_PREFIXES) {
+        return Ok(Permission {
+            throttle: true,
+            suspend: false,
+            tcp_only: false,
+        });
     }
     if sample.is_browser {
         // A browser may be throttled, but only its proven network service may

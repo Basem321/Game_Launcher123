@@ -147,6 +147,21 @@
 - **Status:** **Blocked by default.** Do not run any adaptive or Guard test on
   these games without explicit owner approval and a disposable test account.
 
+### A-LIVE-05 - Safe scenario batch (owner approved 2026-12-07)
+
+- **Objective:** Exercise the remaining safe scenarios without any game:
+  guilty download, VPN/tunnel owner, active voice call, and external congestion.
+- **Commands:** `scripts/user/adaptive-scenarios.ps1 -Scenario <download|vpn|audio|nooffender|comms>`
+  and `scripts/admin/live-qos-observe.ps1` (elevated, ActiveStore + adapter probe).
+- **Status:** **Executed 2026-12-07.** Download, VPN process, VPN adapter,
+  voice-app safety net, and external congestion all passed. The active voice
+  call **failed**: the process holding an Active Core Audio session was
+  throttled and suspended because `audio_pids()` cannot see the user session
+  from session 0. Mitigated by making voice/call apps throttle-only; the full
+  fix needs an in-session audio probe and is **not implemented**.
+- **Evidence:** `docs/BUILD_REPORTS/adaptive/scenario-*.json`,
+  `qos-observe-20261207-131750.json`, `tunnel-adapter-20261207-133442.json`.
+
 ### A-OWNER-01 — Adaptive decisions (safe defaults recorded, confirmation pending)
 
 | Question | Safe default implemented |
