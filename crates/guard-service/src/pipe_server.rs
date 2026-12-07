@@ -135,7 +135,20 @@ fn handle_client(
             if let Some(err) = etw_error.lock().unwrap().as_ref() {
                 warnings.push(err.clone());
             }
-            status_response_from_disk(status_paths, &warnings)
+            match engine.try_lock() {
+                Ok(mut engine) => {
+                    let mut response = engine.handle(Request::Status);
+                    if let Response::Status {
+                        warnings: response_warnings,
+                        ..
+                    } = &mut response
+                    {
+                        response_warnings.extend(warnings);
+                    }
+                    response
+                }
+                Err(_) => status_response_from_disk(status_paths, &warnings),
+            }
         } else if matches!(&env.kind, Request::Off) {
             off_signal.store(true, Ordering::Release);
             engine.lock().unwrap().handle(env.kind)

@@ -24,6 +24,23 @@ fn config_and_catalog_fallbacks_are_reported() {
 }
 
 #[test]
+fn ping_target_parser_accepts_only_dotted_ipv4_and_defaults_safely() {
+    assert_eq!(parse_ipv4("1.1.1.1"), Some([1, 1, 1, 1]));
+    assert_eq!(parse_ipv4("192.168.0.1"), Some([192, 168, 0, 1]));
+    assert_eq!(parse_ipv4("256.1.1.1"), None);
+    assert_eq!(parse_ipv4("example.com"), None);
+    assert_eq!(parse_ipv4("1.1.1"), None);
+    assert_eq!(parse_ipv4("1.1.1.1.1"), None);
+
+    let mut config = ServiceConfig::default();
+    assert_eq!(config.ping_target_v4(), [1, 1, 1, 1]);
+    config.ping_target = Some("8.8.8.8".into());
+    assert_eq!(config.ping_target_v4(), [8, 8, 8, 8]);
+    config.game_ping_target = Some("bad".into());
+    assert_eq!(config.game_ping_target_v4(), None);
+}
+
+#[test]
 fn old_catalog_entries_for_dosvc_and_deprecated_upload_value_are_filtered() {
     let catalog = Catalog {
         schema: 1,

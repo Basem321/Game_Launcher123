@@ -128,9 +128,20 @@ fn print_response(resp: Response) -> bool {
             changes,
             rollback_pending,
             warnings,
+            adaptive,
         } => {
             println!("active           : {active}");
             println!("rollback_pending : {rollback_pending}");
+            if let Some(adaptive) = adaptive {
+                if adaptive.active {
+                    println!(
+                        "adaptive         : {} action(s), current {:?} ms, baseline {:?} ms",
+                        adaptive.actions.len(),
+                        adaptive.current_ms,
+                        adaptive.baseline_ms
+                    );
+                }
+            }
             if let Some(p) = profile {
                 println!("profile          : {p}");
             }

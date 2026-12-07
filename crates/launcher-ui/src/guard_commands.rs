@@ -37,6 +37,33 @@ pub async fn guard_start(exe_hint: String, profile: String) -> Result<Response, 
     run_blocking(move || send_to_agent(Request::GameStarted { exe_hint, profile })).await
 }
 
+/// Restores one adaptive action immediately; the service validates the id.
+#[tauri::command]
+pub async fn guard_restore_offender(id: String) -> Result<Response, String> {
+    ensure_guard_controls(guard_controls_enabled())?;
+    run_blocking(move || send_to_agent(Request::RestoreOffender { id })).await
+}
+
+/// Permanently exempts one executable from adaptive actions.
+#[tauri::command]
+pub async fn guard_protect_app(exe: String) -> Result<Response, String> {
+    ensure_guard_controls(guard_controls_enabled())?;
+    run_blocking(move || send_to_agent(Request::ProtectApp { exe })).await
+}
+
+fn guard_controls_enabled() -> bool {
+    crate::features::FeaturesConfig::load_from(&crate::features::FeaturesConfig::default_path())
+        .guard_controls
+}
+
+fn ensure_guard_controls(enabled: bool) -> Result<(), String> {
+    if enabled {
+        Ok(())
+    } else {
+        Err("guard_controls is disabled in features.json".into())
+    }
+}
+
 #[tauri::command]
 pub async fn get_guard_profile() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(load_guard_profile_sync)
@@ -89,8 +116,14 @@ fn save_guard_profile_to(path: &Path, profile: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{load_guard_profile_from, save_guard_profile_to};
+    use super::{ensure_guard_controls, load_guard_profile_from, save_guard_profile_to};
     use std::path::PathBuf;
+
+    #[test]
+    fn adaptive_controls_require_the_feature_flag() {
+        assert!(ensure_guard_controls(false).is_err());
+        assert!(ensure_guard_controls(true).is_ok());
+    }
 
     #[test]
     fn guard_profile_save_preserves_unknown_fields() {

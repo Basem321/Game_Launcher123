@@ -112,6 +112,9 @@ mod tests {
             profiles_file: dir.join("profiles.json"),
             journal_file: dir.join("journal.json"),
             log_file: dir.join("guard-service.log"),
+            tuning_gate_file: dir.join("tuning_gate.json"),
+            adaptive_memory_file: dir.join("adaptive_memory.json"),
+            adaptive_baseline_file: dir.join("adaptive_baseline.json"),
         };
         let engine = GuardEngine {
             paths,
@@ -127,6 +130,9 @@ mod tests {
             telemetry: None,
             agent_last_seen: None,
             session_started: None,
+            adaptive: None,
+            adaptive_warnings: Vec::new(),
+            adaptive_session_started_unix_ms: 0,
         };
         (engine, dir)
     }

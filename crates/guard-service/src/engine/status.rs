@@ -35,6 +35,7 @@ pub(crate) fn status_response_from_disk(paths: &GuardPaths, base_warnings: &[Str
             changes: journal.changes.iter().map(summarize_change).collect(),
             rollback_pending: false,
             warnings,
+            adaptive: None,
         },
         JournalState::RolledBack => inactive_status(false, warnings),
     }
@@ -49,6 +50,7 @@ fn inactive_status(rollback_pending: bool, warnings: Vec<String>) -> Response {
         changes: Vec::new(),
         rollback_pending,
         warnings,
+        adaptive: None,
     }
 }
 
@@ -63,6 +65,10 @@ impl GuardEngine {
                 changes: j.changes.iter().map(summarize_change).collect(),
                 rollback_pending: false,
                 warnings: self.profile_warnings(),
+                adaptive: self
+                    .adaptive
+                    .as_ref()
+                    .map(|controller| Box::new(controller.report())),
             },
             None => Response::Status {
                 active: false,
@@ -72,6 +78,10 @@ impl GuardEngine {
                 changes: Vec::new(),
                 rollback_pending: self.paths.journal_file.exists(),
                 warnings: self.profile_warnings(),
+                adaptive: self
+                    .adaptive
+                    .as_ref()
+                    .map(|controller| Box::new(controller.report())),
             },
         }
     }

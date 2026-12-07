@@ -82,6 +82,73 @@
 - **Question:** In the Rust Tauri UI, Collections are cycled/shown via wheel collections vs direct game slices on the main wheel in C#. Should the current Rust UX be kept or changed?
 - **Safe default implemented:** Kept current Rust UX unchanged.
 
+## Adaptive Bandwidth Guard — Live Checks and Owner Decisions
+
+### A-LIVE-01 — RTT / load calibration (user session, external traffic)
+
+- **Objective:** Measure gateway/internet/game RTT and load response for the
+  adaptive baseline, controller, and response-time constants.
+- **Exact command:** `powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-calibrate.ps1 -Targets 1.1.1.1 -GameHost <game-server-ip> -DurationSeconds 60 -Loads none,upload,download,both`
+- **Privileges:** standard user; no service install. The script sends HTTP load
+  to the URL passed in `-UrlBase` (default `https://speed.cloudflare.com`) for
+  the stated duration. Confirm the data allowance before running.
+- **Changes made:** none to the system; writes JSON under
+  `docs/BUILD_REPORTS/adaptive/`.
+- **Status:** Not executed. No load or live network calibration has been run.
+
+### A-LIVE-02 — Tuning A/B and gate write (admin, changes system settings)
+
+- **Objective:** Prove whether DSCP 46/8, `TcpAckFrequency=1`, and/or
+  `CPMINCORES=100` improve p95/p99 RTT before enabling them.
+- **Exact commands (one candidate at a time):**
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-tuning-ab.ps1 -Candidate tcp_ack -Rounds 3 -EnableCommand '<candidate-enable command>' -DisableCommand '<candidate-disable command>'`
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\admin\calibrate-tuning.ps1 -ReportPath <report.json> -Apply`
+- **Reason elevated execution is required:** `%ProgramData%\RadialGuard` is
+  ACL-protected; the A/B enable/disable commands may write NetQoS policies,
+  `TcpAckFrequency`, or the active power scheme.
+- **Changes made:** the owner supplies the exact candidate enable/disable
+  commands; the scripts themselves do not alter settings. Only
+  `scripts/admin/calibrate-tuning.ps1` writes `tuning_gate.json`, after
+  validating ≥3 randomized rounds and ≥10% improvement on every target. It
+  backs up an existing gate to `tuning_gate.json.bak`.
+- **Rollback:** delete `%ProgramData%\RadialGuard\tuning_gate.json` and restore
+  `tuning_gate.json.bak` if it existed; restore the candidate's original
+  registry/power values with the owner's disable command.
+- **Status:** Not executed. All tuning candidates remain disabled.
+
+### A-LIVE-03 — Full rollback after session end and simulated crash (admin)
+
+- **Objective:** Verify QoS, registry, and power values return 100% to their
+  originals and `journal.json` is empty after a normal stop, a failed apply,
+  and a simulated service crash.
+- **Exact command:** `powershell -ExecutionPolicy Bypass -File .\scripts\elevated\verify-all.ps1` after installing a build that contains the adaptive
+  feature; then repeat with the service process terminated while a session is
+  active.
+- **Reason elevated execution is required:** installs/replaces the service and
+  writes under `%ProgramData%\RadialGuard`.
+- **Changes made:** service files and Guard data; the script's `finally`
+  restores the prior service state.
+- **Status:** Not executed. Automated fakes cover journal/rollback paths, but
+  not live SCM/NetQoS/power behavior.
+
+### A-LIVE-04 — Test on a kernel anti-cheat game (owner approval only)
+
+- **Objective:** Optional compatibility check with Vanguard/EAC/BattlEye.
+- **Status:** **Blocked by default.** Do not run any adaptive or Guard test on
+  these games without explicit owner approval and a disposable test account.
+
+### A-OWNER-01 — Adaptive decisions (safe defaults recorded, confirmation pending)
+
+| Question | Safe default implemented |
+|---|---|
+| Suspend a browser's network process | Allowed only with `--utility-sub-type=network.mojom.NetworkService` proof; the browser as a whole is never suspended |
+| Kill a process | **No**; no code path calls `TerminateProcess` |
+| Enable DSCP / `TcpAckFrequency` / Core Parking | Disabled until a calibration report passes the gate |
+| Disable EEE / power-saving on the NIC | **No**; would require a one-time installer action with owner approval |
+| First-suspension notification | Enabled in the Guard panel |
+| External ping target | `1.1.1.1`, configurable in service config |
+| `adaptive_memory.json` | Enabled, capped at 200 entries |
+
 ## Pipe Squatting Live Check (Admin / Multi-Process)
 
 - **Objective:** Verify on a live installed service that a non-admin user cannot create an additional instance of `\\.\pipe\RadialGuard` or `\\.\pipe\RadialGuardEvents` (`0x00120183` SDDL blocks `FILE_CREATE_PIPE_INSTANCE`).

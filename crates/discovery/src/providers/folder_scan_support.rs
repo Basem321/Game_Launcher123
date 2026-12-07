@@ -1,0 +1,115 @@
+//! Path filters and known-folder helpers for `FolderScanProvider`.
+
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+pub(super) fn child_exes(root: &Path, depth: usize) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+            {
+                found.push(path);
+            } else if depth > 0
+                && path.is_dir()
+                && !is_excluded(path.file_name().and_then(|v| v.to_str()).unwrap_or(""))
+            {
+                found.extend(child_exes(&path, depth - 1));
+            }
+        }
+    }
+    found
+}
+
+pub(super) fn is_game_container(name: &str) -> bool {
+    [
+        "game",
+        "games",
+        "gaming",
+        "steamlibrary",
+        "xboxgames",
+        "pc games",
+        "my games",
+    ]
+    .iter()
+    .any(|container| name.eq_ignore_ascii_case(container))
+}
+
+pub(super) fn push_unique_dir(list: &mut Vec<PathBuf>, dir: PathBuf) {
+    let norm = dir.to_string_lossy().to_ascii_lowercase();
+    if !list
+        .iter()
+        .any(|existing| existing.to_string_lossy().to_ascii_lowercase() == norm)
+    {
+        list.push(dir);
+    }
+}
+
+pub(super) fn known_folder_path(folder_id: &windows::core::GUID) -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    let raw = unsafe { SHGetKnownFolderPath(folder_id, KF_FLAG_DEFAULT, None) }.ok()?;
+    let mut len = 0usize;
+    unsafe {
+        while *raw.0.add(len) != 0 {
+            len += 1;
+        }
+        let path = String::from_utf16_lossy(std::slice::from_raw_parts(raw.0, len));
+        CoTaskMemFree(Some(raw.0.cast()));
+        (!path.trim().is_empty()).then(|| PathBuf::from(path))
+    }
+}
+
+pub(super) fn is_excluded(name: &str) -> bool {
+    name.is_empty()
+        || name.starts_with('$')
+        || name.starts_with('.')
+        || name.to_ascii_lowercase().starts_with("radiallauncher")
+        || [
+            "Windows",
+            "System32",
+            "ProgramData",
+            "node_modules",
+            "bin",
+            "obj",
+            "build",
+            "dist",
+            "Temp",
+            "Recovery",
+        ]
+        .iter()
+        .any(|value| value.eq_ignore_ascii_case(name))
+}
+
+pub(super) fn is_excluded_shortcut(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(" studio")
+        || excluded_shortcut_names().contains(&name.to_lowercase())
+}
+
+#[derive(Deserialize)]
+struct NameFilters {
+    #[serde(default, rename = "ExcludedShortcutNames")]
+    excluded_shortcut_names: Vec<String>,
+}
+
+fn excluded_shortcut_names() -> &'static std::collections::HashSet<String> {
+    static FILTERS: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
+    FILTERS.get_or_init(|| {
+        serde_json::from_str::<NameFilters>(include_str!(
+            "../../../../assets/data/name_filters.json"
+        ))
+        .map(|filters| {
+            filters
+                .excluded_shortcut_names
+                .into_iter()
+                .map(|name| name.to_lowercase())
+                .collect()
+        })
+        .unwrap_or_default()
+    })
+}

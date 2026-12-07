@@ -1,5 +1,7 @@
 //! Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback.
 
+mod adaptive_actuate;
+mod adaptive_engine;
 mod apply_guard;
 mod formatting;
 mod recovery;
@@ -12,8 +14,12 @@ pub(crate) use status::status_response_from_disk;
 mod tests;
 #[cfg(test)]
 mod tests_fail_closed;
+#[cfg(test)]
+#[path = "engine/tests_status.rs"]
+mod tests_status;
 
-use crate::actuators::{process, qos, registry, services};
+use crate::actuators::{power, process, qos, registry, services};
+use crate::adaptive::AdaptiveController;
 use crate::config::{
     load_catalog_with_warnings, load_config_with_warnings, load_profiles_with_warnings,
     save_profiles, ServiceConfig,
@@ -45,6 +51,9 @@ pub struct GuardEngine {
     telemetry: Option<TelemetryControl>,
     agent_last_seen: Option<Instant>,
     session_started: Option<Instant>,
+    adaptive: Option<AdaptiveController>,
+    adaptive_warnings: Vec<String>,
+    adaptive_session_started_unix_ms: u64,
 }
 
 impl GuardEngine {
@@ -72,6 +81,9 @@ impl GuardEngine {
             telemetry: None,
             agent_last_seen: None,
             session_started: None,
+            adaptive: None,
+            adaptive_warnings: Vec::new(),
+            adaptive_session_started_unix_ms: 0,
         };
         engine.recover_open_journal();
         engine
@@ -167,6 +179,8 @@ impl GuardEngine {
             Request::DryRun { profile } => self.dry_run(&profile),
             Request::AddUserProtected { exe } => self.add_user_protected(exe),
             Request::AddUserThrottle { exe, kbps } => self.add_user_throttle(exe, kbps),
+            Request::ProtectApp { exe } => self.protect_app(exe),
+            Request::RestoreOffender { id } => self.restore_offender(&id),
             Request::Recover => recovery::recover(self),
             Request::RecoverForceClear => recovery::force_clear(self),
             Request::GetMetrics => self.metrics_response(),

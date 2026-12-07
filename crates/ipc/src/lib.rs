@@ -6,6 +6,8 @@ use std::io::{self, Read, Write};
 
 mod events;
 pub use events::{GuardEvent, GuardEventEnvelope};
+mod wire;
+pub use wire::{AdaptiveActionReport, AdaptiveDecision, AdaptiveReport, ProcessBps};
 #[cfg(windows)]
 pub mod pipe_server;
 #[cfg(windows)]
@@ -19,6 +21,7 @@ pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 const MAX_EXE_NAME_BYTES: usize = 260;
 const MAX_PROFILE_NAME_BYTES: usize = 64;
 const MAX_THROTTLE_KBPS: u32 = 1_000_000;
+const MAX_OFFENDER_ID_BYTES: usize = 64;
 
 /// Versioned request envelope matching Master Plan Section 6.5.
 /// Clients may only pass an executable hint, profile, executable name, and throttle rate.
@@ -43,12 +46,30 @@ impl RequestEnvelope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Request {
-    GameStarted { exe_hint: String, profile: String },
+    GameStarted {
+        exe_hint: String,
+        profile: String,
+    },
     Off,
     Status,
-    DryRun { profile: String },
-    AddUserProtected { exe: String },
-    AddUserThrottle { exe: String, kbps: u32 },
+    DryRun {
+        profile: String,
+    },
+    AddUserProtected {
+        exe: String,
+    },
+    AddUserThrottle {
+        exe: String,
+        kbps: u32,
+    },
+    /// Permanently exempts one executable from adaptive actions for this user.
+    ProtectApp {
+        exe: String,
+    },
+    /// Restores one adaptive action immediately (never accepts a PID or path).
+    RestoreOffender {
+        id: String,
+    },
     Recover,
     RecoverForceClear,
     GetMetrics,
@@ -60,11 +81,23 @@ impl Request {
     pub fn validate(&self) -> Result<(), &'static str> {
         let exe = match self {
             Self::GameStarted { exe_hint, .. } => Some(exe_hint),
-            Self::AddUserProtected { exe } | Self::AddUserThrottle { exe, .. } => Some(exe),
+            Self::AddUserProtected { exe }
+            | Self::AddUserThrottle { exe, .. }
+            | Self::ProtectApp { exe } => Some(exe),
             _ => None,
         };
         if exe.is_some_and(|name| !valid_wire_name(name, MAX_EXE_NAME_BYTES)) {
             return Err("exe must be a file name without a path");
+        }
+        if let Self::RestoreOffender { id } = self {
+            if id.is_empty()
+                || id.len() > MAX_OFFENDER_ID_BYTES
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return Err("id must be an adaptive action id");
+            }
         }
         let profile = match self {
             Self::GameStarted { profile, .. } | Self::DryRun { profile } => Some(profile),
@@ -114,6 +147,8 @@ pub fn read_request_frame<R: Read>(reader: &mut R) -> io::Result<RequestEnvelope
         Some("DryRun") => &["v", "type", "profile"],
         Some("AddUserProtected") => &["v", "type", "exe"],
         Some("AddUserThrottle") => &["v", "type", "exe", "kbps"],
+        Some("ProtectApp") => &["v", "type", "exe"],
+        Some("RestoreOffender") => &["v", "type", "id"],
         _ => &["v", "type"],
     };
     if let Some(field) = object
@@ -126,15 +161,6 @@ pub fn read_request_frame<R: Read>(reader: &mut R) -> io::Result<RequestEnvelope
         ));
     }
     serde_json::from_value(value).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-}
-
-/// Per-process network rate snapshot carried inside `Response::Metrics`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ProcessBps {
-    pub pid: u32,
-    pub exe: String,
-    pub rx_bps: u64,
-    pub tx_bps: u64,
 }
 
 /// Service-to-client response variants.
@@ -153,6 +179,8 @@ pub enum Response {
         rollback_pending: bool,
         #[serde(default)]
         warnings: Vec<String>,
+        #[serde(default)]
+        adaptive: Option<Box<AdaptiveReport>>,
     },
     DryRunReport {
         would_touch: Vec<String>,

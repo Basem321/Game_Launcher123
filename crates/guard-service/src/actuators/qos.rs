@@ -24,6 +24,30 @@ impl Drop for ComGuard {
 
 /// Creates or updates a NetQoS throttle policy in `ActiveStore` (`kbps * 1000` bits/sec).
 pub fn apply_throttle(policy_name: &str, app_exe: &str, kbps: u32) -> Result<(), String> {
+    apply_policy(policy_name, app_exe, Some(kbps), None, false)
+}
+
+/// Adaptive policy: optional upload throttle and/or DSCP marking. The policy
+/// name is always `RadialGuard-adaptive-*` and is journaled before this call.
+/// `tcp_only` adds `IPProtocolMatchCondition=TCP` so a launcher's game UDP is
+/// never throttled.
+pub fn apply_adaptive_policy(
+    policy_name: &str,
+    app_exe: &str,
+    kbps: Option<u32>,
+    dscp: Option<u8>,
+    tcp_only: bool,
+) -> Result<(), String> {
+    apply_policy(policy_name, app_exe, kbps, dscp, tcp_only)
+}
+
+fn apply_policy(
+    policy_name: &str,
+    app_exe: &str,
+    kbps: Option<u32>,
+    dscp: Option<u8>,
+    tcp_only: bool,
+) -> Result<(), String> {
     let (_com, svc, ctx) = connect_standard_cimv2()?;
     let class_name = BSTR::from("MSFT_NetQosPolicySettingData");
     let mut class_obj = None;
@@ -44,9 +68,6 @@ pub fn apply_throttle(policy_name: &str, app_exe: &str, kbps: u32) -> Result<(),
 
     let v_name = VARIANT::from(BSTR::from(policy_name));
     let v_app = VARIANT::from(BSTR::from(app_exe));
-    // WMI CIM_UINT64 properties are supplied as BSTR decimal strings.
-    let bits_per_sec = u64::from(kbps).saturating_mul(1000).to_string();
-    let v_bps = VARIANT::from(BSTR::from(bits_per_sec));
 
     unsafe {
         instance
@@ -55,9 +76,27 @@ pub fn apply_throttle(policy_name: &str, app_exe: &str, kbps: u32) -> Result<(),
         instance
             .Put(w!("AppPathNameMatchCondition"), 0, &v_app, 0)
             .map_err(|e| format!("WMI Put(AppPath) failed: {e}"))?;
-        instance
-            .Put(w!("ThrottleRateAction"), 0, &v_bps, 0)
-            .map_err(|e| format!("WMI Put(ThrottleRateAction) failed: {e}"))?;
+        if tcp_only {
+            // IP protocol 1 = TCP in MSFT_NetQosPolicySettingData.
+            let v_protocol = VARIANT::from(BSTR::from("1"));
+            instance
+                .Put(w!("IPProtocolMatchCondition"), 0, &v_protocol, 0)
+                .map_err(|e| format!("WMI Put(IPProtocolMatchCondition) failed: {e}"))?;
+        }
+        if let Some(kbps) = kbps {
+            // WMI CIM_UINT64 properties are supplied as BSTR decimal strings.
+            let bits_per_sec = u64::from(kbps).saturating_mul(1000).to_string();
+            let v_bps = VARIANT::from(BSTR::from(bits_per_sec));
+            instance
+                .Put(w!("ThrottleRateAction"), 0, &v_bps, 0)
+                .map_err(|e| format!("WMI Put(ThrottleRateAction) failed: {e}"))?;
+        }
+        if let Some(dscp) = dscp {
+            let v_dscp = VARIANT::from(BSTR::from(dscp.to_string()));
+            instance
+                .Put(w!("DSCPAction"), 0, &v_dscp, 0)
+                .map_err(|e| format!("WMI Put(DSCPAction) failed: {e}"))?;
+        }
         svc.PutInstance(
             &instance,
             WBEM_GENERIC_FLAG_TYPE(WBEM_FLAG_CREATE_OR_UPDATE.0),

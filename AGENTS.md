@@ -30,7 +30,17 @@ Fortnite-style radial game launcher in .NET 8 (WPF code-only + WebView2). Design
 - `crates/guard-service/`, `crates/guard-agent/`, `crates/guard-cli/`: Optional Rust Game Guard service, user-session agent, and CLI.
 - `crates/launcher-ui/`: Rust/Tauri launcher UI; disabled by default unless explicitly enabled in feature settings.
 
+## Adaptive Bandwidth Guard (v3)
+
+- Lives entirely in `crates/guard-service/src/adaptive/` plus `engine/adaptive_engine.rs` and `engine/adaptive_actuate.rs`; `radial-core` stays Windows-free.
+- Signals: gateway/internet/game RTT (1 s sampling, median of last 5) and per-process ETW 3 s/10 s tx/rx plus UDPv6. Identity is `start_time` + image path; unverifiable means untouched.
+- `ProtectedList` deny list always wins. VPN/tunnel owners, audio sessions, foreground owner, services, other sessions, security tools, and browsers (except a proven `network.mojom.NetworkService`) are excluded. The launcher gets TCP-only throttle only; it is never suspended. The game is never opened, suspended, throttled, or re-prioritized.
+- Every mutation is journaled before apply and rolled back LIFO. Tuning (DSCP 46/8, `TcpAckFrequency=1`, `CPMINCORES=100` on AC) stays disabled until `%ProgramData%\RadialGuard\tuning_gate.json` proves ≥3 randomized A/B runs and ≥10% p95 improvement.
+- Never kill processes, install drivers, reset adapters, open handles on game/anti-cheat processes, or change game priority/affinity.
+- Calibration: `scripts/user/adaptive-rtt.ps1`, `adaptive-load.ps1`, `adaptive-calibrate.ps1`, `adaptive-tuning-ab.ps1`; gate writes only via `scripts/admin/calibrate-tuning.ps1`. Live/admin/anti-cheat runs require approval and an entry in `docs/BUILD_REPORTS/PENDING_APPROVALS.md`; results go in `docs/BUILD_REPORTS/ADAPTIVE_CALIBRATION.md`.
+
 ## Rules for Modifications
+
 1. **Behavioral Invariance**: Never alter game launch behavior, asset loading paths, or user data formats.
 2. **Contract Preservation**: Keep WebView2 messages (`updateHero`, `stopVideo`) and `%APPDATA%\RadialLauncher\` file schemas intact.
 3. **Layer Separation**: Never add WPF/Registry references to `Core/`, and never expose WPF controls from `Media/`.

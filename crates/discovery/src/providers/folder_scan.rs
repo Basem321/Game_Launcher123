@@ -2,9 +2,18 @@ use super::common::{child_dirs, fixed_drive_roots, game, path_string};
 use super::GameProvider;
 use radial_core::models::DetectedGame;
 use radial_core::naming::{NameCleaner, NameNormalizer, TitleSanity};
-use serde::Deserialize;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+
+#[path = "folder_scan_support.rs"]
+mod support;
+#[cfg(test)]
+#[path = "folder_scan_tests.rs"]
+mod tests;
+
+use support::{
+    child_exes, is_excluded, is_excluded_shortcut, is_game_container, known_folder_path,
+    push_unique_dir,
+};
 
 pub struct FolderScanProvider;
 
@@ -241,159 +250,5 @@ impl FolderScanProvider {
         );
         found.raw_name = Some(name.to_owned());
         games.push(found);
-    }
-}
-
-fn child_exes(root: &Path, depth: usize) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(root) {
-        for entry in entries.filter_map(Result::ok) {
-            let path = entry.path();
-            if path.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-            {
-                found.push(path);
-            } else if depth > 0
-                && path.is_dir()
-                && !is_excluded(path.file_name().and_then(|v| v.to_str()).unwrap_or(""))
-            {
-                found.extend(child_exes(&path, depth - 1));
-            }
-        }
-    }
-    found
-}
-
-fn is_game_container(name: &str) -> bool {
-    [
-        "game",
-        "games",
-        "gaming",
-        "steamlibrary",
-        "xboxgames",
-        "pc games",
-        "my games",
-    ]
-    .iter()
-    .any(|container| name.eq_ignore_ascii_case(container))
-}
-
-fn push_unique_dir(list: &mut Vec<PathBuf>, dir: PathBuf) {
-    let norm = dir.to_string_lossy().to_ascii_lowercase();
-    if !list
-        .iter()
-        .any(|existing| existing.to_string_lossy().to_ascii_lowercase() == norm)
-    {
-        list.push(dir);
-    }
-}
-
-fn known_folder_path(folder_id: &windows::core::GUID) -> Option<PathBuf> {
-    use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
-    let raw = unsafe { SHGetKnownFolderPath(folder_id, KF_FLAG_DEFAULT, None) }.ok()?;
-    let mut len = 0usize;
-    unsafe {
-        while *raw.0.add(len) != 0 {
-            len += 1;
-        }
-        let path = String::from_utf16_lossy(std::slice::from_raw_parts(raw.0, len));
-        CoTaskMemFree(Some(raw.0.cast()));
-        (!path.trim().is_empty()).then(|| PathBuf::from(path))
-    }
-}
-
-fn is_excluded(name: &str) -> bool {
-    name.is_empty()
-        || name.starts_with('$')
-        || name.starts_with('.')
-        || name.to_ascii_lowercase().starts_with("radiallauncher")
-        || [
-            "Windows",
-            "System32",
-            "ProgramData",
-            "node_modules",
-            "bin",
-            "obj",
-            "build",
-            "dist",
-            "Temp",
-            "Recovery",
-        ]
-        .iter()
-        .any(|value| value.eq_ignore_ascii_case(name))
-}
-
-fn is_excluded_shortcut(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(" studio")
-        || excluded_shortcut_names().contains(&name.to_lowercase())
-}
-
-#[derive(Deserialize)]
-struct NameFilters {
-    #[serde(default, rename = "ExcludedShortcutNames")]
-    excluded_shortcut_names: Vec<String>,
-}
-
-fn excluded_shortcut_names() -> &'static std::collections::HashSet<String> {
-    static FILTERS: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
-    FILTERS.get_or_init(|| {
-        serde_json::from_str::<NameFilters>(include_str!(
-            "../../../../assets/data/name_filters.json"
-        ))
-        .map(|filters| {
-            filters
-                .excluded_shortcut_names
-                .into_iter()
-                .map(|name| name.to_lowercase())
-                .collect()
-        })
-        .unwrap_or_default()
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{is_excluded_shortcut, is_game_container, FolderScanProvider};
-    use std::{
-        fs,
-        path::PathBuf,
-        time::{SystemTime, UNIX_EPOCH},
-    };
-
-    #[test]
-    fn desktop_game_container_scans_children_instead_of_the_container() {
-        let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../artifacts/test-data/rust-unit")
-            .join(format!(
-                "radial-folder-scan-{}",
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
-        let container = scratch.join("Games");
-        let title = container.join("ExampleTitle");
-        fs::create_dir_all(&title).unwrap();
-        fs::write(title.join("Program.exe"), b"fixture").unwrap();
-
-        let mut games = Vec::new();
-        FolderScanProvider.scan_desktop_directories(&scratch, &mut games, &mut Vec::new());
-
-        assert_eq!(games.len(), 1);
-        assert_eq!(games[0].raw_name.as_deref(), Some("ExampleTitle"));
-        assert!(PathBuf::from(&games[0].install_dir).ends_with("ExampleTitle"));
-        fs::remove_dir_all(scratch).unwrap();
-    }
-
-    #[test]
-    fn container_and_shortcut_filters_match_shared_csharp_data() {
-        assert!(is_game_container("Games"));
-        assert!(!is_game_container("Epic Games"));
-        assert!(!is_game_container("Riot Games"));
-        assert!(is_excluded_shortcut("Cursor"));
-        assert!(is_excluded_shortcut("Visual Studio"));
     }
 }

@@ -280,5 +280,9 @@ fn start_spin_once(wheel: &Arc<dyn SpinWheel>, started: &AtomicBool, failed: &At
 }
 
 #[cfg(test)]
+#[path = "spin_sequence_fakes.rs"]
+mod fakes;
+
+#[cfg(test)]
 #[path = "spin_sequence_tests.rs"]
 mod tests;

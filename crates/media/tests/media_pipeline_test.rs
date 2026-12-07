@@ -4,72 +4,15 @@ use radial_media::cache::{
     save_resolution_cache, validate_image_size, MediaPaths, MAX_IMAGE_BYTES,
 };
 use radial_media::failure_cache::{MediaFailureCache, MediaFailureKind};
-use radial_media::models::{
-    CachedResolution, HttpResponse, HttpTransport, MediaCredentials, MediaResult, OverrideEntry,
-};
+use radial_media::models::{CachedResolution, MediaCredentials, MediaResult, OverrideEntry};
 use radial_media::resolver::MediaResolver;
 use radial_media::time::{parse_iso_utc_ms, FakeClock};
 use serde::Deserialize;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
-use std::sync::Mutex;
 
-#[derive(Default)]
-struct MockTransport {
-    responses: Mutex<VecDeque<(String, Result<HttpResponse, String>)>>,
-    calls: Mutex<Vec<String>>,
-}
-
-impl MockTransport {
-    fn push_get(&self, contains: &str, status: u16, body: &str) {
-        self.responses.lock().unwrap().push_back((
-            contains.to_owned(),
-            Ok(HttpResponse {
-                status,
-                body: body.to_owned(),
-            }),
-        ));
-    }
-
-    fn push_post(&self, contains: &str, status: u16, body: &str) {
-        self.push_get(contains, status, body);
-    }
-
-    fn take_matching(&self, url: &str) -> Result<HttpResponse, String> {
-        self.calls.lock().unwrap().push(url.to_owned());
-        let mut q = self.responses.lock().unwrap();
-        if let Some(pos) = q.iter().position(|(pat, _)| url.contains(pat)) {
-            let (_, res) = q.remove(pos).unwrap();
-            return res;
-        }
-        Ok(HttpResponse {
-            status: 404,
-            body: String::new(),
-        })
-    }
-}
-
-impl HttpTransport for MockTransport {
-    fn get(&self, url: &str, _headers: &[(&str, &str)]) -> Result<HttpResponse, String> {
-        self.take_matching(url)
-    }
-
-    fn post(
-        &self,
-        url: &str,
-        _headers: &[(&str, &str)],
-        _body: &str,
-    ) -> Result<HttpResponse, String> {
-        self.take_matching(url)
-    }
-}
-
-fn test_dir(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../artifacts/test-data/rust-media")
-        .join(name)
-}
+mod support;
+use support::{test_dir, MockTransport};
 
 #[test]
 fn round_trips_csharp_cache_schemas() {

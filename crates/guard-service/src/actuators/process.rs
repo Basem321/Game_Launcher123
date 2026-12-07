@@ -1,22 +1,21 @@
 //! Process tree discovery and safe NtSuspendProcess / NtResumeProcess actuator.
 //! Never opens handles on the active game process, its child tree, or anti-cheat processes.
 
-use radial_core::guard::{JournalChange, ProtectedContext, ProtectedList};
+use radial_core::guard::{ProtectedContext, ProtectedList};
 use std::collections::{HashMap, HashSet, VecDeque};
-use windows::core::{s, w, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, HANDLE};
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSGetActiveConsoleSessionId};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-type NtSuspendFn = unsafe extern "system" fn(HANDLE) -> i32;
-type NtResumeFn = unsafe extern "system" fn(HANDLE) -> i32;
+mod suspend;
+pub use suspend::{resume_pid, suspend_pid};
 
 struct HandleGuard(HANDLE);
 impl Drop for HandleGuard {
@@ -153,6 +152,30 @@ pub fn find_suspend_candidates(
     out
 }
 
+/// Verifies a PID's creation time and full image path before an adaptive
+/// mutation. Any mismatch fails closed.
+pub fn verify_identity(
+    pid: u32,
+    expected_start_time: u64,
+    expected_path: &str,
+) -> Result<(), String> {
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+        .map_err(|e| format!("OpenProcess({pid}) failed: {e}"))?;
+    let _guard = HandleGuard(handle);
+    let actual_start =
+        query_start_time(handle).ok_or_else(|| format!("GetProcessTimes({pid}) failed"))?;
+    if actual_start != expected_start_time {
+        return Err(format!("PID {pid} start_time changed"));
+    }
+    let actual_path =
+        query_image_path(handle).ok_or_else(|| format!("image path for PID {pid} unavailable"))?;
+    if ProtectedList::normalize_path(&actual_path) != ProtectedList::normalize_path(expected_path) {
+        return Err(format!("PID {pid} image path changed"));
+    }
+    Ok(())
+}
+
+/// True when the process belongs to the active console session.
 fn is_in_active_console_session(pid: u32, active_session: u32) -> bool {
     if active_session == u32::MAX {
         return true;
@@ -182,80 +205,7 @@ fn is_expected_suspend_path(exe: &str, full_path: &str) -> bool {
     }
 }
 
-/// Suspends a pre-verified process by PID + creation timestamp.
-pub fn suspend_pid(pid: u32, exe: &str, expected_start_time: u64) -> Result<JournalChange, String> {
-    let (suspend_fn, _) = load_nt_functions()?;
-    let handle = unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SUSPEND_RESUME,
-            false,
-            pid,
-        )
-    }
-    .map_err(|e| format!("OpenProcess({pid}) failed: {e}"))?;
-    let _guard = HandleGuard(handle);
-
-    let actual_start = query_start_time(handle)
-        .ok_or_else(|| format!("GetProcessTimes({pid}) failed before suspend"))?;
-    if actual_start != expected_start_time {
-        return Err(format!("PID {pid} start_time changed before suspend"));
-    }
-
-    let status = unsafe { suspend_fn(handle) };
-    if status < 0 {
-        return Err(format!(
-            "NtSuspendProcess({pid}) returned NTSTATUS 0x{status:08X}"
-        ));
-    }
-
-    Ok(JournalChange::ProcessSuspended {
-        pid,
-        exe: exe.into(),
-        start_time: expected_start_time,
-    })
-}
-
-/// Resumes a suspended process only if PID creation `start_time` still matches the journal.
-pub fn resume_pid(pid: u32, expected_start_time: u64) -> Result<(), String> {
-    let (_, resume_fn) = load_nt_functions()?;
-    let handle = match unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SUSPEND_RESUME,
-            false,
-            pid,
-        )
-    } {
-        Ok(handle) => handle,
-        // The PID no longer exists, so there is nothing left to resume.
-        Err(e) if is_gone_process_error(&e) => return Ok(()),
-        // Access denied or another transient failure: keep the journal entry so
-        // recovery can retry instead of losing a still-suspended process.
-        Err(e) => return Err(format!("OpenProcess({pid}) failed before resume: {e}")),
-    };
-    let _guard = HandleGuard(handle);
-
-    let Some(actual_start) = query_start_time(handle) else {
-        return Err(format!("GetProcessTimes({pid}) failed before resume"));
-    };
-    if actual_start != expected_start_time {
-        // PID was recycled by the OS; never touch the new unrelated process.
-        return Ok(());
-    }
-
-    let status = unsafe { resume_fn(handle) };
-    if status < 0 {
-        return Err(format!(
-            "NtResumeProcess({pid}) returned NTSTATUS 0x{status:08X}"
-        ));
-    }
-    Ok(())
-}
-
-fn is_gone_process_error(error: &windows::core::Error) -> bool {
-    error.code() == ERROR_INVALID_PARAMETER.into()
-}
-
-fn query_image_path(handle: HANDLE) -> Option<String> {
+pub(crate) fn query_image_path(handle: HANDLE) -> Option<String> {
     let mut buf = vec![0u16; 1024];
     let mut len = buf.len() as u32;
     let ok = unsafe {
@@ -273,7 +223,7 @@ fn query_image_path(handle: HANDLE) -> Option<String> {
     }
 }
 
-fn query_start_time(handle: HANDLE) -> Option<u64> {
+pub(crate) fn query_start_time(handle: HANDLE) -> Option<u64> {
     let mut create = FILETIME::default();
     let mut exit = FILETIME::default();
     let mut kernel = FILETIME::default();
@@ -283,21 +233,6 @@ fn query_start_time(handle: HANDLE) -> Option<u64> {
         Some(((create.dwHighDateTime as u64) << 32) | (create.dwLowDateTime as u64))
     } else {
         None
-    }
-}
-
-fn load_nt_functions() -> Result<(NtSuspendFn, NtResumeFn), String> {
-    unsafe {
-        let ntdll = LoadLibraryW(w!("ntdll.dll"))
-            .map_err(|e| format!("LoadLibraryW(ntdll.dll) failed: {e}"))?;
-        let s_ptr = GetProcAddress(ntdll, s!("NtSuspendProcess"))
-            .ok_or_else(|| String::from("GetProcAddress(NtSuspendProcess) missing"))?;
-        let r_ptr = GetProcAddress(ntdll, s!("NtResumeProcess"))
-            .ok_or_else(|| String::from("GetProcAddress(NtResumeProcess) missing"))?;
-        Ok((
-            std::mem::transmute::<unsafe extern "system" fn() -> isize, NtSuspendFn>(s_ptr),
-            std::mem::transmute::<unsafe extern "system" fn() -> isize, NtResumeFn>(r_ptr),
-        ))
     }
 }
 

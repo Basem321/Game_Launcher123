@@ -121,7 +121,7 @@ dotnet build RadialLauncher.csproj -c Release
 ```
 
 ### Running Unit Tests
-The test suite includes **260 automated xUnit tests** (C#) and **170 Cargo tests** (Rust workspace), all passing in the current working tree, covering pure wheel math geometry, architecture dependency guard rules via reflection, VDF parsing, name normalization and candidate generation, title sanity, the game identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein matching, IGDB/SteamGridDB selection, media failure caching, secret masking/DPAPI behavior, AppID 480 rejection, MediaResolver pipeline and fallback degradation, live machine discovery, and RadialGuard IPC/journal/policy/UI logic:
+The test suite includes **260 automated xUnit tests** (C#) and **237 Cargo tests** (Rust workspace), all passing in the current working tree, covering pure wheel math geometry, architecture dependency guard rules via reflection, VDF parsing, name normalization and candidate generation, title sanity, the game identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein matching, IGDB/SteamGridDB selection, media failure caching, secret masking/DPAPI behavior, AppID 480 rejection, MediaResolver pipeline and fallback degradation, live machine discovery, and RadialGuard IPC/journal/policy/UI logic:
 
 ```powershell
 dotnet test -c Release
@@ -148,6 +148,30 @@ cargo run -p guard-cli -- recover --dry-run
 ```
 
 The elevated installer and user-run live checks are documented in `installer/install.ps1` and [`docs/BUILD_REPORTS/LIVE_CHECKLIST.md`](docs/BUILD_REPORTS/LIVE_CHECKLIST.md). Automated Rust tests do not replace those administrator and interactive desktop checks. Architecture and process-detection notes are in [`docs/GUARD_DESIGN.md`](docs/GUARD_DESIGN.md).
+
+### Adaptive Bandwidth Guard (v3)
+
+During an active game session, `guard-service` measures gateway, internet, and
+game RTT and per-process ETW byte rates. When RTT degrades versus the idle
+baseline, it proves causality by measurement: an upload throttle first, then a
+temporary suspend for a proven download offender. Innocent apps are restored
+immediately; confirmed actions are kept until the session ends and are then
+rolled back. The game, anti-cheat, VPN/tunnel, audio, foreground, service, and
+other-session processes are never candidates, and the launcher may receive only
+a TCP-only throttle (never a suspend).
+
+Tuning candidates (DSCP 46/8, `TcpAckFrequency=1`, `CPMinCores=100`) are
+disabled unless `%ProgramData%\RadialGuard\tuning_gate.json` proves at least
+three randomized A/B runs and ≥10% p95 improvement on this machine. The
+calibration scripts and pending owner approvals are listed in
+[`docs/BUILD_REPORTS/ADAPTIVE_CALIBRATION.md`](docs/BUILD_REPORTS/ADAPTIVE_CALIBRATION.md)
+and [`docs/BUILD_REPORTS/PENDING_APPROVALS.md`](docs/BUILD_REPORTS/PENDING_APPROVALS.md).
+No performance improvement is claimed until those reports contain numbers.
+
+The adaptive Guard never kills a process, opens no handle to the game or
+anti-cheat process, installs no kernel driver, performs no adapter reset, and
+does not change game priority or affinity. It cannot fix ISP or Wi-Fi problems;
+those are reported as external causes instead.
 
 ---
 

@@ -1,6 +1,26 @@
 import { invoke, state } from "./state.js";
 import { escapeHtml } from "./theme.js";
 
+// One notification per suspension action id, per UI run.
+const notifiedSuspensions = new Set();
+
+document.addEventListener("click", async (event) => {
+  const restore = event.target.closest("[data-guard-restore]");
+  const protect = event.target.closest("[data-guard-protect]");
+  if (!restore && !protect) return;
+  try {
+    if (restore) {
+      await invoke("guard_restore_offender", { id: restore.dataset.guardRestore });
+    } else {
+      await invoke("guard_protect_app", { exe: protect.dataset.guardProtect });
+    }
+  } catch (error) {
+    document.getElementById("panelSummary").textContent = `Guard action failed: ${String(error)}`;
+    return;
+  }
+  await refreshGuardPanel();
+});
+
 export async function openTab(tab) {
   state.currentTab = tab;
   document.querySelectorAll(".nav-tab").forEach((button) => {
@@ -59,6 +79,13 @@ export async function refreshGuardPanel(tab = state.currentTab) {
       document.getElementById("guardDot").classList.remove("guard-offline");
       if (interactive) {
         stopBtn.hidden = !active;
+        const firstSuspend = (response.adaptive?.actions || []).find(
+          (action) => action.kind === "suspend" && action.active && !notifiedSuspensions.has(action.id)
+        );
+        if (firstSuspend) {
+          notifiedSuspensions.add(firstSuspend.id);
+          summary.textContent = `${summary.textContent} · Suspended ${firstSuspend.exe} to protect the session`;
+        }
         structured.innerHTML = renderGuardStatusHtml(response);
       }
     } else if (tab === "dryrun" && response?.type === "DryRunReport") {
@@ -96,7 +123,37 @@ function renderGuardStatusHtml(s) {
     <div><strong>Profile:</strong> ${escapeHtml(s.profile || "—")}</div>
     <div><strong>Game:</strong> ${escapeHtml(s.game_exe || "—")}</div>
     <div><strong>Rollback Pending:</strong> ${s.rollback_pending ? "Yes (use guard-cli recover)" : "No"}</div>
-  </div>${list("Applied Changes", s.changes)}${list("Warnings", s.warnings)}`;
+  </div>${renderAdaptiveHtml(s.adaptive)}${list("Applied Changes", s.changes)}${list("Warnings", s.warnings)}`;
+}
+
+const ms = (value) => (value == null ? "—" : `${Number(value).toFixed(0)} ms`);
+
+function renderAdaptiveHtml(a) {
+  if (!a || !a.active) return "";
+  const rtt = `<div><strong>Internet RTT:</strong> ${ms(a.baseline_ms)} baseline → ${ms(a.current_ms)} now`
+    + `${a.gateway_ms == null ? "" : ` · gateway ${ms(a.gateway_ms)}`}`
+    + `${a.game_ms == null ? "" : ` · game ${ms(a.game_ms)}`}</div>`;
+  const note = a.note ? `<p class="guard-warn">${escapeHtml(a.note)}</p>` : "";
+  const cause = a.external_cause
+    ? `<p class="guard-warn"><strong>External cause:</strong> ${escapeHtml(a.external_cause)}</p>` : "";
+  const actions = (a.actions || []).map((x) => `<tr>
+      <td>${escapeHtml(x.exe)}</td><td>${escapeHtml(x.kind)}</td>
+      <td>${ms(x.ping_before_ms)} → ${ms(x.ping_after_ms)}</td>
+      <td>${x.active
+        ? `<button class="sec-btn" data-guard-restore="${escapeHtml(x.id)}">Restore</button>
+           <button class="sec-btn" data-guard-protect="${escapeHtml(x.exe)}">Protect</button>`
+        : "restored"}</td>
+    </tr>`).join("");
+  const table = actions
+    ? `<h4>Adaptive Actions</h4><table><thead><tr><th>App</th><th>Action</th><th>Ping</th><th></th></tr></thead><tbody>${actions}</tbody></table>`
+    : "";
+  const decisions = (a.decisions || []).slice(-6).map((d) =>
+    `<li>${escapeHtml(d.at)} · ${escapeHtml(d.exe)} · ${escapeHtml(d.action)} · ${escapeHtml(d.reason)}</li>`
+  ).join("");
+  const history = decisions ? `<h4>Recent Decisions</h4><ul>${decisions}</ul>` : "";
+  const tunings = (a.tunings || []).length
+    ? `<h4>Gated Tuning</h4><ul>${a.tunings.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : "";
+  return `<div class="guard-adaptive">${rtt}${note}${cause}${table}${history}${tunings}</div>`;
 }
 
 function renderGuardDryRunHtml(r) {

@@ -1,6 +1,7 @@
 //! Windows Service entry point for `RadialGuard` (no tokio runtime).
 
 mod actuators;
+mod adaptive;
 mod config;
 mod engine;
 mod event_hub;
@@ -93,12 +94,14 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     let engine = Arc::new(Mutex::new(GuardEngine::init_and_recover()));
-    let (log_path, active_game_exe, off_signal) = {
+    let (log_path, active_game_exe, off_signal, ping_target, game_ping_target) = {
         let g = engine.lock().unwrap();
         (
             g.paths.log_file.clone(),
             g.active_game_exe_shared(),
             g.manual_off_signal(),
+            g.cfg.ping_target_v4(),
+            g.cfg.game_ping_target_v4(),
         )
     };
 
@@ -136,7 +139,12 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
         process_id: None,
     })?;
 
-    let telem = telemetry::TelemetryHandle::start(log_path.clone(), active_game_exe);
+    let telem = telemetry::TelemetryHandle::start(
+        log_path.clone(),
+        active_game_exe,
+        ping_target,
+        game_ping_target,
+    );
     engine.lock().unwrap().set_telemetry(telem.control());
     let etw_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let event_hub = EventHub::default();
@@ -158,10 +166,11 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
             if watchdog_flag.load(Ordering::Relaxed) {
                 break;
             }
-            let errors = watchdog_engine
-                .lock()
-                .unwrap()
-                .rollback_after_agent_disconnect();
+            let errors = {
+                let mut engine = watchdog_engine.lock().unwrap();
+                engine.adaptive_tick();
+                engine.rollback_after_agent_disconnect()
+            };
             if !errors.is_empty() {
                 log_msg(
                     &watchdog_log,

@@ -15,6 +15,12 @@ pub struct ServiceConfig {
     /// Normalized installation directory where authorized pipe clients must reside.
     #[serde(default = "default_install_dir")]
     pub install_dir: String,
+    /// Internet RTT probe target. Installer-configurable; defaults to 1.1.1.1.
+    #[serde(default)]
+    pub ping_target: Option<String>,
+    /// Optional game endpoint RTT target (diagnostics only).
+    #[serde(default)]
+    pub game_ping_target: Option<String>,
 }
 
 fn default_install_dir() -> String {
@@ -33,7 +39,41 @@ impl Default for ServiceConfig {
         Self {
             allowed_user_sid: None,
             install_dir: default_install_dir(),
+            ping_target: None,
+            game_ping_target: None,
         }
+    }
+}
+
+/// Parses a dotted IPv4 address. Anything else is rejected (no DNS resolution).
+pub fn parse_ipv4(raw: &str) -> Option<[u8; 4]> {
+    let mut octets = [0u8; 4];
+    let mut parts = raw.trim().split('.');
+    for octet in &mut octets {
+        let part = parts.next()?;
+        if part.is_empty() || part.len() > 3 || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        *octet = part.parse().ok()?;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(octets)
+}
+
+impl ServiceConfig {
+    /// Internet probe target, falling back to 1.1.1.1 when unset or invalid.
+    pub fn ping_target_v4(&self) -> [u8; 4] {
+        self.ping_target
+            .as_deref()
+            .and_then(parse_ipv4)
+            .unwrap_or([1, 1, 1, 1])
+    }
+
+    /// Optional game endpoint probe; invalid values are ignored.
+    pub fn game_ping_target_v4(&self) -> Option<[u8; 4]> {
+        self.game_ping_target.as_deref().and_then(parse_ipv4)
     }
 }
 
@@ -68,6 +108,24 @@ pub fn load_config_with_warnings(paths: &GuardPaths) -> (ServiceConfig, Vec<Stri
     {
         warnings.push(String::from(
             "pipe ACL restricted to SYSTEM and Administrators only (allowed_user_sid missing)",
+        ));
+    }
+    if config
+        .ping_target
+        .as_deref()
+        .is_some_and(|target| parse_ipv4(target).is_none())
+    {
+        warnings.push(String::from(
+            "ping_target ignored: not an IPv4 address; using 1.1.1.1",
+        ));
+    }
+    if config
+        .game_ping_target
+        .as_deref()
+        .is_some_and(|target| parse_ipv4(target).is_none())
+    {
+        warnings.push(String::from(
+            "game_ping_target ignored: not an IPv4 address",
         ));
     }
     (config, warnings)

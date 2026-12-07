@@ -7,11 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DOES_NOT_EXIST,
-    ERROR_SERVICE_NOT_ACTIVE,
-};
-use windows::Win32::System::Registry::{
-    RegCloseKey, RegOpenKeyExW, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE,
+    ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE,
 };
 use windows::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, ControlService, OpenSCManagerW, OpenServiceW,
@@ -21,6 +17,12 @@ use windows::Win32::System::Services::{
     SERVICE_RUNNING, SERVICE_START, SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP,
     SERVICE_STOPPED,
 };
+
+#[cfg(test)]
+mod tests;
+mod update_check;
+
+use update_check::{is_windows_update_service, windows_update_in_progress};
 /// Waits until `svc` reports `STOPPED`, returning `false` if the deadline passes first.
 fn wait_for_stopped(svc: SC_HANDLE, deadline: Instant) -> Result<bool, String> {
     loop {
@@ -228,53 +230,6 @@ pub(super) fn is_policy_only(name: &str) -> bool {
     name.eq_ignore_ascii_case("DoSvc")
 }
 
-fn is_windows_update_service(name: &str) -> bool {
-    name.eq_ignore_ascii_case("wuauserv") || name.eq_ignore_ascii_case("UsoSvc")
-}
-
-fn windows_update_in_progress() -> Result<bool, String> {
-    let processes = crate::actuators::process::snapshot_processes()
-        .map_err(|error| format!("cannot inspect Windows servicing processes: {error}"))?;
-    if processes.iter().any(|process| {
-        matches!(
-            radial_core::guard::ProtectedList::normalize_name(&process.exe).as_str(),
-            "tiworker" | "trustedinstaller" | "mousocoreworker"
-        )
-    }) {
-        return Ok(true);
-    }
-
-    const PENDING_REBOOT_KEYS: &[&str] = &[
-        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending",
-        r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired",
-    ];
-    for key in PENDING_REBOOT_KEYS {
-        let key_w = to_wide(key);
-        let mut hkey = windows::Win32::System::Registry::HKEY::default();
-        let result = unsafe {
-            RegOpenKeyExW(
-                HKEY_LOCAL_MACHINE,
-                PCWSTR(key_w.as_ptr()),
-                Some(0),
-                KEY_QUERY_VALUE,
-                &mut hkey,
-            )
-        };
-        if result.is_ok() {
-            unsafe {
-                let _ = RegCloseKey(hkey);
-            }
-            return Ok(true);
-        }
-        if result != ERROR_FILE_NOT_FOUND {
-            return Err(format!(
-                "cannot inspect pending reboot key {key}: {result:?}"
-            ));
-        }
-    }
-    Ok(false)
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum RestoreStep {
     Done,
@@ -298,6 +253,3 @@ fn restore_step(
         RestoreStep::Wait
     }
 }
-
-#[cfg(test)]
-mod tests;

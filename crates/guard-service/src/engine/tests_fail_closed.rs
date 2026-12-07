@@ -27,6 +27,9 @@ fn corrupt_profiles_rejects_game_started_without_mutating_system() {
         telemetry: None,
         agent_last_seen: None,
         session_started: None,
+        adaptive: None,
+        adaptive_warnings: Vec::new(),
+        adaptive_session_started_unix_ms: 0,
     };
 
     let resp = engine.handle(Request::GameStarted {
@@ -68,6 +71,9 @@ fn watchdog_session_ttl_rolls_back_even_while_the_game_is_running() {
         telemetry: None,
         agent_last_seen: Some(now),
         session_started: Some(now),
+        adaptive: None,
+        adaptive_warnings: Vec::new(),
+        adaptive_session_started_unix_ms: 0,
     };
 
     let errors =

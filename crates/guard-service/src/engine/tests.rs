@@ -20,6 +20,9 @@ fn new_session_is_rejected_while_unreadable_journal_remains() {
         profiles_file: data_dir.join("profiles.json"),
         journal_file: journal_file.clone(),
         log_file: data_dir.join("guard-service.log"),
+        tuning_gate_file: data_dir.join("tuning_gate.json"),
+        adaptive_memory_file: data_dir.join("adaptive_memory.json"),
+        adaptive_baseline_file: data_dir.join("adaptive_baseline.json"),
     };
     let mut engine = GuardEngine {
         paths,
@@ -35,6 +38,9 @@ fn new_session_is_rejected_while_unreadable_journal_remains() {
         telemetry: None,
         agent_last_seen: None,
         session_started: None,
+        adaptive: None,
+        adaptive_warnings: Vec::new(),
+        adaptive_session_started_unix_ms: 0,
     };
 
     let response = engine.on_game_started("sample.exe".into(), "balanced".into());
@@ -67,6 +73,9 @@ fn corrupt_journal_is_backed_up_and_retained() {
             profiles_file: dir.join("profiles.json"),
             journal_file: journal_file.clone(),
             log_file: dir.join("guard-service.log"),
+            tuning_gate_file: dir.join("tuning_gate.json"),
+            adaptive_memory_file: dir.join("adaptive_memory.json"),
+            adaptive_baseline_file: dir.join("adaptive_baseline.json"),
         },
         cfg: ServiceConfig::default(),
         catalog: Catalog::default_builtin(),
@@ -80,6 +89,9 @@ fn corrupt_journal_is_backed_up_and_retained() {
         telemetry: None,
         agent_last_seen: None,
         session_started: None,
+        adaptive: None,
+        adaptive_warnings: Vec::new(),
+        adaptive_session_started_unix_ms: 0,
     };
 
     engine.recover_open_journal();
@@ -124,6 +136,9 @@ fn completed_rolled_back_journal_is_removed_on_startup() {
             profiles_file: dir.join("profiles.json"),
             journal_file: journal_file.clone(),
             log_file: dir.join("guard-service.log"),
+            tuning_gate_file: dir.join("tuning_gate.json"),
+            adaptive_memory_file: dir.join("adaptive_memory.json"),
+            adaptive_baseline_file: dir.join("adaptive_baseline.json"),
         },
         cfg: ServiceConfig::default(),
         catalog: Catalog::default_builtin(),
@@ -137,59 +152,15 @@ fn completed_rolled_back_journal_is_removed_on_startup() {
         telemetry: None,
         agent_last_seen: None,
         session_started: None,
+        adaptive: None,
+        adaptive_warnings: Vec::new(),
+        adaptive_session_started_unix_ms: 0,
     };
 
     engine.recover_open_journal();
 
     assert!(!journal_file.exists());
     assert!(engine.active_journal.is_none());
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn status_reports_profile_targets_outside_catalog() {
-    let mut profiles = GuardProfiles::default();
-    profiles
-        .profiles
-        .get_mut("balanced")
-        .unwrap()
-        .services
-        .push("DoSvc".into());
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../artifacts/test-data/rust-unit")
-        .join(format!("radial-guard-status-{nonce}"));
-    fs::create_dir_all(&dir).unwrap();
-    let engine = GuardEngine {
-        paths: GuardPaths {
-            data_dir: dir.clone(),
-            config_file: dir.join("config.json"),
-            catalog_file: dir.join("catalog.json"),
-            profiles_file: dir.join("profiles.json"),
-            journal_file: dir.join("journal.json"),
-            log_file: dir.join("guard-service.log"),
-        },
-        cfg: ServiceConfig::default(),
-        catalog: Catalog::default_builtin(),
-        profiles,
-        profiles_unreadable: false,
-        profile_load_warnings: Vec::new(),
-        active_journal: None,
-        session_counter: 0,
-        active_game_exe: Arc::new(Mutex::new(None)),
-        manual_off_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        telemetry: None,
-        agent_last_seen: None,
-        session_started: None,
-    };
-
-    assert!(matches!(
-        engine.status_response(),
-        Response::Status { warnings, .. } if warnings.iter().any(|warning| warning.contains("DoSvc"))
-    ));
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -207,6 +178,9 @@ fn test_engine(
             profiles_file: dir.join("profiles.json"),
             journal_file: dir.join("journal.json"),
             log_file: dir.join("guard-service.log"),
+            tuning_gate_file: dir.join("tuning_gate.json"),
+            adaptive_memory_file: dir.join("adaptive_memory.json"),
+            adaptive_baseline_file: dir.join("adaptive_baseline.json"),
         },
         cfg: ServiceConfig::default(),
         catalog: Catalog::default_builtin(),
@@ -220,6 +194,9 @@ fn test_engine(
         telemetry: None,
         agent_last_seen: Some(agent_last_seen),
         session_started: Some(session_started),
+        adaptive: None,
+        adaptive_warnings: Vec::new(),
+        adaptive_session_started_unix_ms: 0,
     }
 }
 

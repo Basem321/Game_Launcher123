@@ -33,6 +33,82 @@ This is a design only: no detector, service, IPC, UI, or process-handling code w
 - **ETW & Anti-Cheat Safety:** `guard-service` owns `RadialGuardKernelProcess` ETW (demand-gated, with exponential backoff retry and `Status.warnings` reporting), converts NT device paths (`\Device\HarddiskVolumeN\...`) via `QueryDosDeviceW` in `guard-agent` (`N-07`), defaults to two-signal activation (`in_discovered_library = +3`, threshold `4`, `N-08`), and disables `TH32CS_SNAPMODULE` (`check_graphics_dll = false`, `N-09`) by default.
 - **`RebootPending` Behavior:** When Windows Update servicing or `RebootPending` is detected, update-download services (`BITS`, `UsoSvc`, `wuauserv`) are safely skipped to avoid corrupting pending OS updates.
 
+## Adaptive Bandwidth Guard (v3)
+
+The adaptive extension runs only inside `guard-service`; `guard-agent` and the UI
+may send only `ProtectApp { exe }` and `RestoreOffender { id }` (both validated,
+and the agent whitelist is exact). Decisions are measurement-driven and fail
+closed.
+
+### Signals
+
+- Gateway, internet (`1.1.1.1` by default), and game RTT sampled once per second;
+  the controller uses the median of the last five samples and ignores
+  unreliable windows.
+- Per-process ETW byte rates over 3 s and 10 s windows, including UDPv4 and
+  UDPv6, with process identity (`start_time` + image path) verified before any
+  action.
+- Probes for foreground owner, audio sessions, tunnel/VPN adapters, default
+  route changes, DNS ownership, anti-cheat/security tools, service identity,
+  and active console session.
+- A persisted idle baseline under `%ProgramData%\RadialGuard\` is trusted for a
+  later session when it is younger than 24 hours; otherwise the first session
+  measures only.
+
+### Exclusions (deny list always wins)
+
+`ProtectedList` remains authoritative. Also excluded: VPN/tunnel owners, audio
+sessions, the foreground owner, services, other sessions, security tools, and
+processes whose identity cannot be verified. The shipped tunnel-owner list is
+`assets/data/tunnel_processes.json`, backed by generic tunnel/TAP/Wintun adapter
+detection. Browsers are throttled only as a
+whole process and suspended only when the command line proves the
+`network.mojom.NetworkService` utility process. The launcher
+(`RadialLauncher.exe`) may receive a TCP-only throttle when measured as the
+culprit; its UDP game traffic is untouched and it is never suspended. The game
+process is never opened, suspended, throttled, or re-prioritized.
+
+### Ladder and causal experiment
+
+Only when the median RTT is degraded versus baseline: rank candidates by
+measured bytes and memory, apply a 256 kbps upload throttle, then (for
+download/balanced load only) suspend the proven offender. Every stage has a
+10 s measurement window. If ping does not improve, the action is rolled back
+immediately and the process is remembered as innocent; if ping improves, the
+action is kept until the session ends or RTT stays normal long enough to
+restore gradually.
+
+### Tuning gate
+
+DSCP 46 for game traffic, DSCP 8 for a proven offender, `TcpAckFrequency=1` on
+the active interface, and `CPMINCORES=100` on AC are **disabled unless**
+`%ProgramData%\RadialGuard\tuning_gate.json` proves at least three randomized
+A/B runs and at least 10% p95 improvement. The registry/value allowlist is
+hardcoded; `TCPNoDelay`, EEE/power-saving changes, adapter restarts, and any
+game priority/affinity change are forbidden. Tuning is written only by
+`scripts/admin/calibrate-tuning.ps1` after the user measurement scripts produce
+a report.
+
+### Journal, rollback, and UI
+
+Every mutation is journaled with `fsync` before it is applied (`QosPolicy`,
+`ProcessSuspended`, `TuningRegistry`, `CoreParking`); rollback is LIFO and runs
+immediately on apply failure. The journal is empty after a successful session,
+a failed session, or a simulated crash. New journal fields default for backward
+compatibility with older `journal.json` files. The Guard panel (behind
+`features.guard_controls`) shows active actions with Restore / Protect buttons,
+baseline and current RTT, external-cause notes, gated tunings, and a first
+suspension notice.
+
+### Guarantee boundary
+
+This feature does not fix ISP congestion, Wi-Fi jitter, or remote-server
+problems; it records such causes instead of acting. It installs no kernel
+driver, performs no adapter reset, opens no handle to the game or anti-cheat
+processes, and never kills a process. Live tuning and anti-cheat-game tests
+require explicit owner approval and are listed in
+`docs/BUILD_REPORTS/PENDING_APPROVALS.md`.
+
 ## Microsoft references
 
 - [Controlling Event Tracing Sessions](https://learn.microsoft.com/en-us/windows/win32/etw/controlling-event-tracing-sessions) — identities permitted to control ETW sessions.

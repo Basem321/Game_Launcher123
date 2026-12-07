@@ -27,6 +27,9 @@ pub struct GuardPaths {
     pub profiles_file: PathBuf,
     pub journal_file: PathBuf,
     pub log_file: PathBuf,
+    pub tuning_gate_file: PathBuf,
+    pub adaptive_memory_file: PathBuf,
+    pub adaptive_baseline_file: PathBuf,
 }
 
 impl GuardPaths {
@@ -52,6 +55,9 @@ impl GuardPaths {
             profiles_file: data_dir.join("profiles.json"),
             journal_file: data_dir.join("journal.json"),
             log_file: data_dir.join("guard-service.log"),
+            tuning_gate_file: data_dir.join("tuning_gate.json"),
+            adaptive_memory_file: data_dir.join("adaptive_memory.json"),
+            adaptive_baseline_file: data_dir.join("adaptive_baseline.json"),
             data_dir,
         }
     }
@@ -80,6 +86,22 @@ pub fn utc_now_iso() -> String {
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
         st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond
     )
+}
+
+/// Returns current Unix time in seconds for adaptive memory/baseline records.
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+/// Returns current Unix time in milliseconds for adaptive session timing.
+pub fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(u64::MAX as u128) as u64)
+        .unwrap_or(0)
 }
 
 /// Generates a compact unique session identifier from timestamp + PID + counter.

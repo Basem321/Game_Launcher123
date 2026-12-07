@@ -98,6 +98,8 @@ fn main() {
             guard_commands::guard_metrics,
             guard_commands::guard_stop,
             guard_commands::guard_start,
+            guard_commands::guard_restore_offender,
+            guard_commands::guard_protect_app,
             guard_commands::get_guard_profile,
             guard_commands::set_guard_profile,
             voice_commands::start_voice_recognition,

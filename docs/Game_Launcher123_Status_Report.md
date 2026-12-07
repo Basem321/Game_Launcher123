@@ -134,6 +134,20 @@
 - **N-16 — `search_steam_matches`:** **متحقق (أمر خلفي متوافق للخلفية)** (`search_steam_matches` مسجّل في `crates/launcher-ui/src/main.rs` كـ `async fn` ويغلف `search_steam_matches_sync` المستخدمة داخليًا في `search_media_matches_sync`، بينما واجهة JS تستدعي `search_media_matches`؛ الإبقاء عليه لا يسبب خطأً ويحفظ التوافق الخلفي).
 - **N-17 — الـ UX:** **معلّق بقرار للمالك** (سُجّل في `docs/BUILD_REPORTS/PENDING_APPROVALS.md` قرار مقارنة سلوك عجلة الـ Collections والـ sub-wheel/paging بين واجهة Rust وواجهة C#).
 
+### 6.1) Adaptive Bandwidth Guard (A-01 … A-10)
+
+- **A-01 — محرك adaptive داخل الـ service:** **اتصلح** (جلسة adaptive تبدأ/تنتهي مع جلسة الـ Guard، تعمل من watchdog كل 5 ثوانٍ عبر `engine.adaptive_tick()`، وكل قرار/تنفيذ داخل `guard-service`؛ `crates/guard-service/src/adaptive/` و`engine/adaptive_engine.rs` و`engine/adaptive_actuate.rs`). الاختبارات: `adaptive::integration_tests::simulated_session_restores_innocent_keeps_guilty_and_empties_the_journal` و`engine::session::apply_failure_tests::*`.
+- **A-02 — الإشارات:** **اتصلح** (RTT للـ gateway/internet/game كل ثانية مع median آخر 5، وETW 3s/10s tx/rx مع UDPv4/v6، وprobes للـ foreground/audio/tunnel/route/DNS/AC/service/session؛ مقياس غير موثوق = لا إجراء). الاختبارات: `adaptive::signals::tests::*` و`adaptive::baseline::tests::*`.
+- **A-03 — الاستثناءات:** **اتصلح** (`ProtectedList` أولًا، ثم VPN/tunnel/audio/foreground/services/other-session/security/unverifiable؛ المتصفح لا يُعلّق إلا بـ `network.mojom.NetworkService`). الاختبارات: `adaptive::exclusions_tests::*` وproperty test `adaptive::candidates::tests::deny_vpn_and_game_processes_never_surface_as_candidates`.
+- **A-04 — اللانشر TCP فقط:** **اتصلح** (`Permission.tcp_only`، `Candidate.tcp_only`، `AdaptiveCommand::Throttle{tcp_only}`، و`IPProtocolMatchCondition=1` في NetQoS؛ لا تعليق للانشر وUDP اللعبة لا يُلمس). الاختبارات: `adaptive::flows::tests::game_is_separated_and_launcher_is_tcp_only` و`adaptive::controller_tests::launcher_gets_tcp_only_throttle_and_is_never_suspended`.
+- **A-05 — الـ journal والـ rollback:** **اتصلح** (`TuningRegistry`/`CoreParking` مع `action_id`، `#[serde(default)]` للتوافق القديم، journal قبل أي mutation، rollback LIFO، رجوع فوري عند فشل التطبيق). الاختبارات: `radial_core::guard::journal::tests::*` و`adaptive::integration_tests::*`.
+- **A-06 — بوابة القياس:** **اتصلح (معطّلة افتراضيًا)** (DSCP 46/8 و`TcpAckFrequency=1` و`CPMINCORES=100` على AC فقط بعد ≥3 تشغيلات عشوائية و≥10% تحسّن p95 في `tuning_gate.json`؛ ملف تالف = كل التحسينات معطلة). الاختبارات: `adaptive::tuning::tests::*` و`adaptive::experiment::tests::*`. القياس الحي معلّق في `PENDING_APPROVALS.md` و`ADAPTIVE_CALIBRATION.md`؛ لا يوجد ادعاء تحسّن بأرقام.
+- **A-07 — IPC والـ agent:** **اتصلح** (`ProtectApp{exe}` و`RestoreOffender{id}` فقط، تحقق طول/أحرف/رفض PID، وwhitelist الـ agent بالظبط). الاختبارات: `radial_ipc::wire_tests::*` و`guard_agent::agent_pipe_server::tests::agent_relays_only_user_facing_requests`.
+- **A-08 — واجهة الـ Guard:** **اتصلح خلف `features.guard_controls`** (أوامر `guard_restore_offender`/`guard_protect_app` مع رفض عند تعطيل الـ flag؛ عرض الإجراءات النشطة وRTT والـ baseline والسبب الخارجي والتحسينات المقيّدة وإشعار أول تعليق في `guard-panel.js`). الاختبارات: `launcher_ui::guard_commands::tests::adaptive_controls_require_the_feature_flag`.
+- **A-09 — سكربتات المعايرة:** **جاهزة، لم تُشغّل** (`adaptive-rtt.ps1`، `adaptive-load.ps1`، `adaptive-calibrate.ps1`، `adaptive-tuning-ab.ps1`، و`scripts/admin/calibrate-tuning.ps1`). لا admin/live/anti-cheat تم تشغيله؛ كل ذلك مسجّل في `PENDING_APPROVALS.md` والنتائج ستُكتب في `ADAPTIVE_CALIBRATION.md`.
+- **A-10 — حد 300 سطر:** **اتصلح** (تقسيم `cleaner.rs` و`candidate.rs` و`folder_scan.rs` و`resolver.rs` و`media_pipeline_test.rs` و`mutation.rs` و`spin_sequence_tests.rs` و`exclusions.rs`؛ `tools/check-line-limits.ps1` يرجع PASS).
+
+
 ---
 
 ## 7) اللي اتقرا في الجولة دي والجولات السابقة
@@ -158,13 +172,13 @@
 - `cargo test --workspace`: نجح (`150 passed, 0 failed, 0 ignored`: `guard-agent` 20، `guard-cli` 1، `guard-service` 49، `launcher-ui` 13، `radial-core` 40، `radial-discovery` 15، `radial-ipc` 8، `radial-media` 4).
 
 ### بعد التعديل (Final Verification)
-- `powershell -ExecutionPolicy Bypass -File .\tools\gen-codemap.ps1`: نجح (`Generated CODEMAP with 115 C# and 146 Rust files`).
+- `powershell -ExecutionPolicy Bypass -File .\tools\gen-codemap.ps1`: نجح (`Generated CODEMAP with 115 C# and 185 Rust files`).
 - `powershell -ExecutionPolicy Bypass -File .\tools\check-line-limits.ps1`: نجح (`PASS: All Rust and non-vendored JS files under crates/ are <= 299 lines`).
 - `dotnet build -c Release`: نجح (`0 Warning(s)`, `0 Error(s)`).
 - `dotnet test -c Release --no-build`: نجح (`260 passed, 0 failed, 0 skipped, Total: 260`).
 - `cargo clippy --workspace --all-targets -- -D warnings`: نجح (`exit 0`, `0` تحذيرات).
-- `cargo test --workspace --release`: نجح (`170 passed, 0 failed, 0 ignored`: `guard-agent` 22، `guard-cli` 1، `guard-service` 55، `launcher-ui` 19، `radial-core` 42، `radial-discovery` 16، `radial-ipc` 10، `radial-media` 5).
-- `cargo fmt --all -- --check`: فشل (`exit 1` — فروقات تنسيق موجودة مسبقًا في ملفات Rust).
+- `cargo test --workspace --release`: نجح (`237 passed, 0 failed, 0 ignored`: `guard-agent` 22، `guard-cli` 1، `guard-service` 119، `launcher-ui` 20، `radial-core` 43، `radial-discovery` 16، `radial-ipc` 11، `radial-media` 5).
+- `cargo fmt --all -- --check`: نجح (`exit 0` بعد `cargo fmt --all`، صفر فروقات).
 
 ## 10) الفحوص الحية المعلّقة (تحتاج موافقة/تشغيل المالك)
 
@@ -172,4 +186,7 @@
 2. **فحوص `P2-LIVE-01` و`P9-LIVE-01` و`docs/BUILD_REPORTS/LIVE_CHECKLIST.md`** (صلاحيات Admin + جلسة تفاعلية): تثبيت خدمة `RadialGuard` والتحقق من `sc.exe` وETW وNamed Pipes (`radial_guard`, `radial_guard_events`, `radial_guard_agent`) واختبار عدم قدرة مستخدم عادي على خطف pipe (`pipe squatting`).
 3. **`scripts/user/throttle-ab.ps1`** (جلسة مستخدم + لعبة غير محمية بـ kernel anti-cheat): قياس A/B لـ ping وPrivate Working Set وCPU مع Guard ON مقابل Guard OFF.
 4. **اختبار التوافق مع VALORANT / Riot Vanguard**: محظور تشغيله تلقائيًا؛ يتطلب اختبارًا يدويًا صريحًا وموافقة المالك.
-5. **قرارات المنتج المعلّقة في `docs/BUILD_REPORTS/PENDING_APPROVALS.md`**: `N-04` (auto-update)، `N-08` (قواعد/أوزان scoring)، `N-09` (`check_graphics_dll`)، `N-10` (`AddUserProtected`/`AddUserThrottle` من UI/CLI)، `N-17` (عجلة Collections في Rust مقابل C#)، و`BLOCKED-SECRETS` (تدوير المفاتيح عند المالك فقط).
+5. **`scripts/user/adaptive-calibrate.ps1` و`adaptive-rtt.ps1` و`adaptive-load.ps1`** (جلسة مستخدم + حمل شبكة خارجي): قياس RTT/gateway/game مع ومن غير الحمل ومع ومن غير الـ controller؛ لم تُشغّل بعد (A-LIVE-01).
+6. **`scripts/user/adaptive-tuning-ab.ps1` + `scripts/admin/calibrate-tuning.ps1`** (Admin لتعديل registry/power/QoS وكتابة `tuning_gate.json`): A/B عشوائي متعدد التشغيلات لكل مرشّح؛ لم يُشغّل بعد (A-LIVE-02)، والتحسينات معطّلة افتراضيًا.
+7. **A-LIVE-03**: rollback شامل بعد جلسة عادية وبعد crash محاكى (QoS/registry/power/journal) عبر `scripts/elevated/verify-all.ps1`؛ لم يُشغّل بعد.
+8. **قرارات المنتج المعلّقة في `docs/BUILD_REPORTS/PENDING_APPROVALS.md`**: `N-04` (auto-update)، `N-08` (قواعد/أوزان scoring)، `N-09` (`check_graphics_dll`)، `N-10` (`AddUserProtected`/`AddUserThrottle` من UI/CLI)، `N-17` (عجلة Collections في Rust مقابل C#)، و`BLOCKED-SECRETS` (تدوير المفاتيح عند المالك فقط).

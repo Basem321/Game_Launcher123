@@ -1,6 +1,10 @@
 //! ETW per-process network bandwidth + ICMP ping monitor + bufferbloat analyzer.
 
 mod lifecycle;
+mod probes;
+mod process_probe;
+mod rates;
+mod sampler;
 mod session;
 
 use lifecycle::TelemetryDemand;
@@ -19,6 +23,8 @@ pub struct TelemetrySnapshot {
     pub baseline_ping_ms: Option<f64>,
     pub diagnosis: Option<String>,
     pub suggestion: Option<String>,
+    /// Adaptive inputs measured only while a session is active.
+    pub adaptive: crate::adaptive::signals::SessionSignals,
 }
 
 enum TelemetryCommand {
@@ -50,12 +56,24 @@ pub struct TelemetryHandle {
 
 impl TelemetryHandle {
     /// Starts an idle lifecycle worker; ETW and ICMP begin only when demanded.
-    pub fn start(log_path: PathBuf, active_game_exe: Arc<Mutex<Option<String>>>) -> Self {
+    pub fn start(
+        log_path: PathBuf,
+        active_game_exe: Arc<Mutex<Option<String>>>,
+        internet_target: [u8; 4],
+        game_target: Option<[u8; 4]>,
+    ) -> Self {
         let (sender, receiver) = mpsc::channel();
         let snapshot = Arc::new(Mutex::new(TelemetrySnapshot::default()));
         let worker_snapshot = Arc::clone(&snapshot);
         let worker = thread::spawn(move || {
-            run_lifecycle(receiver, worker_snapshot, log_path, active_game_exe);
+            run_lifecycle(
+                receiver,
+                worker_snapshot,
+                log_path,
+                active_game_exe,
+                internet_target,
+                game_target,
+            );
         });
         Self {
             control: TelemetryControl { sender, snapshot },
@@ -80,6 +98,8 @@ fn run_lifecycle(
     snapshot: Arc<Mutex<TelemetrySnapshot>>,
     log_path: PathBuf,
     active_game_exe: Arc<Mutex<Option<String>>>,
+    internet_target: [u8; 4],
+    game_target: Option<[u8; 4]>,
 ) {
     let epoch = Instant::now();
     let mut demand = TelemetryDemand::default();
@@ -104,6 +124,8 @@ fn run_lifecycle(
                 log_path.clone(),
                 Arc::clone(&active_game_exe),
                 Arc::clone(&snapshot),
+                internet_target,
+                game_target,
             ));
         } else if !demand.should_run(now_ms) {
             if let Some(active) = session.take() {

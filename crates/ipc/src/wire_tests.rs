@@ -66,7 +66,47 @@ fn response_variants_round_trip() {
 fn older_status_payloads_default_to_no_warnings() {
     let old = r#"{"type":"Status","active":false,"profile":null,"game_pid":null,"game_exe":null,"changes":[],"rollback_pending":false}"#;
     let response: Response = serde_json::from_str(old).unwrap();
-    assert!(matches!(response, Response::Status { warnings, .. } if warnings.is_empty()));
+    assert!(
+        matches!(response, Response::Status { warnings, adaptive, .. } if warnings.is_empty() && adaptive.is_none())
+    );
+}
+
+#[test]
+fn protect_and_restore_requests_are_whitelisted_and_validated() {
+    assert!(Request::ProtectApp {
+        exe: "sync.exe".into()
+    }
+    .validate()
+    .is_ok());
+    assert!(Request::ProtectApp {
+        exe: r"C:\Apps\sync.exe".into()
+    }
+    .validate()
+    .is_err());
+    assert!(Request::RestoreOffender {
+        id: "adaptive-1".into()
+    }
+    .validate()
+    .is_ok());
+    for id in [String::new(), "a b".into(), "a/b".into(), "x".repeat(65)] {
+        assert!(Request::RestoreOffender { id }.validate().is_err());
+    }
+
+    for (value, message) in [
+        (
+            serde_json::json!({"v": 1, "type": "ProtectApp", "exe": "sync.exe", "path": "C:/sync.exe"}),
+            "unknown request field",
+        ),
+        (
+            serde_json::json!({"v": 1, "type": "RestoreOffender", "id": "adaptive-1", "exe": "sync.exe"}),
+            "unknown request field",
+        ),
+    ] {
+        let mut cursor = Cursor::new(encode_frame(&value).unwrap());
+        let error = read_request_frame(&mut cursor).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains(message));
+    }
 }
 
 #[test]

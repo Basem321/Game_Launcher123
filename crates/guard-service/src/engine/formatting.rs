@@ -13,7 +13,11 @@ pub(super) fn summarize_change(c: &JournalChange) -> String {
             value, original, ..
         } => format!("reg:{value} (orig={original:?})"),
         JournalChange::ProcessSuspended { pid, exe, .. } => format!("suspend:{exe} (pid={pid})"),
-        JournalChange::QosPolicy { name } => format!("qos:{name}"),
+        JournalChange::QosPolicy { name, .. } => format!("qos:{name}"),
+        JournalChange::TuningRegistry { value, .. } => format!("tuning-reg:{value}"),
+        JournalChange::CoreParking { original, .. } => {
+            format!("core-parking (orig={original:?})")
+        }
     }
 }
 

@@ -3,6 +3,7 @@ use super::*;
 impl GuardEngine {
     /// Executes LIFO rollback of `active_journal` and removes `journal.json` on completion.
     pub fn rollback_active(&mut self) -> Vec<String> {
+        self.finish_adaptive_session();
         let Some(mut journal) = self.active_journal.take() else {
             if let Some(telemetry) = &self.telemetry {
                 telemetry.set_session_active(false);
@@ -47,7 +48,17 @@ impl GuardEngine {
             JournalChange::ProcessSuspended {
                 pid, start_time, ..
             } => process::resume_pid(*pid, *start_time),
-            JournalChange::QosPolicy { name } => qos::remove_throttle(name),
+            JournalChange::QosPolicy { name, .. } => qos::remove_throttle(name),
+            JournalChange::TuningRegistry {
+                key,
+                value,
+                original,
+                ..
+            } => registry::set_or_restore_hklm_dword(key, value, *original, false),
+            JournalChange::CoreParking { original, .. } => match original {
+                Some(value) => power::write_core_parking_ac(*value).map(|_| ()),
+                None => Ok(()),
+            },
             JournalChange::Registry {
                 key,
                 value,

@@ -1,4 +1,6 @@
 // ETW session implementation, started only while telemetry is demanded.
+use super::rates::NetBytes;
+use super::sampler::{self, SamplerConfig};
 use super::TelemetrySnapshot;
 use crate::paths::log_msg;
 use ferrisetw::parser::Parser;
@@ -6,25 +8,16 @@ use ferrisetw::provider::Provider;
 use ferrisetw::schema_locator::SchemaLocator;
 use ferrisetw::trace::UserTrace;
 use ferrisetw::EventRecord;
-use radial_core::guard::analyze_bufferbloat;
-use radial_ipc::ProcessBps;
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
-use windows::Win32::NetworkManagement::IpHelper::{
-    IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY,
-};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-};
+
 const TRACE_NAME: &str = "RadialGuardETW";
 const KERNEL_NETWORK_GUID: &str = "7dd42a49-5329-4832-8dfd-43d979153a88";
+
 pub(super) struct TelemetrySession {
     stop: Arc<AtomicBool>,
     trace: Option<UserTrace>,
@@ -37,22 +30,24 @@ impl TelemetrySession {
         log_path: PathBuf,
         active_game_exe: Arc<Mutex<Option<String>>>,
         snapshot: Arc<Mutex<TelemetrySnapshot>>,
+        internet_target: [u8; 4],
+        game_target: Option<[u8; 4]>,
     ) -> Self {
         // Clean up any orphaned ETW session from a previous crash (M0 finding).
         let _ = Command::new("logman.exe")
             .args(["stop", TRACE_NAME, "-ets"])
             .output();
 
-        let byte_map: Arc<Mutex<HashMap<u32, (u64, u64)>>> = Arc::new(Mutex::new(HashMap::new()));
+        let byte_map: Arc<Mutex<HashMap<u32, NetBytes>>> = Arc::new(Mutex::new(HashMap::new()));
         let byte_map_cb = Arc::clone(&byte_map);
 
         let provider = Provider::by_guid(KERNEL_NETWORK_GUID)
             .add_callback(
                 move |record: &EventRecord, schema_locator: &SchemaLocator| {
-                    let eid = record.event_id();
-                    if !matches!(eid, 10 | 11 | 26 | 27 | 42 | 43) {
+                    // TCP v4/v6: 10/11 and 42/43. UDP v4: 26/27. UDP v6: 58/59 [VERIFY].
+                    let Some(transport) = classify_event(record.event_id()) else {
                         return;
-                    }
+                    };
                     let Ok(schema) = schema_locator.event_schema(record) else {
                         return;
                     };
@@ -66,11 +61,20 @@ impl TelemetrySession {
                         .try_parse::<u32>("PID")
                         .unwrap_or_else(|_| record.process_id());
                     let mut map = byte_map_cb.lock().unwrap();
-                    let entry = map.entry(pid).or_insert((0, 0));
-                    if matches!(eid, 10 | 26 | 42) {
-                        entry.0 = entry.0.saturating_add(u64::from(size));
-                    } else {
-                        entry.1 = entry.1.saturating_add(u64::from(size));
+                    let entry = map.entry(pid).or_default();
+                    match transport {
+                        Transport::TcpRx => {
+                            entry.tcp_rx = entry.tcp_rx.saturating_add(u64::from(size))
+                        }
+                        Transport::TcpTx => {
+                            entry.tcp_tx = entry.tcp_tx.saturating_add(u64::from(size))
+                        }
+                        Transport::UdpRx => {
+                            entry.udp_rx = entry.udp_rx.saturating_add(u64::from(size))
+                        }
+                        Transport::UdpTx => {
+                            entry.udp_tx = entry.udp_tx.saturating_add(u64::from(size))
+                        }
                     }
                 },
             )
@@ -91,65 +95,17 @@ impl TelemetrySession {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_bg = Arc::clone(&stop);
         let snap_bg = Arc::clone(&snapshot);
-        let sampler_log_path = log_path.clone();
-
         let sampler = thread::spawn(move || {
-            let mut session_baseline: Option<f64> = None;
-            while !stop_bg.load(Ordering::Relaxed) {
-                thread::sleep(Duration::from_secs(1));
-                if stop_bg.load(Ordering::Relaxed) {
-                    break;
-                }
-
-                let drained: HashMap<u32, (u64, u64)> = {
-                    let mut guard = byte_map.lock().unwrap();
-                    std::mem::take(&mut *guard)
-                };
-
-                let proc_names = snapshot_proc_names();
-                let mut rows: Vec<(u32, String, u64, u64)> = drained
-                    .into_iter()
-                    .filter(|(_, (tx, rx))| *tx > 0 || *rx > 0)
-                    .map(|(pid, (tx, rx))| {
-                        let exe = proc_names
-                            .get(&pid)
-                            .cloned()
-                            .unwrap_or_else(|| format!("pid:{pid}"));
-                        (pid, exe, rx.saturating_mul(8), tx.saturating_mul(8))
-                    })
-                    .collect();
-
-                rows.sort_by_key(|a| std::cmp::Reverse(a.2 + a.3));
-                rows.truncate(12);
-
-                let ping_ms = icmp_ping_ms([1, 1, 1, 1], &sampler_log_path)
-                    .or_else(|| icmp_ping_ms([8, 8, 8, 8], &sampler_log_path));
-                if let Some(p) = ping_ms {
-                    session_baseline = Some(session_baseline.map_or(p, |b| b.min(p)));
-                }
-
-                let baseline = session_baseline;
-
-                let game_exe = active_game_exe.lock().unwrap().clone();
-                let analysis = analyze_bufferbloat(baseline, ping_ms, &rows, game_exe.as_deref());
-
-                let per_process_bps = rows
-                    .into_iter()
-                    .map(|(pid, exe, rx_bps, tx_bps)| ProcessBps {
-                        pid,
-                        exe,
-                        rx_bps,
-                        tx_bps,
-                    })
-                    .collect();
-
-                let mut snap = snap_bg.lock().unwrap();
-                snap.per_process_bps = per_process_bps;
-                snap.ping_ms = ping_ms;
-                snap.baseline_ping_ms = baseline;
-                snap.diagnosis = Some(analysis.diagnosis);
-                snap.suggestion = analysis.suggestion;
-            }
+            sampler::run_sampler(
+                stop_bg,
+                byte_map,
+                snap_bg,
+                active_game_exe,
+                SamplerConfig {
+                    internet_target,
+                    game_target,
+                },
+            );
         });
 
         Self {
@@ -169,88 +125,34 @@ impl TelemetrySession {
         }
     }
 }
-fn icmp_ping_ms(ipv4: [u8; 4], log_path: &std::path::Path) -> Option<f64> {
-    log_msg(
-        log_path,
-        &format!(
-            "TELEMETRY ICMP_PROBE {}.{}.{}.{}",
-            ipv4[0], ipv4[1], ipv4[2], ipv4[3]
-        ),
-    );
-    let handle = unsafe { IcmpCreateFile() }.ok()?;
-    struct IcmpGuard(HANDLE);
-    impl Drop for IcmpGuard {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = IcmpCloseHandle(self.0);
-            }
-        }
-    }
-    let _g = IcmpGuard(handle);
 
-    let send_data = [0x61u8; 32];
-    let reply_size = std::mem::size_of::<ICMP_ECHO_REPLY>() + send_data.len() + 16;
-    let mut reply_buf = vec![0u8; reply_size];
-    let dest_addr = u32::from_le_bytes(ipv4);
+enum Transport {
+    TcpRx,
+    TcpTx,
+    UdpRx,
+    UdpTx,
+}
 
-    let count = unsafe {
-        IcmpSendEcho(
-            handle,
-            dest_addr,
-            send_data.as_ptr() as *const c_void,
-            send_data.len() as u16,
-            None,
-            reply_buf.as_mut_ptr() as *mut c_void,
-            reply_size as u32,
-            1000,
-        )
-    };
-    if count == 0 {
-        return None;
-    }
-    let reply = unsafe { &*(reply_buf.as_ptr() as *const ICMP_ECHO_REPLY) };
-    if reply.Status == 0 {
-        Some(f64::from(reply.RoundTripTime))
-    } else {
-        None
+fn classify_event(event_id: u16) -> Option<Transport> {
+    match event_id {
+        10 | 42 => Some(Transport::TcpRx),
+        11 | 43 => Some(Transport::TcpTx),
+        26 | 58 => Some(Transport::UdpRx),
+        27 | 59 => Some(Transport::UdpTx),
+        _ => None,
     }
 }
 
-fn snapshot_proc_names() -> HashMap<u32, String> {
-    let mut map = HashMap::new();
-    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
-        return map;
-    };
-    if snap == INVALID_HANDLE_VALUE {
-        return map;
-    }
-    struct SnapGuard(HANDLE);
-    impl Drop for SnapGuard {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = CloseHandle(self.0);
-            }
-        }
-    }
-    let _g = SnapGuard(snap);
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let mut entry = PROCESSENTRY32W {
-        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-        ..Default::default()
-    };
-    if unsafe { Process32FirstW(snap, &mut entry) }.is_ok() {
-        loop {
-            let len = entry
-                .szExeFile
-                .iter()
-                .position(|&c| c == 0)
-                .unwrap_or(entry.szExeFile.len());
-            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-            map.insert(entry.th32ProcessID, name);
-            if unsafe { Process32NextW(snap, &mut entry) }.is_err() {
-                break;
-            }
-        }
+    #[test]
+    fn etw_event_ids_split_tcp_and_udp() {
+        assert!(matches!(classify_event(10), Some(Transport::TcpRx)));
+        assert!(matches!(classify_event(43), Some(Transport::TcpTx)));
+        assert!(matches!(classify_event(26), Some(Transport::UdpRx)));
+        assert!(matches!(classify_event(59), Some(Transport::UdpTx)));
+        assert!(classify_event(12).is_none());
     }
-    map
 }

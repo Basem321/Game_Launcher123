@@ -156,6 +156,7 @@ impl GuardEngine {
                             pid: cand_pid,
                             exe: target.clone(),
                             start_time,
+                            action_id: String::new(),
                         };
                         if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
                             notes.push(format!(
@@ -187,6 +188,7 @@ impl GuardEngine {
                 } => {
                     let pre = JournalChange::QosPolicy {
                         name: policy_name.clone(),
+                        action_id: String::new(),
                     };
                     if let Err(e) = self.push_and_sync(&mut journal, pre.clone()) {
                         notes.push(format!("qos {target} skipped: journal write failed: {e}"));
@@ -237,6 +239,8 @@ impl GuardEngine {
         self.active_journal = Some(journal);
         self.agent_last_seen = Some(Instant::now());
         self.session_started = Some(Instant::now());
+        self.adaptive_session_started_unix_ms = crate::paths::unix_now_ms();
+        self.start_adaptive_session();
         if let Some(telemetry) = &self.telemetry {
             telemetry.set_session_active(true);
         }

@@ -163,6 +163,8 @@ fn is_client_allowed(req: &Request) -> bool {
             | Request::Status
             | Request::DryRun { .. }
             | Request::GetMetrics
+            | Request::ProtectApp { .. }
+            | Request::RestoreOffender { .. }
     )
 }
 
@@ -239,6 +241,12 @@ mod tests {
         assert!(is_client_allowed(&Request::GameStarted {
             exe_hint: "game.exe".into(),
             profile: "balanced".into()
+        }));
+        assert!(is_client_allowed(&Request::ProtectApp {
+            exe: "sync.exe".into()
+        }));
+        assert!(is_client_allowed(&Request::RestoreOffender {
+            id: "adaptive-1".into()
         }));
 
         assert!(!is_client_allowed(&Request::Recover));

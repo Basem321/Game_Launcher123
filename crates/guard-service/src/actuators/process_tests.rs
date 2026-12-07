@@ -1,4 +1,6 @@
+use super::suspend::is_gone_process_error;
 use super::*;
+use windows::Win32::Foundation::ERROR_INVALID_PARAMETER;
 
 #[test]
 fn find_game_pid_normalizes_names_and_prefers_the_newest_instance() {
