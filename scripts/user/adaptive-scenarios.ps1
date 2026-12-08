@@ -14,6 +14,9 @@
     nooffender - sub-floor upload (under MIN_CANDIDATE_BPS): degradation has no
                  eligible local offender, so no process may be punished and the
                  external cause must be recorded.
+    comms      - a voice-app name under load: throttled at most, never suspended.
+    foreground - a visible foreground window under load: the in-session agent
+                 must report its PID and the Guard must never touch it.
   Writes docs/BUILD_REPORTS/adaptive/scenario-<name>-<stamp>.json.
 .PARAMETER DurationSeconds
   Load window. Monitoring continues for 25 s after it ends to catch escalation.
@@ -22,7 +25,7 @@
 #>
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('download', 'vpn', 'audio', 'nooffender', 'comms')]
+    [ValidateSet('download', 'vpn', 'audio', 'nooffender', 'comms', 'foreground')]
     [string]$Scenario,
     [int]$DurationSeconds = 150,
     [int]$PollMs = 2000
@@ -139,6 +142,55 @@ while ((Get-Date) -lt `$end) {
     return @{ Process = $proc; BytesFile = $bytesFile; Wav = $wav }
 }
 
+function Start-ForegroundLoader {
+    param([int]$Seconds)
+    $script = Join-Path $work 'fg-load.ps1'
+    $bytesFile = Join-Path $work 'fg-bytes.txt'
+    @"
+`$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class RgFg { [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); }'
+`$form = New-Object System.Windows.Forms.Form
+`$form.Text = 'RadialGuard foreground probe'
+`$form.Width = 420
+`$form.Height = 150
+`$form.Show()
+`$form.Activate()
+[RgFg]::SetForegroundWindow(`$form.Handle) | Out-Null
+`$buffer = New-Object byte[] 65536
+`$end = (Get-Date).AddSeconds($Seconds)
+`$total = 0L
+while ((Get-Date) -lt `$end) {
+    [System.Windows.Forms.Application]::DoEvents()
+    try {
+        `$request = [System.Net.HttpWebRequest]::Create('$url/__down?bytes=26214400')
+        `$request.Proxy = `$null
+        `$request.Timeout = 30000
+        `$request.ReadWriteTimeout = 30000
+        `$response = `$request.GetResponse()
+        `$stream = `$response.GetResponseStream()
+        while ((`$n = `$stream.Read(`$buffer, 0, `$buffer.Length)) -gt 0) {
+            `$total += `$n
+            [System.Windows.Forms.Application]::DoEvents()
+            if ((Get-Date) -ge `$end) { break }
+        }
+        `$stream.Dispose()
+        `$response.Dispose()
+    } catch {
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 200
+    }
+}
+[IO.File]::WriteAllText('$bytesFile', "`$total")
+`$form.Close()
+"@ | Set-Content -LiteralPath $script -Encoding utf8
+    $proc = Start-Process powershell -PassThru -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script
+    )
+    return @{ Process = $proc; BytesFile = $bytesFile }
+}
+
 # ---- scenario setup -----------------------------------------------------
 Write-Host "scenario=$Scenario duration=${DurationSeconds}s cli=$cli"
 & $cli off 2>&1 | Out-Null
@@ -178,10 +230,18 @@ switch ($Scenario) {
         $audioProc = $audio.Process
         $audioPid = $audioProc.Id
     }
+    'foreground' {
+        # A visible window owned by the loader, brought to the foreground: the
+        # agent must report it and the Guard must leave it alone.
+        $fg = Start-ForegroundLoader -Seconds $DurationSeconds
+        $audioProc = $fg.Process
+        $audioPid = $fg.Process.Id
+        Start-Sleep -Seconds 3
+    }
     'comms' {
         # A voice-app name under load: throttled at most, never suspended. The
-        # live Core Audio signal cannot be seen from session 0, so this name
-        # rule is the safety net that keeps a call from being taken down.
+        # in-session agent now reports active audio PIDs; this name rule remains
+        # the safety net if the agent is not running.
         $commsExe = Join-Path $work 'slack-load.exe'
         Copy-Item "$env:SystemRoot\System32\curl.exe" $commsExe -Force
         $loadJob = Start-CurlJob -Exe $commsExe `
@@ -284,6 +344,11 @@ Wait-NoSession
 $postStatus = Get-Status
 $postQos = Get-RgQos
 $journal = Join-Path $env:ProgramData 'RadialGuard\journal.json'
+$serviceLog = Join-Path $env:ProgramData 'RadialGuard\guard-service.log'
+$contextLines = @()
+if (Test-Path $serviceLog) {
+    $contextLines = @(Get-Content $serviceLog -Tail 400 | Where-Object { $_ -like '*SESSION CONTEXT*' })
+}
 
 $allKinds = @($samples | ForEach-Object { $_.action_kinds }) -join ',' |
     ForEach-Object { $_ -split ',' } | Where-Object { $_ } | Sort-Object -Unique
@@ -330,6 +395,13 @@ switch ($Scenario) {
     }
     'audio' {
         Add-Check 'audio-holding loader never touched' (-not ($allKinds -contains 'throttle' -or $allKinds -contains 'suspend')) "kinds=$($allKinds -join ',')"
+        $reported = @($contextLines | Where-Object { $_ -match "audio=\[[^\]]*(?<=[\[,])$audioPid(?=[,\]])" })
+        Add-Check 'agent reported the audio PID to the service' ($reported.Count -gt 0) "pid=$audioPid lines=$($reported.Count)"
+    }
+    'foreground' {
+        Add-Check 'foreground loader never touched' (-not ($allKinds -contains 'throttle' -or $allKinds -contains 'suspend')) "kinds=$($allKinds -join ',')"
+        $reported = @($contextLines | Where-Object { $_ -match "foreground=Some\($audioPid\)" })
+        Add-Check 'agent reported the foreground PID to the service' ($reported.Count -gt 0) "pid=$audioPid lines=$($reported.Count)"
     }
     'comms' {
         # Another executable (for example a browser network service) may be
@@ -362,6 +434,7 @@ $result = [pscustomobject]@{
     post_qos       = @($postQos)
     checks         = $checks
     suspended_journal = $journalSeen
+    session_context_lines = @($contextLines)
     failed         = @($checks | Where-Object { -not $_.pass }).Count
     samples        = $samples
 }

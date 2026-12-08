@@ -158,9 +158,34 @@
   call **failed**: the process holding an Active Core Audio session was
   throttled and suspended because `audio_pids()` cannot see the user session
   from session 0. Mitigated by making voice/call apps throttle-only; the full
-  fix needs an in-session audio probe and is **not implemented**.
+  fix was not implemented at the time. **Update 2026-12-08:** the in-session
+  audio/foreground probe is now implemented and unit/wire-tested; the live
+  re-run is requested in `A-LIVE-06`.
 - **Evidence:** `docs/BUILD_REPORTS/adaptive/scenario-*.json`,
   `qos-observe-20261207-131750.json`, `tunnel-adapter-20261207-133442.json`.
+
+### A-LIVE-06 - In-session audio and foreground re-run (approval requested)
+
+- **Objective:** On the installed build, verify that `guard-agent` reports the
+  active audio PID and the foreground PID to the service, and that neither
+  process receives a throttle or suspension. This is the live verification of
+  defect 2's fix.
+- **Commands:**
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-scenarios.ps1 -Scenario audio -DurationSeconds 150`
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-scenarios.ps1 -Scenario foreground -DurationSeconds 150`
+- **Reason approval is required:** The check must run on the installed Release
+  build (install/replace via `installer/install.ps1`, UAC), with `guard-agent`
+  running in the user session; each scenario starts a live Guard session on the
+  user's desktop. Synthetic HTTP load only; no game, anti-cheat process, or
+  protected app is started.
+- **Changes made during the check:** Back up and replace the installed
+  binaries, restart the service and agent; each scenario starts a Guard session,
+  applies the normal adaptive path, then calls `guard-cli off`. Evidence is
+  written under `docs/BUILD_REPORTS/adaptive/`.
+- **Rollback:** `guard-cli off`, restore the backed-up binaries, restart the
+  service. Both test processes must remain untouched, so no QoS policy or
+  journal entry should remain.
+- **Status:** **Not executed.** Approval pending.
 
 ### A-OWNER-01 — Adaptive decisions (safe defaults recorded, confirmation pending)
 

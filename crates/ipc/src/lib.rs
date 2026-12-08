@@ -6,6 +6,8 @@ use std::io::{self, Read, Write};
 
 mod events;
 pub use events::{GuardEvent, GuardEventEnvelope};
+#[cfg(windows)]
+pub mod session_context;
 mod wire;
 pub use wire::{AdaptiveActionReport, AdaptiveDecision, AdaptiveReport, ProcessBps};
 #[cfg(windows)]
@@ -18,6 +20,8 @@ pub const AGENT_PIPE_NAME: &str = r"\\.\pipe\RadialGuardAgent";
 pub const EVENTS_PIPE_NAME: &str = r"\\.\pipe\RadialGuardEvents";
 pub const PROTOCOL_VERSION: u8 = 1;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
+/// Hard cap on the PIDs one `SessionContext` report may carry.
+pub const MAX_SESSION_PIDS: usize = 64;
 const MAX_EXE_NAME_BYTES: usize = 260;
 const MAX_PROFILE_NAME_BYTES: usize = 64;
 const MAX_THROTTLE_KBPS: u32 = 1_000_000;
@@ -74,6 +78,18 @@ pub enum Request {
     RecoverForceClear,
     GetMetrics,
     AgentHeartbeat,
+    /// User-session signals the service cannot read from session 0.
+    ///
+    /// Sent by `guard-agent` only while a session is active. The service accepts
+    /// these PIDs as *exclusions only*: they can protect a process from adaptive
+    /// actions and are never used to target one, and the client's session is
+    /// verified from the pipe, not from the payload.
+    SessionContext {
+        #[serde(default)]
+        active_audio_pids: Vec<u32>,
+        #[serde(default)]
+        foreground_pid: Option<u32>,
+    },
 }
 
 impl Request {
@@ -109,6 +125,14 @@ impl Request {
         if let Self::AddUserThrottle { kbps, .. } = self {
             if !(1..=MAX_THROTTLE_KBPS).contains(kbps) {
                 return Err("kbps must be between 1 and 1000000");
+            }
+        }
+        if let Self::SessionContext {
+            active_audio_pids, ..
+        } = self
+        {
+            if active_audio_pids.len() > MAX_SESSION_PIDS {
+                return Err("active_audio_pids exceeds the 64 PID cap");
             }
         }
         Ok(())
@@ -149,6 +173,7 @@ pub fn read_request_frame<R: Read>(reader: &mut R) -> io::Result<RequestEnvelope
         Some("AddUserThrottle") => &["v", "type", "exe", "kbps"],
         Some("ProtectApp") => &["v", "type", "exe"],
         Some("RestoreOffender") => &["v", "type", "id"],
+        Some("SessionContext") => &["v", "type", "active_audio_pids", "foreground_pid"],
         _ => &["v", "type"],
     };
     if let Some(field) = object

@@ -32,6 +32,7 @@ impl TelemetrySession {
         snapshot: Arc<Mutex<TelemetrySnapshot>>,
         internet_target: [u8; 4],
         game_target: Option<[u8; 4]>,
+        session_feed: Arc<crate::session_feed::SessionFeed>,
     ) -> Self {
         // Clean up any orphaned ETW session from a previous crash (M0 finding).
         let _ = Command::new("logman.exe")
@@ -105,6 +106,7 @@ impl TelemetrySession {
                     internet_target,
                     game_target,
                 },
+                session_feed,
             );
         });
 

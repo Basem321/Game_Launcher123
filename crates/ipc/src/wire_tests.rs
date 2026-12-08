@@ -168,3 +168,62 @@ fn request_frame_rejects_unknown_fields() {
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().contains("unknown request field"));
 }
+
+#[test]
+fn session_context_round_trips_with_audio_and_foreground() {
+    let request = Request::SessionContext {
+        active_audio_pids: vec![120, 4520],
+        foreground_pid: Some(9988),
+    };
+    request.validate().unwrap();
+    let frame = encode_frame(&RequestEnvelope::new(request.clone())).unwrap();
+    let decoded: RequestEnvelope = read_frame(&mut std::io::Cursor::new(frame)).unwrap();
+    assert_eq!(decoded.kind, request);
+}
+
+#[test]
+fn session_context_accepts_an_empty_report() {
+    let request = Request::SessionContext {
+        active_audio_pids: Vec::new(),
+        foreground_pid: None,
+    };
+    request.validate().unwrap();
+    let mut cursor = std::io::Cursor::new(encode_frame(&RequestEnvelope::new(request)).unwrap());
+    assert!(read_request_frame(&mut cursor).is_ok());
+}
+
+#[test]
+fn session_context_rejects_more_than_the_pid_cap() {
+    let too_many = vec![100u32; radial_ipc_max_pids() + 1];
+    let request = Request::SessionContext {
+        active_audio_pids: too_many,
+        foreground_pid: None,
+    };
+    let error = request.validate().unwrap_err();
+    assert!(error.contains("64"));
+}
+
+#[test]
+fn session_context_rejects_unknown_fields_and_bad_types() {
+    // The client may not claim a session id either; it is derived from the pipe.
+    let extra = br#"{"v":1,"type":"SessionContext","active_audio_pids":[12],"foreground_pid":5,"session_id":7}"#;
+    let mut cursor = std::io::Cursor::new(prefixed(extra));
+    assert!(read_request_frame(&mut cursor)
+        .unwrap_err()
+        .to_string()
+        .contains("unknown request field"));
+
+    let wrong = br#"{"v":1,"type":"SessionContext","active_audio_pids":"12","foreground_pid":5}"#;
+    let mut cursor = std::io::Cursor::new(prefixed(wrong));
+    assert!(read_request_frame(&mut cursor).is_err());
+}
+
+fn radial_ipc_max_pids() -> usize {
+    crate::MAX_SESSION_PIDS
+}
+
+fn prefixed(payload: &[u8]) -> Vec<u8> {
+    let mut buf = (payload.len() as u32).to_le_bytes().to_vec();
+    buf.extend_from_slice(payload);
+    buf
+}

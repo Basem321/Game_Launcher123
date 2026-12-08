@@ -154,7 +154,8 @@ fn enforce_configured_profile(request: Request, profile: &str) -> Request {
 }
 
 /// Requests the user-session agent may relay to the SYSTEM service. Privileged
-/// maintenance and mutation requests stay service-only.
+/// maintenance and mutation requests stay service-only, and `SessionContext`
+/// stays agent-only: a launcher client must never spoof the in-session signals.
 fn is_client_allowed(req: &Request) -> bool {
     matches!(
         req,
@@ -259,6 +260,10 @@ mod tests {
             kbps: 64
         }));
         assert!(!is_client_allowed(&Request::AgentHeartbeat));
+        assert!(!is_client_allowed(&Request::SessionContext {
+            active_audio_pids: vec![120],
+            foreground_pid: Some(9988)
+        }));
     }
 
     #[test]

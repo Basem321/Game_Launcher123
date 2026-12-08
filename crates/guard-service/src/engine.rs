@@ -184,6 +184,10 @@ impl GuardEngine {
             Request::Recover => recovery::recover(self),
             Request::RecoverForceClear => recovery::force_clear(self),
             Request::GetMetrics => self.metrics_response(),
+            Request::SessionContext { .. } => Response::Error {
+                code: "BAD_REQUEST".into(),
+                msg: "SessionContext is handled by the pipe layer".into(),
+            },
             Request::AgentHeartbeat => {
                 self.agent_last_seen = Some(Instant::now());
                 Response::Ack {

@@ -2,6 +2,7 @@
 
 mod actuators;
 mod adaptive;
+mod agent_context;
 mod config;
 mod engine;
 mod event_hub;
@@ -9,6 +10,7 @@ mod events_pipe;
 mod kernel_process;
 mod paths;
 mod pipe_server;
+mod session_feed;
 mod telemetry;
 
 use engine::GuardEngine;
@@ -139,11 +141,13 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
         process_id: None,
     })?;
 
+    let session_feed = session_feed::SessionFeed::shared();
     let telem = telemetry::TelemetryHandle::start(
         log_path.clone(),
         active_game_exe,
         ping_target,
         game_ping_target,
+        Arc::clone(&session_feed),
     );
     engine.lock().unwrap().set_telemetry(telem.control());
     let etw_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
@@ -181,7 +185,13 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     log_msg(&log_path, "RadialGuard service RUNNING");
-    pipe_server::run_pipe_loop(engine.clone(), stop_event, off_signal, etw_error);
+    pipe_server::run_pipe_loop(
+        engine.clone(),
+        stop_event,
+        off_signal,
+        etw_error,
+        session_feed,
+    );
     watchdog_stop.store(true, Ordering::Relaxed);
     let _ = watchdog.join();
     let _ = events_pipe_handle.join();

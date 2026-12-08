@@ -30,6 +30,7 @@ pub fn run_pipe_loop(
     stop_event: HANDLE,
     off_signal: Arc<AtomicBool>,
     etw_error: Arc<Mutex<Option<String>>>,
+    session_feed: Arc<crate::session_feed::SessionFeed>,
 ) {
     let (sddl, log_path, status_paths, status_warnings) = {
         let guard = engine.lock().unwrap();
@@ -58,6 +59,7 @@ pub fn run_pipe_loop(
                 &status_paths,
                 &status_warnings,
                 &etw_error,
+                &session_feed,
             );
         },
     );
@@ -71,6 +73,7 @@ fn handle_client(
     status_paths: &crate::paths::GuardPaths,
     status_warnings: &[String],
     etw_error: &Arc<Mutex<Option<String>>>,
+    session_feed: &Arc<crate::session_feed::SessionFeed>,
 ) {
     let (install_dir, log_path) = {
         let guard = engine.lock().unwrap();
@@ -152,6 +155,18 @@ fn handle_client(
         } else if matches!(&env.kind, Request::Off) {
             off_signal.store(true, Ordering::Release);
             engine.lock().unwrap().handle(env.kind)
+        } else if let Request::SessionContext {
+            active_audio_pids,
+            foreground_pid,
+        } = &env.kind
+        {
+            crate::agent_context::ingest_session_context(
+                client_pid,
+                active_audio_pids,
+                *foreground_pid,
+                session_feed,
+                &log_path,
+            )
         } else if request_requires_elevation(&env.kind) {
             match client_is_elevated(client_pid) {
                 Ok(true) => engine.lock().unwrap().handle(env.kind),

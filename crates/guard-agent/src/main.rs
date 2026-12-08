@@ -7,6 +7,7 @@ mod library;
 mod nt_path;
 mod pipe_client;
 mod scorer;
+mod session_report;
 mod tray;
 
 use detector::AgentStatus;
@@ -42,10 +43,12 @@ fn main() {
     let pipe_server = agent_pipe_server::spawn(Arc::clone(&stop), Arc::clone(&status));
     let heartbeat = pipe_client::spawn_heartbeat(Arc::clone(&stop));
     let handle = detector::spawn_detector(Arc::clone(&stop), Arc::clone(&status), profile.clone());
+    let context = session_report::spawn(Arc::clone(&stop), Arc::clone(&status));
     let _ = tray::run_tray(status, profile);
     stop.store(true, Ordering::Relaxed);
     handle.stop();
     let _ = pipe_server.join();
+    let _ = context.join();
 
     // No agent means no event-driven detector; never leave Guard active
     // without a process that can turn it off when the game exits.

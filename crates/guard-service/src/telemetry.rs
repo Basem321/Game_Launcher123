@@ -3,6 +3,7 @@
 mod lifecycle;
 mod probes;
 mod process_probe;
+pub(crate) use process_probe::active_console_session;
 mod rates;
 mod sampler;
 mod session;
@@ -61,6 +62,7 @@ impl TelemetryHandle {
         active_game_exe: Arc<Mutex<Option<String>>>,
         internet_target: [u8; 4],
         game_target: Option<[u8; 4]>,
+        session_feed: Arc<crate::session_feed::SessionFeed>,
     ) -> Self {
         let (sender, receiver) = mpsc::channel();
         let snapshot = Arc::new(Mutex::new(TelemetrySnapshot::default()));
@@ -73,6 +75,7 @@ impl TelemetryHandle {
                 active_game_exe,
                 internet_target,
                 game_target,
+                session_feed,
             );
         });
         Self {
@@ -100,6 +103,7 @@ fn run_lifecycle(
     active_game_exe: Arc<Mutex<Option<String>>>,
     internet_target: [u8; 4],
     game_target: Option<[u8; 4]>,
+    session_feed: Arc<crate::session_feed::SessionFeed>,
 ) {
     let epoch = Instant::now();
     let mut demand = TelemetryDemand::default();
@@ -126,6 +130,7 @@ fn run_lifecycle(
                 Arc::clone(&snapshot),
                 internet_target,
                 game_target,
+                Arc::clone(&session_feed),
             ));
         } else if !demand.should_run(now_ms) {
             if let Some(active) = session.take() {

@@ -10,8 +10,10 @@ so every tuning candidate remains disabled.
 A second pass on the same day ran the remaining safe scenarios (guilty
 download, VPN/tunnel, active voice call, external congestion) and found two real
 defects, both fixed or mitigated: ETW transmit/receive were swapped, and the Core
-Audio session signal is invisible to a session-0 service. See the
-"Safe scenario batch" section below.
+Audio session signal is invisible to a session-0 service. The second defect now
+has a full fix (the in-session agent probe) that is implemented and covered by
+unit/wire tests; its live audio and foreground re-run is pending owner approval.
+See the "Safe scenario batch" section below.
 
 Date: 2026-12-07
 Spec: `Adaptive_Bandwidth_Guard_Prompt_v3.md`, Section 8.
@@ -166,7 +168,8 @@ default and are not authorized by this report.
 | Guilty download | **Passed** - throttle -> suspension -> keep. |
 | Launcher TCP during game UDP | Not executed live; game process intentionally avoided. |
 | VPN/tunnel carrying all load | **Passed** - tunnel-named owner untouched; active tunnel adapter stands Guard down. |
-| Concurrent voice call | **Failed (defect 2)** - suspended despite an active audio session; comms apps are now throttle-only. |
+| Concurrent voice call | **Failed (defect 2)** in the first batch; comms apps are now throttle-only, and the in-session probe fix is implemented (live re-run pending `A-LIVE-06`). |
+| Foreground app causing load | Probe implemented and asserted by the `foreground` scenario; live run pending `A-LIVE-06`. |
 | External ISP/Wi-Fi cause | **Passed** - zero actions plus a recorded external cause. |
 | Session end and simulated crash | **Passed 18/18** on the installed final build. |
 | Kernel anti-cheat game (`A-LIVE-04`) | Blocked by default; not executed. |
@@ -208,7 +211,7 @@ map now follows the provider: `10/42` = `TcpIp/DataSent` -> tx, `11/43` =
 Covered by `etw_event_ids_split_tcp_and_udp` and
 `a_download_is_receive_heavy_not_transmit_heavy`.
 
-### Defect 2 - Core Audio exclusion is invisible to the service (mitigated, open)
+### Defect 2 - Core Audio exclusion is invisible to the service (fix implemented, live re-run pending)
 
 The voice-call run started a process holding an **Active** Core Audio session
 (verified independently through `IAudioSessionManager2`) and pulling ~32 MB. The
@@ -225,10 +228,25 @@ must not be taken down on the strength of an unverifiable signal. Verified live
 by `scenario-comms-20261207-132835.json` (throttled at 541 ms, never suspended)
 and by `voice_and_call_apps_are_throttled_but_never_suspended`.
 
-Still open: making `has_audio` real needs an in-session probe that reports active
-audio PIDs to the service; the audio API cannot be queried across sessions from
-session 0. Until then an audio app that is **not** on the comms list can still be
-suspended.
+Fix implemented (2026-12-08): `guard-agent` now reads the interactive session's
+Core Audio sessions and foreground window and reports them over
+`Request::SessionContext`. The service verifies the client image and derives its
+session from the pipe, accepts only the active console session, expires reports
+after 5 s, and uses the PIDs as exclusion inputs only. A fresh report replaces
+the session-0 probe, so an audio app that is not on the comms list can no longer
+be suspended while it holds an active render session. The agent sends on change
+and at most every 3 s during a session, sends one empty reset at session end, and
+stays silent while idle.
+
+Tests: `radial_ipc::session_context::tests::*`,
+`radial_ipc::wire_tests::session_context_*`,
+`guard_service::session_feed::tests::*`,
+`guard_service::agent_context::tests::*` (fail-closed rejection), and
+`guard_agent::session_report::tests::*` (send policy and PID sanitation).
+
+The live audio and foreground scenarios now assert the `SESSION CONTEXT` log
+line. They have **not** been re-run on an installed build; that re-run is
+requested in `A-LIVE-06` and requires owner approval.
 
 ### External congestion with no local offender
 
@@ -265,7 +283,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-rtt.ps1 `
 powershell -ExecutionPolicy Bypass -File .\scripts\admin\live-ab.ps1 `
   -Candidates tcp_ack -Rounds 5 -DurationSeconds 60 -ResetGate
 
-# Safe scenarios (user; download | vpn | audio | nooffender | comms)
+# Safe scenarios (user; download | vpn | audio | nooffender | comms | foreground)
 powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-scenarios.ps1 `
   -Scenario download -DurationSeconds 150
 
@@ -294,8 +312,9 @@ adds three results: the download ladder now reaches suspension and measured a
 active tunnel adapter are both left alone; and sustained degradation with no
 eligible offender now produces no action **and** an explicit external-cause
 note. The one failure is the voice-call scenario: the Core Audio signal cannot be
-read from session 0, so comms apps are throttled but never suspended until an
-in-session probe exists.
+read from session 0, so comms apps were throttled but never suspended. The
+in-session agent probe that fixes this is implemented and unit/wire-tested; the
+live audio and foreground re-run remains pending owner approval (`A-LIVE-06`).
 
 Every tuning candidate either regressed or was unmeasurable. Tuning stays off,
 the gate is absent, and the rollback path is verified on the installed build.

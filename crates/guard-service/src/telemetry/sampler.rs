@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -36,6 +36,7 @@ pub(super) fn run_sampler(
     snapshot: Arc<Mutex<TelemetrySnapshot>>,
     active_game_exe: Arc<Mutex<Option<String>>>,
     config: SamplerConfig,
+    session_feed: Arc<crate::session_feed::SessionFeed>,
 ) {
     let mut history = RateHistory::new(BPS_AVG_SECS);
     let mut gateway_window = MedianWindow::new(RTT_MEDIAN_WINDOW);
@@ -79,14 +80,27 @@ pub(super) fn run_sampler(
             session_baseline = Some(session_baseline.map_or(ping, |base| base.min(ping)));
         }
 
-        let foreground = probes::foreground_pid();
-        let audio = probes::audio_pids();
+        // Session-0 isolation: this service cannot see the interactive session's
+        // audio sessions or foreground window, so a fresh agent report replaces
+        // the local probe entirely. An empty report means the user's desktop has
+        // no foreground window or audio session; it must not fall back to the
+        // service desktop, whose window belongs to session 0.
+        let active_session = process_probe::active_console_session();
+        let agent_context = session_feed.snapshot(Some(active_session), Instant::now());
+        let (foreground, audio) = match &agent_context {
+            Some(context) => (
+                context.foreground_pid,
+                context.audio_pids.iter().copied().collect::<HashSet<u32>>(),
+            ),
+            None => (
+                probes::foreground_pid(),
+                probes::audio_pids().into_iter().collect(),
+            ),
+        };
         if service_ticks == 0 {
             services = process_probe::service_pids();
         }
         service_ticks = (service_ticks + 1) % SERVICE_REFRESH_TICKS;
-        let active_session = process_probe::active_console_session();
-
         let mut status: Vec<ProcessBps> = drained
             .iter()
             .filter(|(_, bytes)| bytes.total() > 0)

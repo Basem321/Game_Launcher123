@@ -48,18 +48,49 @@ closed.
 - Per-process ETW byte rates over 3 s and 10 s windows, including UDPv4 and
   UDPv6, with process identity (`start_time` + image path) verified before any
   action.
-- Probes for foreground owner, audio sessions, tunnel/VPN adapters, default
-  route changes, DNS ownership, anti-cheat/security tools, service identity,
-  and active console session.
+- Probes for tunnel/VPN adapters, default route changes, DNS ownership,
+  anti-cheat/security tools, service identity, and active console session.
+- Foreground owner and active audio sessions are read by `guard-agent` in the
+  interactive session and reported to the service. The service's own
+  `GetForegroundWindow` and Core Audio enumeration run in session 0 and see the
+  wrong desktop, so they are only a fallback when no fresh agent report exists.
 - A persisted idle baseline under `%ProgramData%\RadialGuard\` is trusted for a
   later session when it is younger than 24 hours; otherwise the first session
   measures only.
 
+### In-session context (agent → service)
+
+`Request::SessionContext` carries `active_audio_pids` (only
+`AudioSessionStateActive` render sessions, at most 64 PIDs) and one optional
+`foreground_pid`. The agent samples once per second while a Guard session is
+active, sends immediately on change and at most every 3 s otherwise, sends one
+empty report when the session ends, and sends nothing while idle.
+
+The service applies four gates before a report can affect a decision:
+
+1. The client must be `guard-agent.exe` under the installed RadialGuard
+   directory; every pipe client already has to pass that path check.
+2. The logon session is derived from the pipe (`ProcessIdToSessionId`), and the
+   payload has no session field at all. It must equal
+   `WTSGetActiveConsoleSessionId`.
+3. PIDs at or below 4 are dropped, duplicates are removed, and the list is
+   capped at 64.
+4. The report expires after 5 s. A stale or foreign-session report protects
+   nothing.
+
+A fresh report **replaces** the session-0 probe for these two signals. An empty
+report means the user's desktop has no foreground window or active audio
+session; the service does not fall back to its own session-0 window. The PIDs
+are exclusion inputs only: they can prevent a throttle or suspension and are
+never used to target a process. Reports are logged as `SESSION CONTEXT` lines
+for calibration evidence.
+
 ### Exclusions (deny list always wins)
 
-`ProtectedList` remains authoritative. Also excluded: VPN/tunnel owners, audio
-sessions, the foreground owner, services, other sessions, security tools, and
-processes whose identity cannot be verified. The shipped tunnel-owner list is
+`ProtectedList` remains authoritative. Also excluded: VPN/tunnel owners, active
+audio sessions (local or freshly reported by the agent), the foreground owner,
+services, other sessions, security tools, and processes whose identity cannot be
+verified. The shipped tunnel-owner list is
 `assets/data/tunnel_processes.json`, backed by generic tunnel/TAP/Wintun adapter
 detection. Browsers are throttled only as a
 whole process and suspended only when the command line proves the
