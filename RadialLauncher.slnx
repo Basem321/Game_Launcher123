@@ -1,6 +1,0 @@
-<Solution>
-  <Folder Name="/tests/">
-    <Project Path="tests/RadialLauncher.Tests/RadialLauncher.Tests.csproj" />
-  </Folder>
-  <Project Path="RadialLauncher.csproj" />
-</Solution>
