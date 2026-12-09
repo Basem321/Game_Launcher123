@@ -1,4 +1,4 @@
-import { PAGE_SIZE, currentPageGames, dom, invoke, sfx, state } from "./modules/state.js";
+import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./modules/state.js";
 import { applyUiTheme, applyWheelStyle } from "./modules/theme.js";
 import { applyAutoCollection, buildAutoCollections, sortedGames } from "./modules/collections.js";
 import { openTab, refreshGuardPanel } from "./modules/guard-panel.js";
@@ -131,9 +131,9 @@ document.getElementById("guardStopBtn").addEventListener("click", async () => {
   try { await invoke("guard_stop", {}); } catch {}
   refreshGuardPanel();
 });
-document.getElementById("fixBtn").addEventListener("click", () => openFixMatchModal(currentPageGames()[state.selected]));
+document.getElementById("fixBtn").addEventListener("click", () => openFixMatchModal(displayedDetailsGame()));
 document.getElementById("infoBtn").addEventListener("click", () => {
-  const game = currentPageGames()[state.selected];
+  const game = displayedDetailsGame();
   if (game) dom.descEl().textContent = `Target: ${game.LaunchTarget || game.ExePath} | ID: ${game.UniqueId}`;
 });
 document.getElementById("minBtn").addEventListener("click", () => invoke("window_control", { action: "minimize" }));
@@ -143,8 +143,15 @@ document.getElementById("closeBtn").addEventListener("click", () => {
   invoke("window_control", { action: "close" });
 });
 document.querySelectorAll(".nav-tab").forEach((button) => button.addEventListener("click", () => {
+  if (button.dataset.navAction) return;
   sfx("click");
   openTab(button.dataset.tab);
+}));
+document.querySelectorAll("[data-nav-action]").forEach((button) => button.addEventListener("click", () => {
+  sfx("click");
+  if (button.dataset.navAction === "collections") cycleCollection(1).catch(() => {});
+  else if (button.dataset.navAction === "wrapped") openWrapped();
+  else if (button.dataset.navAction === "timeline") openTimeline();
 }));
 dom.wheelSvg().addEventListener("wheel", (event) => {
   event.preventDefault();
@@ -198,6 +205,7 @@ window.addEventListener("keydown", async (event) => {
   const keyNum = Number(event.key);
   if (keyNum >= 1 && keyNum <= 9 && keyNum - 1 < currentPageGames().length) {
     state.selected = keyNum - 1;
+    state.hoveredIndex = null;
     renderWheel(wheelHandlers);
     launchSelected();
   }
@@ -249,6 +257,7 @@ async function initialize() {
     const [foundGames, cached, startupWheel] = await Promise.all([
       invoke("discover_games", {}), invoke("get_cached_media", {}), invoke("load_startup_wheel", {}).catch(() => null),
     ]);
+    state.libraryUpdatedAt = Date.now();
     for (const game of foundGames || []) state.games.push(game);
     Object.assign(state.mediaCache, cached || {});
     state.activeWheel = !startupWheel?.items?.length

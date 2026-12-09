@@ -1,4 +1,4 @@
-import { currentPageGames, dom, invoke, sfx, state } from "./state.js";
+import { displayedDetailsGame, dom, invoke, sfx, state } from "./state.js";
 import { applyWheelStyle, escapeHtml } from "./theme.js";
 import { refreshAutoCollections, sortedGames } from "./collections.js";
 import { requestMedia } from "./hero-media.js";
@@ -125,7 +125,7 @@ export async function saveModal(callbacks) {
       callbacks.renderWheel();
       callbacks.renderDetails();
     } else if (state.modalMode === "fix") {
-      const game = currentPageGames()[state.selected];
+      const game = displayedDetailsGame();
       const title = document.getElementById("fixTitle").value.trim();
       const provider = document.getElementById("fixProvider").value;
       const matchId = document.getElementById("fixMatchId").value.trim();

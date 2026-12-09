@@ -18,11 +18,11 @@ export function applyUiTheme(theme) {
   const openEase = Math.max(0.5, Math.min(8, Number(state.uiTheme.openEase) || 3));
   const animSpeed = Math.max(0.4, Math.min(3, Number(state.uiTheme.animSpeed) || 1));
   document.documentElement.style.setProperty("--wheel-open-ms", `${Math.round((280 / openEase) * (1 / animSpeed))}ms`);
-  applyAccent(state.uiTheme.accent || "#F33156");
+  applyAccent(state.uiTheme.accent || "#E11D48");
 }
 
 export function applyWheelStyle(wheel) {
-  const accent = state.themeOverride?.accent || wheel?.accent || state.uiTheme.accent || "#F33156";
+  const accent = state.themeOverride?.accent || wheel?.accent || state.uiTheme.accent || "#E11D48";
   applyAccent(accent);
   const center = String(wheel?.center || "close").toLowerCase();
   const title = document.getElementById("centerTitle");
@@ -53,8 +53,24 @@ export function escapeHtml(value) {
 }
 
 export function randomAccent() {
-  const palette = ["#F33156", "#38BDF8", "#A855F7", "#22C55E", "#F59E0B", "#EC4899"];
+  const palette = ["#E11D48", "#38BDF8", "#A855F7", "#22C55E", "#F59E0B", "#EC4899"];
   return palette[Math.floor(Math.random() * palette.length)];
+}
+
+/// Bottom status bar: real values only (discovered games, distinct provider
+/// sources, last successful scan time tracked in-session).
+export function updateStatusBar() {
+  const gamesEl = document.getElementById("statusGames");
+  const sourcesEl = document.getElementById("statusSources");
+  const updatedEl = document.getElementById("statusUpdated");
+  if (!gamesEl || !sourcesEl || !updatedEl) return;
+  const all = state.games.length ? state.games : state.visibleGames;
+  gamesEl.textContent = `${all.length} games discovered`;
+  const sources = new Set(all.map((g) => String(g?.Source || "").trim()).filter(Boolean));
+  sourcesEl.textContent = sources.size ? `${sources.size} sources connected` : "Local library";
+  updatedEl.textContent = state.libraryUpdatedAt
+    ? `Library updated ${new Date(state.libraryUpdatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+    : "Library loaded";
 }
 
 export function toMediaUrl(value) {

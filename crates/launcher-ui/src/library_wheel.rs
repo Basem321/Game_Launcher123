@@ -14,7 +14,7 @@ pub(super) fn load_startup_wheel_sync() -> Result<serde_json::Value, String> {
     if target.trim().is_empty() {
         let mut group = group_value("Games", "", "gamble", Vec::new());
         if let Some(object) = group.as_object_mut() {
-            object.insert("accent".into(), serde_json::json!("#F33156"));
+            object.insert("accent".into(), serde_json::json!("#E11D48"));
         }
         return Ok(group);
     }

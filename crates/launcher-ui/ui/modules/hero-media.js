@@ -1,9 +1,23 @@
-import { dom, invoke, selectedDetailsGame, state } from "./state.js";
+import { displayedDetailsGame, dom, invoke, state } from "./state.js";
 import { toMediaUrl } from "./theme.js";
 import { refreshAutoCollections } from "./collections.js";
 
 export function mediaFor(game) {
   return state.mediaCache[game.UniqueId] || state.mediaCache[game.Name] || {};
+}
+
+/// Strict artwork separation: the backdrop behind the wheel uses ONLY the
+/// wide Hero asset (remote HeroUrl or local hero artwork). Compact cover /
+/// poster images are never reused here; no Hero means the dark fallback.
+export function heroBackdropUrl(media, localHeroPath) {
+  return media?.HeroUrl || localHeroPath || "";
+}
+
+/// Strict artwork separation: wheel slices use ONLY compact cover artwork
+/// (CoverUrl, then PosterUrl). Wide Hero banners are never slice images;
+/// games without compact artwork keep the existing exe-icon fallback.
+export function wheelCoverUrl(media) {
+  return media?.CoverUrl || media?.PosterUrl || "";
 }
 
 export function setBackdrop(value) {
@@ -13,19 +27,38 @@ export function setBackdrop(value) {
   }
   if (url === state.currentBackdropUrl) return;
   state.currentBackdropUrl = url;
-  const front = document.getElementById(state.activeBackdrop === "A" ? "gameBackdropA" : "gameBackdropB");
+  const request = ++state.backdropRequest;
+  const layerA = document.getElementById("gameBackdropA");
+  const layerB = document.getElementById("gameBackdropB");
   if (!url) {
-    document.getElementById("gameBackdropA").style.opacity = "0";
-    document.getElementById("gameBackdropB").style.opacity = "0";
+    layerA.style.opacity = "0";
+    layerB.style.opacity = "0";
     return;
   }
-  const next = state.activeBackdrop === "A" ? "B" : "A";
-  const nextElement = document.getElementById(next === "A" ? "gameBackdropA" : "gameBackdropB");
-  const escaped = url.replace(/[\\"\n\r]/g, (ch) => `\\${ch}`);
-  nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.12), rgba(7,8,11,0.58)), url("${escaped}")`;
-  nextElement.style.opacity = "0.68";
-  front.style.opacity = "0";
-  state.activeBackdrop = next;
+  const apply = () => {
+    // Ignore stale loads: a newer hover/selection already superseded this one.
+    if (request !== state.backdropRequest) return;
+    const front = state.activeBackdrop === "A" ? layerA : layerB;
+    const next = state.activeBackdrop === "A" ? "B" : "A";
+    const nextElement = next === "A" ? layerA : layerB;
+    const escaped = url.replace(/[\\"\n\r]/g, (ch) => `\\${ch}`);
+    nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.12), rgba(7,8,11,0.58)), url("${escaped}")`;
+    nextElement.style.opacity = "0.68";
+    front.style.opacity = "0";
+    state.activeBackdrop = next;
+  };
+  const fail = () => {
+    if (request !== state.backdropRequest) return;
+    state.currentBackdropUrl = "";
+    layerA.style.opacity = "0";
+    layerB.style.opacity = "0";
+  };
+  // Preload before crossfading so rapid hover sweeps never flash a broken
+  // or half-decoded image; failures fall back to the dark background.
+  const probe = new Image();
+  probe.onload = apply;
+  probe.onerror = fail;
+  probe.src = url;
 }
 
 export function updateHero(game, media) {
@@ -77,12 +110,12 @@ export function requestMedia(game, force, callbacks) {
       refreshAutoCollections(true, callbacks.setPage);
       return;
     }
-    if (selectedDetailsGame()?.UniqueId === game.UniqueId) {
+    if (displayedDetailsGame()?.UniqueId === game.UniqueId) {
       callbacks.renderWheel();
       callbacks.renderDetails();
     }
   }).catch((error) => {
-    if (selectedDetailsGame()?.UniqueId === game.UniqueId) {
+    if (displayedDetailsGame()?.UniqueId === game.UniqueId) {
       dom.descEl().textContent = `Media lookup failed: ${String(error)}`;
     }
   }).finally(() => state.pendingMedia.delete(key));

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use windows::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
 
-pub const FALLBACK_ACCENT_HEX: &str = "#F33156";
+pub const FALLBACK_ACCENT_HEX: &str = "#E11D48";
 
 /// D9: Use extracted accent only when contrast against white (#FFFFFF) or dark surface meets >= 4.5:1.
 pub fn contrast_safe_accent(candidate_hex: &str, enabled: bool) -> String {

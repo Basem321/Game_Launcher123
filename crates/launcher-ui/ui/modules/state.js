@@ -23,8 +23,14 @@ export const state = {
   prefs: {},
   page: 0,
   selected: 0,
+  // Transient preview state: hovering a slice previews that game (details,
+  // backdrop, hub) without committing it as `selected`. Null = no hover.
+  hoveredIndex: null,
   hoveredFranchise: null,
   lastHovered: -1,
+  backdropRequest: 0,
+  preloadedHeroes: new Set(),
+  libraryUpdatedAt: null,
   lastHoverSoundAt: 0,
   hoverSound: "hover",
   uiTheme: {
@@ -75,5 +81,13 @@ export function currentPageGames() {
 
 export function selectedDetailsGame() {
   const parent = currentPageGames()[state.selected];
+  return state.hoveredFranchise?.parent === parent ? state.hoveredFranchise.child : parent;
+}
+
+/// Game whose details/backdrop are currently displayed: the hovered slice
+/// (or franchise child) when one is being previewed, otherwise the
+/// committed selection. Hover never mutates `state.selected`.
+export function displayedDetailsGame() {
+  const parent = currentPageGames()[state.hoveredIndex ?? state.selected];
   return state.hoveredFranchise?.parent === parent ? state.hoveredFranchise.child : parent;
 }

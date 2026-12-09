@@ -1,4 +1,4 @@
-import { PAGE_SIZE, currentPageGames, dom, invoke, sfx, state } from "./state.js";
+import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./state.js";
 import { applyWheelStyle } from "./theme.js";
 import { applyAutoCollection, refreshAutoCollections, sortedGames } from "./collections.js";
 import { renderDetails, renderWheel } from "./wheel-render.js";
@@ -13,6 +13,7 @@ export function setPage(next) {
   const pages = Math.max(1, Math.ceil(state.visibleGames.length / PAGE_SIZE));
   state.page = (next + pages) % pages;
   state.selected = 0;
+  state.hoveredIndex = null;
   state.hoveredFranchise = null;
   state.lastHovered = -1;
   renderWheel(wheelHandlers());
@@ -20,7 +21,10 @@ export function setPage(next) {
 }
 
 export async function launchSelected() {
-  const game = currentPageGames()[state.selected];
+  // Launches the currently displayed game (hover preview or keyboard
+  // selection); slice clicks commit selection first, so behavior for
+  // keyboard/center-hub activation is unchanged.
+  const game = displayedDetailsGame();
   if (!game) return;
   if (game.Wheel) {
     try { await openSubWheel(game.Wheel); }
@@ -49,7 +53,7 @@ export async function launchGame(game) {
     setTimeout(() => invoke("window_control", { action: "close" }).catch(() => {}), 130);
   } catch (error) {
     dom.descEl().textContent = `Could not launch ${game.Name}: ${String(error)}`;
-    button.textContent = "▶ Play";
+    button.textContent = "▶ Play Game";
   }
 }
 
@@ -62,6 +66,7 @@ export function stepSelection(delta) {
   const length = currentPageGames().length;
   if (!length) return;
   state.selected = (state.selected + delta + length) % length;
+  state.hoveredIndex = null;
   state.lastHovered = state.selected;
   sfx(state.hoverSound);
   renderWheel(wheelHandlers());
@@ -72,6 +77,7 @@ function animateWheel(target, durationSeconds) {
   const list = currentPageGames();
   if (list.length <= 1) {
     state.selected = target;
+    state.hoveredIndex = null;
     renderWheel(wheelHandlers());
     renderDetails(setPage);
     return Promise.resolve();
@@ -92,6 +98,7 @@ function animateWheel(target, durationSeconds) {
     wheelSvg.style.transition = "none";
     wheelSvg.style.transform = "rotate(0deg)";
     state.selected = target;
+    state.hoveredIndex = null;
     state.lastHovered = target;
     renderWheel(wheelHandlers());
     renderDetails(setPage);
@@ -120,6 +127,8 @@ export async function rescanLibrary() {
   try {
     const found = await invoke("discover_games", {});
     state.games.splice(0, state.games.length, ...(found || []));
+    state.libraryUpdatedAt = Date.now();
+    state.hoveredIndex = null;
     if (state.collectionBase.isLibraryHub || state.activeWheel.isLibraryHub) {
       state.collectionBase = { ...state.collectionBase, items: state.games, isLibraryHub: true };
       state.activeWheel = state.collectionBase;
