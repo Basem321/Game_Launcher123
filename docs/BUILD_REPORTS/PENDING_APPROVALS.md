@@ -59,6 +59,7 @@
   1. Require two signals by default (`in_discovered_library = +3`, `activation_threshold = 4`, configurable in `guard.json`).
   2. Allow single-signal activation (`activation_threshold = 3` in `guard.json`).
 - **Safe default implemented:** `in_discovered_library` is `+3` and `activation_threshold` defaults to `4` (configurable in `guard.json`).
+- **Status:** **Approved by owner (safe default kept) — 2026-12-09.**
 
 ## N-09 — Graphics DLL Inspection Without Game Handle (Product/Security Decision)
 
@@ -67,6 +68,7 @@
   1. Keep `check_graphics_dll = false` by default in `guard.json` (zero module snapshots on candidate processes unless explicitly opted in).
   2. Enable `check_graphics_dll = true` or replace with an ETW ImageLoad-based check in `guard-service`.
 - **Safe default implemented:** `check_graphics_dll` defaults to `false` in `guard.json`; Toolhelp module snapshots are skipped unless enabled.
+- **Status:** **Approved by owner (safe default kept) — 2026-12-09.**
 
 ## N-10 — `AddUserProtected` / `AddUserThrottle` in Launcher UI (Product/Security Decision)
 
@@ -75,11 +77,13 @@
   1. Keep `AddUserProtected`/`AddUserThrottle` restricted to `guard-cli` (and `manual_exes` in `guard.json`).
   2. Expose filename-only UI controls with an entry limit and allow them through `agent_pipe_server.rs`.
 - **Safe default implemented:** CLI-only (`agent_pipe_server.rs` continues to block `AddUserProtected`/`AddUserThrottle` from the UI).
+- **Status:** **Approved by owner (safe default kept) — 2026-12-09.**
 
 ## N-04 — Auto-Update Design Approval (Product/Security Decision)
 
 - **Question:** Approve the signing, channel, and rollback design in `docs/AUTO_UPDATE_DESIGN.md` before implementing any network binary download/execution.
 - **Safe default implemented:** Not implemented (`NOT DONE` per D10); design documented in `docs/AUTO_UPDATE_DESIGN.md`.
+- **Status:** **Approved by owner (safe default kept) — 2026-12-09.** Auto-update remains design-only.
 
 ## M-03 — NetQoS Outbound Throttle A/B Measurement (Live User Check)
 
@@ -116,11 +120,13 @@
 
 - **Question:** Verify whether the custom icon/logo assets used in the UI resemble any third-party trademark before public distribution.
 - **Safe default implemented:** Left unchanged; flagged for owner review.
+- **Status:** **Approved by owner (safe default kept) — 2026-12-09.**
 
 ## N-17 — Collections Wheel UX (Owner Decision)
 
 - **Question:** In the Rust Tauri UI, Collections are cycled/shown via wheel collections vs direct game slices on the main wheel in C#. Should the current Rust UX be kept or changed?
 - **Safe default implemented:** Kept current Rust UX unchanged.
+- **Status:** **Approved by owner (safe default kept) — 2026-12-09.**
 
 ## Adaptive Bandwidth Guard — Live Checks and Owner Decisions
 
@@ -261,6 +267,8 @@
 | First-suspension notification | Enabled in the Guard panel |
 | External ping target | `1.1.1.1`, configurable in service config |
 | `adaptive_memory.json` | Enabled, capped at 200 entries |
+
+- **Status:** **Approved by owner (safe default kept) — 2026-12-09.**
 
 ## Pipe Squatting Live Check (Non-Admin)
 
