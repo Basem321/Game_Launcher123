@@ -5,8 +5,8 @@
     "duration_seconds":  30,
     "load":  "upload",
     "url_base":  "https://speed.cloudflare.com",
-    "enable_command":  "\u0026 \u0027C:\\Users\\basem123\\Desktop\\RadialLauncher-fixed2\\scripts\\admin\\set-candidate.ps1\u0027 -Candidate tcp_ack -Action Enable",
-    "disable_command":  "\u0026 \u0027C:\\Users\\basem123\\Desktop\\RadialLauncher-fixed2\\scripts\\admin\\set-candidate.ps1\u0027 -Candidate tcp_ack -Action Disable",
+    "enable_command":  "\u0026 \u0027<repo>\\scripts\\admin\\set-candidate.ps1\u0027 -Candidate tcp_ack -Action Enable",
+    "disable_command":  "\u0026 \u0027<repo>\\scripts\\admin\\set-candidate.ps1\u0027 -Candidate tcp_ack -Action Disable",
     "summary":  [
                     {
                         "target":  "192.168.1.1",

@@ -180,15 +180,28 @@
 - `cargo test --workspace --release`: نجح (`269 passed, 0 failed, 0 ignored`: `guard-agent` 28، `guard-cli` 1، `guard-service` 135، `launcher-ui` 20، `radial-core` 43، `radial-discovery` 16، `radial-ipc` 21، `radial-media` 5).
 - `cargo fmt --all -- --check`: نجح (`exit 0` بعد `cargo fmt --all`، صفر فروقات).
 
-## 10) الفحوص الحية المعلّقة (تحتاج موافقة/تشغيل المالك)
+## 10) الفحوص الحية — الحالة الحقيقية (آخر مزامنة 2026-12-09)
 
-> تم تنفيذ `A-LIVE-05` (2026-12-07) و`A-LIVE-06` (2026-12-08)؛ النتائج في `ADAPTIVE_CALIBRATION.md` و`PENDING_APPROVALS.md`. القائمة أدناه تخص ما زال معلّقًا.
+> `A-LIVE-01/02/03/05/06` منفذة ونتائجها في `ADAPTIVE_CALIBRATION.md` و`PENDING_APPROVALS.md`.
+> `P9-LIVE-02` (الجزء الخاص بـ idle) وفحص pipe squatting نُفذا في 2026-12-09.
+> القائمة التالية هي ما زال معلّقًا فعلًا:
 
-1. **`scripts/elevated/verify-registry-key-create.ps1`** (صلاحيات Admin): اختبار إنشاء وحذف مفتاح `HKLM\SOFTWARE\RadialGuardTest\DeliveryOptimizationTest` والتحقق من عدم حذف المفتاح إذا كان فيه قيم أخرى.
-2. **فحوص `P2-LIVE-01` و`P9-LIVE-01` و`docs/BUILD_REPORTS/LIVE_CHECKLIST.md`** (صلاحيات Admin + جلسة تفاعلية): تثبيت خدمة `RadialGuard` والتحقق من `sc.exe` وETW وNamed Pipes (`radial_guard`, `radial_guard_events`, `radial_guard_agent`) واختبار عدم قدرة مستخدم عادي على خطف pipe (`pipe squatting`).
-3. **`scripts/user/throttle-ab.ps1`** (جلسة مستخدم + لعبة غير محمية بـ kernel anti-cheat): قياس A/B لـ ping وPrivate Working Set وCPU مع Guard ON مقابل Guard OFF.
-4. **اختبار التوافق مع VALORANT / Riot Vanguard**: محظور تشغيله تلقائيًا؛ يتطلب اختبارًا يدويًا صريحًا وموافقة المالك.
-5. **`scripts/user/adaptive-calibrate.ps1` و`adaptive-rtt.ps1` و`adaptive-load.ps1`** (جلسة مستخدم + حمل شبكة خارجي): قياس RTT/gateway/game مع ومن غير الحمل ومع ومن غير الـ controller؛ لم تُشغّل بعد (A-LIVE-01).
-6. **`scripts/user/adaptive-tuning-ab.ps1` + `scripts/admin/calibrate-tuning.ps1`** (Admin لتعديل registry/power/QoS وكتابة `tuning_gate.json`): A/B عشوائي متعدد التشغيلات لكل مرشّح؛ لم يُشغّل بعد (A-LIVE-02)، والتحسينات معطّلة افتراضيًا.
-7. **A-LIVE-03**: rollback شامل بعد جلسة عادية وبعد crash محاكى (QoS/registry/power/journal) عبر `scripts/elevated/verify-all.ps1`؛ لم يُشغّل بعد.
-8. **قرارات المنتج المعلّقة في `docs/BUILD_REPORTS/PENDING_APPROVALS.md`**: `N-04` (auto-update)، `N-08` (قواعد/أوزان scoring)، `N-09` (`check_graphics_dll`)، `N-10` (`AddUserProtected`/`AddUserThrottle` من UI/CLI)، `N-17` (عجلة Collections في Rust مقابل C#)، و`BLOCKED-SECRETS` (تدوير المفاتيح عند المالك فقط).
+| # | البند | الحالة | المطلوب |
+|---|---|---|---|
+| 1 | `P2-LIVE-01` — idle telemetry 120s | إثبات PASS بتاريخ 2026-12-02 على build أقدم | إعادة التشغيل على build الحالي (Admin) |
+| 2 | `P9-LIVE-01` — install + ETW + uninstall lock | جزئي 2026-12-02: service Running و`KernelProcess=False`؛ فرع uninstall-lock لم يُختبر | إعادة التشغيل على build الحالي (Admin) |
+| 3 | `N-01` — HKLM registry create/rollback | لم يُنفذ حيًا؛ مغطى باختبارات HKCU | `scripts/elevated/verify-registry-key-create.ps1` (Admin) |
+| 4 | `P9-LIVE-02` — A/B ping + memory أثناء gameplay | idle تم: **2.20 MB** Private WS، ping mean 74.8 ms | جلسة لعبة حقيقية + Guard ON/OFF |
+| 5 | `M-03` — throttle A/B | لم يُنفذ | `scripts/user/throttle-ab.ps1` مع لعبة غير محمية |
+| 6 | `P9-LIVE-03` — real-game session + Tauri click-through | لم يُنفذ | لعبة حقيقية + سطح مكتب تفاعلي |
+| 7 | `A-LIVE-04` — kernel anti-cheat | محظور افتراضيًا | موافقة صريحة + حساب disposable (اختياري) |
+| 8 | قرارات `N-04/N-08/N-09/N-10/N-15/N-17/A-OWNER-01` | افتراضات آمنة مطبقة | تأكيد المالك |
+| 9 | `BLOCKED-SECRETS` | لم تُدوّر | تدوير مفاتيح IGDB/SGDB عند المالك |
+| 10 | `P-05` — service hardening | اقتراح فقط | اختياري |
+
+**تم تنفيذه في 2026-12-09 بدون Admin:**
+- `P9-LIVE-02` idle: `guard-service` 0.92 MB + `guard-agent` 1.28 MB = **2.20 MB** Private Working Set (الهدف < 15 MB)، وTotal WS = 17.05 MB.
+- `Pipe squatting`: الثلاثة pipes (`RadialGuard` / `RadialGuardEvents` / `RadialGuardAgent`) رفضت instance ثانيًا من جلسة Medium integrity.
+- الإثباتات: `live/P9-LIVE-02-idle-20261209.json` و`live/pipe-squat-20261209-093754.json`.
+
+**ملاحظة:** `verify-all.ps1` و`p2-verify-idle-telemetry.ps1` يقرآن من `target\release`، لذلك يجب `cargo build --workspace --release` قبل جلسة الـ Admin. يمكن تشغيل الثلاثة بأمر واحد: `scripts/elevated/verify-pending.ps1`.

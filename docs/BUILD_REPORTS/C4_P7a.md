@@ -1,6 +1,6 @@
 # C4 / P7a — Design Extraction & Standalone Preview (Visual Gate)
 
-- **Status: LIVE-PENDING (HARD STOP)** — Extracted actual UI colors from C# sources into `assets/web/theme.css` and built standalone browser-ready `assets/web/preview.html`. Stopping at the P7a visual gate for user comparison against the running application before starting P7b (Tauri).
+- **Status: SUPERSEDED — P7a visual gate recorded as approved in `C4.md` §1.** Extracted actual UI colors from C# sources into `assets/web/theme.css` and built standalone browser-ready `assets/web/preview.html`. P7b (Tauri) was implemented after the gate; the live Tauri click-through check remains tracked in `LIVE_CHECKLIST.md` (P9-LIVE-03).
 - **Commits:** start `12ae3aa`; end `<pending commit>`; branch `build/all-phases`.
 - **Time:** 2026-12-02 12:04–12:08 Cairo.
 - **Environment:** Windows 11 Home Single Language (build 26300); `rustc 1.100.0`; `cargo 1.100.0`; `.NET 10.0.115`.
@@ -22,7 +22,7 @@
 | Item | Classification | Evidence |
 |---|---|---|
 | `assets/web/theme.css` | BUILT | Extracted directly from `WheelView.cs` (`neon` theme), `RadialWindow.cs`, `SettingsDialog.cs`, `BackgroundTransitionManager.cs`, and `hero.html`. |
-| `assets/web/preview.html` | LIVE-PENDING | Standalone browser preview covering 8-slice wheel, Guard pill, Guard settings tab, Dry-Run dialog, and Telemetry screen; awaits user visual comparison. |
+| `assets/web/preview.html` | APPROVED (per `C4.md`) | Standalone browser preview covering 8-slice wheel, Guard pill, Guard settings tab, Dry-Run dialog, and Telemetry screen. |
 
 ## Decisions used
 
@@ -30,7 +30,7 @@
 
 ## Approvals requested
 
-None (no elevated command). User visual approval of `assets/web/preview.html` is required before P7b.
+None (no elevated command). The visual approval is recorded in `C4.md`; the live Tauri click-through check is still P9-LIVE-03.
 
 ## Risks
 
@@ -38,4 +38,4 @@ None (no elevated command). User visual approval of `assets/web/preview.html` is
 
 ## Next entry condition
 
-**HARD STOP (P7a Visual Gate)**: User opens `assets/web/preview.html` in a browser, compares it with the running C# launcher, and confirms or sends color/layout adjustments before P7b begins.
+Completed: `C4.md` records the P7a gate as approved and documents the P7b implementation. The remaining live check is the Tauri transparent-window click-through in `LIVE_CHECKLIST.md` (P9-LIVE-03).

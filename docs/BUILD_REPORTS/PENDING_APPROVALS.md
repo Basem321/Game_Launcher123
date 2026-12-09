@@ -1,5 +1,8 @@
 # Pending Approvals
 
+> `docs/BUILD_REPORTS/live/` is gitignored; live evidence files stay local.
+> Tracked evidence is under `docs/BUILD_REPORTS/adaptive/` and the reports in this directory.
+
 ## P2-LIVE-01 — Two-minute idle telemetry measurement
 
 - **Objective:** Verify that the newly built `RadialGuard` service records zero `TELEMETRY ICMP_PROBE` entries during 120 seconds with Guard inactive and no metrics requests.
@@ -7,7 +10,10 @@
 - **Reason elevated execution is required:** The check temporarily replaces the installed service executable and stops/starts the Windows service.
 - **Changes made during the check:** The installed service binary is backed up, replaced with the Release build, and the service is restarted for the measurement. An evidence file is written under `docs/BUILD_REPORTS/live/`.
 - **Rollback:** The script restores the backed-up service executable, restores the service's original Running/Stopped state, and removes its temporary backup in `finally`.
-- **Status:** Not executed. No administrator command was run during P2.
+- **Status:** Evidence on file from 2026-12-02: **PASS**, `0` ICMP probe lines over
+  120 s (`docs/BUILD_REPORTS/live/P2_idle_telemetry_20261202-151034.txt`). That run
+  used the 2026-12-02 build. Re-run on the current Release build before final
+  sign-off; the script is unchanged.
 
 ## P9-LIVE-01 — Full elevated service, ETW demand-start, and uninstall-lock verification
 
@@ -16,7 +22,14 @@
 - **Reason elevated execution is required:** Installs/restarts the Windows service under `%ProgramFiles%\RadialGuard` and `%ProgramData%\RadialGuard` and queries kernel ETW sessions via `logman.exe`.
 - **Changes made during the check:** Installs/restarts `RadialGuard` and writes verification output to `docs/BUILD_REPORTS/live/verify-all.txt`.
 - **Rollback:** Run `powershell -ExecutionPolicy Bypass -File .\installer\uninstall.ps1` (or re-run `.\installer\install.ps1`).
-- **Status:** Not executed. No administrator command was run during C6.
+- **Status:** **Partially executed 2026-12-02.** `live/verify-all.txt` records
+  `Service Status: Running` and `RadialGuardKernelProcess running while idle: False`.
+  The uninstall-lock branch was skipped because `journal.json` did not exist, so that
+  branch is still unverified. Re-run on the current Release build. The script installs
+  from `target\release`, so run `cargo build --workspace --release` first.
+- **Combined runner:** `scripts/elevated/verify-pending.ps1` runs this check,
+  P2-LIVE-01, and N-01 in one elevated session and writes
+  `docs/BUILD_REPORTS/live/verify-pending-<stamp>.txt`.
 
 ## N-01 — HKLM Registry Key Create/Rollback Live Check (Admin)
 
@@ -61,6 +74,21 @@
 - **Objective:** Measure real ping/P95 jitter impact of NetQoS `ActiveStore` outbound throttling (`A`: Guard Off vs `B`: Guard On).
 - **Exact command:** `powershell -ExecutionPolicy Bypass -File .\scripts\user\throttle-ab.ps1`
 - **Status:** Not executed; script added at `scripts/user/throttle-ab.ps1`.
+
+## P9-LIVE-02 — User A/B ping and memory sample (non-admin)
+
+- **Objective:** Record ICMP latency and the Guard service/agent Private Working Set
+  without admin rights, and confirm the `< 15 MB` combined Private Working Set target.
+- **Commands:**
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\ping-ab.ps1 -Label baseline`
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\mem-sample.ps1 -Samples 5 -IntervalSeconds 2`
+- **Status:** **Idle portion executed 2026-12-09.** `guard-service` 0.92 MB +
+  `guard-agent` 1.28 MB = **2.20 MB** combined Private Working Set (target `< 15 MB`),
+  total Working Set 17.05 MB; ping 30 samples, mean 74.8 ms, P95 78 ms, 0% loss.
+  The ping value is a baseline snapshot; an earlier run on the same connection showed
+  a transient 129.4 ms mean.
+- **Pending:** Guard ON/OFF ping A/B during a real non-anti-cheat game, and memory
+  during gameplay. Evidence: `docs/BUILD_REPORTS/live/P9-LIVE-02-idle-20261209.json`.
 
 ## P-05 — Service Hardening Proposal (`sc sidtype` / `sc privs`, Optional Admin Action)
 
@@ -222,7 +250,11 @@
 | External ping target | `1.1.1.1`, configurable in service config |
 | `adaptive_memory.json` | Enabled, capped at 200 entries |
 
-## Pipe Squatting Live Check (Admin / Multi-Process)
+## Pipe Squatting Live Check (Non-Admin)
 
-- **Objective:** Verify on a live installed service that a non-admin user cannot create an additional instance of `\\.\pipe\RadialGuard` or `\\.\pipe\RadialGuardEvents` (`0x00120183` SDDL blocks `FILE_CREATE_PIPE_INSTANCE`).
+- **Objective:** Verify on a live installed service that a non-admin user cannot create an additional instance of `\\.\pipe\RadialGuard`, `\\.\pipe\RadialGuardEvents`, or `\\.\pipe\RadialGuardAgent` (`0x00120183` SDDL blocks `FILE_CREATE_PIPE_INSTANCE`).
+- **Status:** **Executed 2026-12-09 from a non-elevated (medium-integrity) session.**
+  All three pipes refused a second instance with `UnauthorizedAccessException`.
+  Evidence: `docs/BUILD_REPORTS/live/pipe-squat-20261209-093754.json`.
+- **Command:** `powershell -ExecutionPolicy Bypass -File .\scripts\user\verify-pipe-squat.ps1`
 - **Automated coverage:** `sddl_grants_explicit_rw_without_append_or_dac_and_blocks_extra_user_instances` in `crates/ipc/tests/pipe_server_test.rs`.
