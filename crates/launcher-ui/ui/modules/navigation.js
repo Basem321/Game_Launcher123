@@ -1,7 +1,6 @@
 import { PAGE_SIZE, currentPageGames, dom, invoke, sfx, state } from "./state.js";
 import { applyWheelStyle } from "./theme.js";
 import { applyAutoCollection, refreshAutoCollections, sortedGames } from "./collections.js";
-import { mascotStep, setupMascot } from "./mascot-bridge.js";
 import { renderDetails, renderWheel } from "./wheel-render.js";
 import { showItemMenu } from "./modals.js";
 import { openGamble as openGambleImpl, openTimeline as openTimelineImpl, openWrapped as openWrappedImpl } from "./synthetic-wheels.js";
@@ -18,7 +17,6 @@ export function setPage(next) {
   state.lastHovered = -1;
   renderWheel(wheelHandlers());
   renderDetails(setPage);
-  setupMascot();
 }
 
 export async function launchSelected() {
@@ -35,7 +33,6 @@ export async function launchSelected() {
 export async function launchGame(game) {
   if (!game) return;
   sfx("launch");
-  sfx("bye");
   window.RadialBridge.stopVideo();
   const button = document.getElementById("playBtn");
   button.textContent = "Launching…";
@@ -106,35 +103,10 @@ export async function surpriseMe() {
   const list = currentPageGames();
   if (!state.prefs.spinEnabled || list.length <= 1) return;
   sfx("dice");
-  sfx("surprise");
   const target = Math.floor(Math.random() * list.length);
-  const plan = await invoke("spin_wheel", { sliceCount: list.length, targetSlice: target, mascotReady: state.mascotReady })
+  const plan = await invoke("spin_wheel", { sliceCount: list.length, targetSlice: target })
     .catch(() => ({ targetSlice: target, totalDurationSeconds: 3.2 }));
-  const runWheel = () => animateWheel(plan.targetSlice, plan.totalDurationSeconds || 3.2);
-  if (!state.mascotReady || !state.prefs.mascotAnimationEnabled) {
-    await runWheel();
-    return;
-  }
-  let spinPromise = null;
-  let started = false;
-  state.spinImpactHandler = () => {
-    if (!started) { started = true; spinPromise = runWheel(); }
-  };
-  try {
-    await mascotStep("enter");
-    await mascotStep("reach");
-    await mascotStep("push");
-    if (!started) state.spinImpactHandler();
-    await mascotStep("walkAway");
-    if (spinPromise) await spinPromise;
-    await mascotStep("react");
-    await mascotStep("exit");
-  } catch {
-    if (!started) await runWheel();
-  } finally {
-    state.spinImpactHandler = null;
-    if (!started) await runWheel();
-  }
+  await animateWheel(plan.targetSlice, plan.totalDurationSeconds || 3.2);
 }
 
 export function openGamble() { openGambleImpl(setPage); }
@@ -159,7 +131,6 @@ export async function rescanLibrary() {
       state.selected = 0;
       renderWheel(wheelHandlers());
       renderDetails(setPage);
-      setupMascot();
     }
   } catch (error) {
     dom.descEl().textContent = `Library scan failed: ${String(error)}`;

@@ -131,6 +131,8 @@ dotnet test -c Release
 
 The repository also contains a Windows Rust workspace with shared core contracts, game discovery providers, media sources, the optional `RadialGuard` service and user agent, `guard-cli`, and a Tauri launcher. The C# launcher remains the default UI. Game Guard is opt-in in launcher settings and requires the elevated installer (`installer/install.ps1`) to deploy its service and interactive agent.
 
+The mascot overlay was removed from the Rust launcher. No mascot window, Tauri command, feature flag, sound map, or mascot JavaScript/asset ships in `crates/launcher-ui`; the historical design notes under `docs/MASCOT-*.md` and `spikes/` are kept for reference only.
+
 > **Anti-Cheat Warning:** Do not use Game Guard with games protected by kernel anti-cheat systems (such as **VALORANT / Riot Vanguard**) without explicit testing and approval.
 
 Build and test the Rust workspace from the repository root:

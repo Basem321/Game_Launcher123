@@ -3,7 +3,6 @@
 
 pub mod emulator;
 pub mod guard;
-pub mod mascot;
 pub mod models;
 pub mod naming;
 pub mod parsing;

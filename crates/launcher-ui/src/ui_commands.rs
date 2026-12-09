@@ -1,4 +1,4 @@
-use crate::mascot_stage::plan_immediate_spin;
+use radial_core::wheel::SpinPlanner;
 
 #[tauri::command]
 pub fn window_control(window: tauri::WebviewWindow, action: String) {
@@ -14,15 +14,26 @@ pub fn window_control(window: tauri::WebviewWindow, action: String) {
 }
 
 #[tauri::command]
-pub fn spin_wheel(
-    slice_count: usize,
-    target_slice: usize,
-    mascot_ready: bool,
-) -> serde_json::Value {
-    let (plan, used_null) = plan_immediate_spin(slice_count, target_slice, mascot_ready);
+pub fn spin_wheel(slice_count: usize, target_slice: usize) -> serde_json::Value {
+    let plan = SpinPlanner::plan_spin(
+        slice_count,
+        target_slice,
+        SpinPlanner::DEFAULT_DURATION_SECONDS,
+    );
     serde_json::json!({
         "targetSlice": plan.target_slice,
-        "totalDurationSeconds": plan.total_duration_seconds,
-        "usedNullMascotStage": used_null
+        "totalDurationSeconds": plan.total_duration_seconds
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spin_wheel_returns_a_complete_plan() {
+        let plan = SpinPlanner::plan_spin(8, 3, SpinPlanner::DEFAULT_DURATION_SECONDS);
+        assert_eq!(plan.target_slice, 3);
+        assert!(!plan.steps.is_empty());
+    }
 }

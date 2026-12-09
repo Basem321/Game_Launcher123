@@ -8,8 +8,6 @@ use std::path::{Path, PathBuf};
 pub struct LauncherSettings {
     pub sounds_enabled: bool,
     pub sound_volume: f64,
-    pub mascot_animation_enabled: bool,
-    pub mascot_easter_egg_voice: bool,
     pub spin_enabled: bool,
     pub accent_colors: bool,
     pub slide_artwork: bool,
@@ -22,8 +20,6 @@ impl Default for LauncherSettings {
         Self {
             sounds_enabled: true,
             sound_volume: 0.7,
-            mascot_animation_enabled: true,
-            mascot_easter_egg_voice: false,
             spin_enabled: true,
             accent_colors: false,
             slide_artwork: true,
@@ -48,16 +44,6 @@ impl LauncherSettings {
         };
         read_bool(obj, "SoundsEnabled", &mut settings.sounds_enabled);
         read_number(obj, "SoundVolume", &mut settings.sound_volume);
-        read_bool(
-            obj,
-            "MascotAnimationEnabled",
-            &mut settings.mascot_animation_enabled,
-        );
-        read_bool(
-            obj,
-            "MascotEasterEggVoice",
-            &mut settings.mascot_easter_egg_voice,
-        );
         read_bool(obj, "SpinEnabled", &mut settings.spin_enabled);
         read_bool(obj, "AccentColors", &mut settings.accent_colors);
         read_bool(obj, "SlideArtwork", &mut settings.slide_artwork);
@@ -83,14 +69,6 @@ impl LauncherSettings {
         obj.insert(
             "SoundVolume".into(),
             serde_json::json!(self.sound_volume.clamp(0.0, 1.0)),
-        );
-        obj.insert(
-            "MascotAnimationEnabled".into(),
-            Value::Bool(self.mascot_animation_enabled),
-        );
-        obj.insert(
-            "MascotEasterEggVoice".into(),
-            Value::Bool(self.mascot_easter_egg_voice),
         );
         obj.insert("SpinEnabled".into(), Value::Bool(self.spin_enabled));
         obj.insert("AccentColors".into(), Value::Bool(self.accent_colors));

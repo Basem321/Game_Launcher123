@@ -2,7 +2,6 @@ import { currentPageGames, dom, invoke, sfx, state } from "./state.js";
 import { applyWheelStyle, escapeHtml } from "./theme.js";
 import { refreshAutoCollections, sortedGames } from "./collections.js";
 import { requestMedia } from "./hero-media.js";
-import { resolvePendingMascotSteps, setupMascot, startMascotIntro } from "./mascot-bridge.js";
 
 function featureCheck(key, label) {
   return `<label class="settings-row">${label}<input type="checkbox" data-feature="${key}" ${state.features[key] ? "checked" : ""}></label>`;
@@ -12,7 +11,7 @@ export function openSettingsModal() {
   state.modalMode = "settings";
   document.getElementById("modalTitle").textContent = "Launcher Settings";
   document.getElementById("modalBody").innerHTML = `
-    <div class="settings-section">Audio and Mascot</div>
+    <div class="settings-section">Audio</div>
     <label class="settings-row">Sound effects <input type="checkbox" id="optSound" ${state.prefs.soundsEnabled ? "checked" : ""}></label>
     <label class="settings-row">Sound volume <input type="range" id="optVolume" min="0" max="1" step="0.05" value="${state.prefs.soundVolume ?? 0.7}"></label>
     <label class="settings-row">Hover sound <select id="optHover" style="background:#191d26;color:#fff;padding:5px;border-radius:6px;">
@@ -23,8 +22,6 @@ export function openSettingsModal() {
       <option value="hover_4" ${state.hoverSound === "hover_4" ? "selected" : ""}>Deep Pulse</option>
     </select></label>
     <button class="sec-btn" type="button" data-test-sound>Test hover sound</button>
-    <label class="settings-row">Robot animation <input type="checkbox" id="optMascot" ${state.prefs.mascotAnimationEnabled ? "checked" : ""}></label>
-    <label class="settings-row">Robot voice easter eggs <input type="checkbox" id="optEaster" ${state.prefs.mascotEasterEggVoice ? "checked" : ""}></label>
     <div class="settings-section">Launcher</div>
     <label class="settings-row">Spin animation <input type="checkbox" id="optSpin" ${state.prefs.spinEnabled ? "checked" : ""}></label>
     <label class="settings-row">Dynamic accent colors <input type="checkbox" id="optAccent" ${state.prefs.accentColors !== false ? "checked" : ""}></label>
@@ -53,9 +50,6 @@ export function openSettingsModal() {
     ${featureCheck("themes_json", "Load themes.json overrides")}
     ${featureCheck("cinematic_mode", "Dim launcher chrome")}
     ${featureCheck("settings_export_import", "Settings export and import")}
-    ${featureCheck("mascot_poke", "Robot poke effect")}
-    ${featureCheck("mascot_jetpack", "Robot jetpack particles")}
-    ${featureCheck("mascot_steam_vapor", "Robot steam particles")}
     ${state.features.settings_export_import ? `<div class="settings-row"><button class="sec-btn" data-settings-action="export">Export settings</button><button class="sec-btn" data-settings-action="import">Import settings</button></div>` : ""}`;
   dom.modalOverlay().style.display = "grid";
 }
@@ -75,7 +69,7 @@ export function openFixMatchModal(game) {
     <div id="fixResults" style="display:flex;flex-direction:column;gap:5px;max-height:180px;overflow:auto;"></div>
     <label>Display name<input id="fixTitle" type="text" value="${escapeHtml(game.Name)}"></label>
     <label>Selected match ID<input id="fixMatchId" type="text" inputmode="numeric" value="${escapeHtml(game.SteamAppId || "")}" placeholder="Choose a search result or enter an ID"></label>
-    <p style="color:var(--text-muted)">Steam App ID 480 is blocked. IGDB and SteamGridDB searches need saved credentials. Matches are shared with the C# launcher.</p>`;
+    <p style="color:var(--text-muted)">Steam App ID 480 is blocked. IGDB and SteamGridDB searches need saved credentials. Matches are saved in the shared override file.</p>`;
   dom.modalOverlay().style.display = "grid";
 }
 
@@ -90,8 +84,6 @@ export async function saveModal(callbacks) {
       const nextPrefs = {
         soundsEnabled: document.getElementById("optSound").checked,
         soundVolume: Number(document.getElementById("optVolume").value),
-        mascotAnimationEnabled: document.getElementById("optMascot").checked,
-        mascotEasterEggVoice: document.getElementById("optEaster").checked,
         spinEnabled: document.getElementById("optSpin").checked,
         accentColors: document.getElementById("optAccent").checked,
         slideArtwork: document.getElementById("optArtwork").checked,
@@ -115,13 +107,6 @@ export async function saveModal(callbacks) {
       }
       await invoke("set_launcher_settings", { settings: nextPrefs });
       await invoke("set_features", { features: nextFeatures });
-      const wasMascotEnabled = !!state.prefs.mascotAnimationEnabled;
-      const mascotFrame = dom.mascotFrame();
-      if (wasMascotEnabled && !nextPrefs.mascotAnimationEnabled && mascotFrame.contentWindow) {
-        mascotFrame.contentWindow.postMessage({ type: "mascot.abort", params: {} }, location.origin);
-        resolvePendingMascotSteps(false);
-        state.mascotIntroStarted = false;
-      }
       state.prefs = nextPrefs;
       state.features = nextFeatures;
       state.themeOverride = state.features.themes_json
@@ -131,16 +116,10 @@ export async function saveModal(callbacks) {
       else document.body.style.fontFamily = `${state.uiTheme.fontFamily || "Segoe UI"}, system-ui, sans-serif`;
       state.hoverSound = document.getElementById("optHover").value;
       localStorage.setItem("radial-hover-sound", state.hoverSound);
-      mascotFrame.style.display = state.prefs.mascotAnimationEnabled ? "block" : "none";
       document.body.classList.toggle("cinematic-mode", state.features.cinematic_mode);
       applyWheelStyle(state.activeWheel);
       callbacks.renderWheel();
       callbacks.renderDetails();
-      setupMascot();
-      if (!wasMascotEnabled && state.prefs.mascotAnimationEnabled) {
-        state.mascotIntroStarted = false;
-        startMascotIntro();
-      }
     } else if (state.modalMode === "fix") {
       const game = currentPageGames()[state.selected];
       const title = document.getElementById("fixTitle").value.trim();

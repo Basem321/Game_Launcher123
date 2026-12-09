@@ -1,7 +1,6 @@
 import { PAGE_SIZE, currentPageGames, dom, invoke, sfx, state } from "./modules/state.js";
 import { applyUiTheme, applyWheelStyle } from "./modules/theme.js";
 import { applyAutoCollection, buildAutoCollections, sortedGames } from "./modules/collections.js";
-import { mascotPost, onMascotMessage, setupMascot, startMascotIntro } from "./modules/mascot-bridge.js";
 import { openTab, refreshGuardPanel } from "./modules/guard-panel.js";
 import { renderDetails, renderWheel } from "./modules/wheel-render.js";
 import { closeModal, openFixMatchModal, openSettingsModal, saveModal, showItemMenu } from "./modules/modals.js";
@@ -19,8 +18,6 @@ const wheelHandlers = {
   renderDetails: () => renderDetails(setPage),
 };
 
-window.addEventListener("message", onMascotMessage);
-window.addEventListener("resize", setupMascot);
 window.addEventListener("click", (event) => {
   if (!event.target.closest("#itemMenu")) dom.menuEl().style.display = "none";
 });
@@ -90,7 +87,6 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
       await invoke("set_features", { features: state.features });
       document.body.classList.toggle("cinematic-mode", !!state.features.cinematic_mode);
       renderWheel(wheelHandlers);
-      setupMascot();
       openSettingsModal();
     }
   } catch (error) {
@@ -191,10 +187,7 @@ window.addEventListener("keydown", async (event) => {
   else if (event.key.toLowerCase() === "c") toggleSort();
   else if (event.key.toLowerCase() === "t") openTimeline();
   else if (event.key.toLowerCase() === "w") openWrapped();
-  else if (event.key.toLowerCase() === "p") {
-    sfx(state.prefs.mascotEasterEggVoice ? "taunt" : "angry");
-    mascotPost({ type: "mascot.poke" });
-  } else if (event.key === "/" && state.features.hotkey_search) {
+  else if (event.key === "/" && state.features.hotkey_search) {
     event.preventDefault();
     const query = prompt("Search installed games");
     if (query !== null) {
@@ -252,7 +245,6 @@ async function initialize() {
     applyUiTheme(state.uiTheme);
     const savedHover = localStorage.getItem("radial-hover-sound");
     state.hoverSound = ["hover", "hover_1", "hover_2", "hover_3", "hover_4"].includes(savedHover) ? savedHover : "hover";
-    dom.mascotFrame().style.display = state.prefs.mascotAnimationEnabled === false ? "none" : "block";
     document.body.classList.toggle("cinematic-mode", !!state.features.cinematic_mode);
     const [foundGames, cached, startupWheel] = await Promise.all([
       invoke("discover_games", {}), invoke("get_cached_media", {}), invoke("load_startup_wheel", {}).catch(() => null),
@@ -273,7 +265,6 @@ async function initialize() {
       renderDetails(setPage);
     }
     sfx("open");
-    setupMascot();
     if (state.features.themes_json) {
       state.themeOverride = await invoke("get_theme_override", {}).catch(() => null);
       if (state.themeOverride?.font_family) document.body.style.fontFamily = state.themeOverride.font_family;
@@ -283,7 +274,6 @@ async function initialize() {
       localStorage.setItem("radial-welcome-seen", "1");
       dom.descEl().textContent = "Welcome to Radial Launcher. Hover a game, right-click for actions, or press S to spin.";
     }
-    startMascotIntro();
     setInterval(pollGamepad, 120);
   } catch (error) {
     dom.titleEl().textContent = "Launcher failed to initialize";

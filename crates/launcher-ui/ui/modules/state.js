@@ -14,7 +14,6 @@ export const state = {
   pendingIcons: new Set(),
   pendingLocalArt: new Set(),
   pendingMedia: new Set(),
-  pendingMascotSteps: new Map(),
   visibleGames: [],
   playHistory: {},
   importedPlaytime: {},
@@ -38,11 +37,6 @@ export const state = {
   currentBackdropUrl: "",
   modalMode: null,
   sortChronological: false,
-  mascotReady: false,
-  mascotIntroStarted: false,
-  mascotRequestId: 0,
-  mascotBounds: null,
-  spinImpactHandler: null,
   lastGamepadButtons: 0,
   currentTab: "launcher",
 };
@@ -60,7 +54,6 @@ export const dom = {
   descEl: () => document.getElementById("gameDesc"),
   heroFallback: () => document.getElementById("heroFallback"),
   heroFrame: () => document.getElementById("heroFrame"),
-  mascotFrame: () => document.getElementById("mascotFrame"),
   modalOverlay: () => document.getElementById("modalOverlay"),
   menuEl: () => document.getElementById("itemMenu"),
 };

@@ -8,7 +8,6 @@ mod icon_commands;
 mod launcher_settings;
 mod legacy_theme;
 mod library_commands;
-mod mascot_stage;
 mod media_commands;
 mod p8_features;
 mod playtime;

@@ -172,6 +172,8 @@ pub struct LauncherSettings {
     pub slide_artwork: bool,
     #[serde(default = "default_true")]
     pub spin_enabled: bool,
+    // Legacy schema-only keys: kept so older settings.json files round-trip
+    // without loss. The Rust UI has no mascot runtime and never reads them.
     #[serde(default = "default_true")]
     pub mascot_animation_enabled: bool,
     #[serde(default)]

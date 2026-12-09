@@ -23,10 +23,6 @@ pub struct FeaturesConfig {
     pub settings_export_import: bool,
     pub guard_controls: bool,
     pub global_hotkey: Option<String>,
-    // Mascot extras
-    pub mascot_poke: bool,
-    pub mascot_jetpack: bool,
-    pub mascot_steam_vapor: bool,
 }
 
 impl FeaturesConfig {
@@ -84,9 +80,6 @@ mod tests {
         assert!(!cfg.settings_export_import);
         assert!(!cfg.guard_controls);
         assert!(cfg.global_hotkey.is_none());
-        assert!(!cfg.mascot_poke);
-        assert!(!cfg.mascot_jetpack);
-        assert!(!cfg.mascot_steam_vapor);
 
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../artifacts/test-data/rust-ui/features");
