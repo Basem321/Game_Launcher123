@@ -1,4 +1,4 @@
-//! Name cleaning, normalization, and identity gating matching C# `Core/Naming`.
+//! Name cleaning, normalization, and identity gating for the naming pipeline.
 
 mod candidate;
 mod cleaner;

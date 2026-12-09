@@ -1,9 +1,9 @@
-//! Pure radial wheel geometry, spin planning, and game sorting matching C# `Core/Wheel`.
+//! Pure radial wheel geometry, spin planning, and game sorting for the radial wheel.
 
 use crate::models::ItemConfig;
 use std::f64::consts::PI;
 
-// Interaction envelope kept in parity with the C# wheel implementation.
+// Interaction envelope kept in parity with the established wheel behavior.
 const HIT_TEST_OUTER_TOLERANCE: f64 = 64.0;
 const FRANCHISE_INNER_TOLERANCE: f64 = 6.0;
 const FRANCHISE_OUTER_TOLERANCE: f64 = 62.0;

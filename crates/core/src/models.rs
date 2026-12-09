@@ -1,4 +1,4 @@
-//! Core data models matching C# `library.json`, `ItemConfig`, and `settings.json` schemas.
+//! Core data models matching the established `library.json`, `ItemConfig`, and `settings.json` schemas.
 
 use crate::naming::{NameCleaner, NameNormalizer};
 use serde::ser::SerializeMap;
@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::path::Path;
 
-/// Matches C# `RadialLauncher.Core.Models.DetectedGame` (`library.json` schema).
+/// Matches the established `DetectedGame` model (`library.json` schema).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct DetectedGame {
@@ -29,7 +29,7 @@ pub struct DetectedGame {
 }
 
 impl DetectedGame {
-    /// Mirrors C# `DetectedGame.GetMediaLookupName` for local folder discoveries.
+    /// Lookup name used for local folder discoveries.
     pub fn get_media_lookup_name(&self) -> &str {
         if let Some(raw) = self
             .raw_name
@@ -65,7 +65,7 @@ fn display_matches(candidate: &str, display_name: &str) -> bool {
         && NameNormalizer::are_same_game(&NameCleaner::clean(candidate), display_name)
 }
 
-/// Matches C# `ItemConfig` for wheel layout and sorting.
+/// Matches the established `ItemConfig` shape for wheel layout and sorting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "PascalCase")]
 pub struct ItemConfig {
@@ -103,7 +103,7 @@ pub struct ItemConfig {
     pub genre: Option<String>,
 }
 
-/// Matches the public fields in C# `GroupConfig` used by wheel JSON files.
+/// Matches the public fields in the established `GroupConfig` shape used by wheel JSON files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct GroupConfig {

@@ -2,9 +2,9 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use std::ffi::c_void;
 
-/// Stored-secret prefix written by the C# launcher
+/// Stored-secret prefix written by the former launcher
 /// (`AppSettings.ProtectString`). Rust must emit and accept the same format
-/// so `settings.json` credentials survive the C# -> Rust migration intact.
+/// so `settings.json` credentials survive migration from the former launcher intact.
 const DPAPI_PREFIX: &str = "dpapi:v1:";
 
 #[repr(C)]
@@ -74,7 +74,7 @@ pub(super) fn protect_dpapi(plain: &str) -> Option<String> {
 }
 
 pub(super) fn unprotect_dpapi(encoded: &str) -> Option<String> {
-    // Accept the C# `dpapi:v1:`-prefixed form and the legacy bare-base64 form
+    // Accept the `dpapi:v1:`-prefixed form and the legacy bare-base64 form
     // (mirrors `AppSettings.UnprotectString`).
     let encoded = encoded
         .trim()

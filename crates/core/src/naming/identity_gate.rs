@@ -1,4 +1,4 @@
-//! Library identity gate matching C# `GameIdentityGate`.
+//! Library identity gate from the established identity-gate rules.
 use super::normalizer::NameNormalizer;
 
 pub struct GameIdentityGate;

@@ -1,5 +1,5 @@
 //! Read-only parser for the legacy plaintext `keys.json` credential file.
-//! The C# launcher folded this file into DPAPI-protected `settings.json`;
+//! The former launcher folded this file into DPAPI-protected `settings.json`;
 //! Rust only fills still-empty credentials from it and never modifies it.
 
 /// Credentials recovered from a legacy plaintext `keys.json` file.
@@ -10,7 +10,7 @@ pub(super) struct LegacyKeys {
     pub(super) steam_grid_db_api_key: Option<String>,
 }
 
-/// Mirrors the C# `AppSettings.LoadKeyFile` key names: flat or nested under
+/// Mirrors the established legacy key-file names: flat or nested under
 /// an `igdb`/`twitch`/`steamgriddb` object, matched case-insensitively with
 /// punctuation ignored. Values are used only when non-empty.
 pub(super) fn parse_legacy_keys(raw: &str) -> LegacyKeys {

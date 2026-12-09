@@ -11,8 +11,6 @@ crates/launcher-ui/gen/
 node_modules/
 
 # Secrets (never commit)
-*Secrets.cs
-!*Secrets.example.cs
 *Secrets.rs
 !*Secrets.example.rs
 keys.json

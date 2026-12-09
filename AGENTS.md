@@ -1,34 +1,25 @@
 # Agent Guide: Radial Launcher
 
-Fortnite-style radial game launcher in .NET 8 (WPF code-only + WebView2). Designed for low-token AI comprehension.
+Fortnite-style radial game launcher in Rust (Tauri 2 UI + WebView2). Designed for low-token AI comprehension. The former C# implementation lives only in the `archive/csharp-final` branch and `csharp-final` tag; data-file schemas remain compatible with it.
 
 ## Essential Commands
-- Build: `dotnet build -c Release` (must always have 0 errors, 0 new warnings)
-- Test: `dotnet test -c Release` (260+ tests must all pass)
-- Single-File Publish: `powershell -ExecutionPolicy Bypass -File .\build.ps1`
-- Rust build: `cargo build --workspace --release`
-- Rust test: `cargo test --workspace --release`
-
-## Mascot diagnostics
-- Automated UI/WebView2 checks must use `--mascot-hidden-test --mascot-offscreen-probe`; this places the window outside the virtual desktop and sets `WS_EX_NOACTIVATE`.
-- `--mascot-stage-probe` runs cancellation and one-scene checks; `--mascot-stress-probe` runs 20 scenes. Both require `--mascot-hidden-test --mascot-offscreen-probe`.
-- `--mascot-ui-probe` routes synthetic wheel, keyboard, and button events and checks empty/single-item guards, resize/DPI setup, Escape, and close during a scene.
-- `--mascot-debug` enables diagnostics; `--mascot-capture` saves temporary canvas snapshots. `--mascot-spike-disable-webgl` uses a temporary WebView2 profile to exercise renderer failure.
-- Never use the visible `--mascot-spike` mode for automated tests while collaborating with the user.
+- Build: `cargo build --workspace --release` (must always have 0 errors, 0 new warnings)
+- Test: `cargo test --workspace --release` (267 tests must all pass)
+- Clippy: `cargo clippy --workspace --all-targets -- -D warnings`
+- Format check: `cargo fmt --all -- --check`
+- Release build + installer staging: `powershell -ExecutionPolicy Bypass -File .\build.ps1` (produces `dist\stage\` and, when Inno Setup 6 is present, `dist\Setup.exe`)
 
 ## Directory Structure
-- `src/Core/`: Pure contracts (`Abstractions/`), models (`Models/`), cleaning (`Naming/`), and math (`Wheel/`). Zero WPF/Registry.
-- `src/Discovery/`: Scans local launchers (`Providers/`) and resolves duplicates. Only depends on Core.
-- `src/Media/`: Resolves artwork and metadata via ordered `IMediaSource` pipeline (`Sources/`), cache, and failure tracking.
-- `src/Infrastructure/`: Storage (`JsonFileStore`), settings (`AppSettings`), audio (`SoundService`), and native Windows APIs.
-- `src/App/`: `CompositionRoot`, `Program.cs`, WPF code-only views (`Views/`), and theming (`Theming/`).
-- `assets/`: Static web resources (`web/hero.html`), sound effects (`sounds/`), and app icon (`app.ico`).
-- `docs/`: Architecture guides (`ARCHITECTURE.md`), codemap (`CODEMAP.md`), refactor plan, and screenshots.
-- `tests/`: Mirrors `src/` (`Core/`, `Discovery/`, `Media/`, `Infrastructure/`) + architecture reflection guard tests.
-- `crates/core/`: Rust contracts, models, naming, parsing, wheel math, and Guard policy/journal logic.
-- `crates/discovery/` and `crates/media/`: Rust game providers and media pipeline.
-- `crates/guard-service/`, `crates/guard-agent/`, `crates/guard-cli/`: Optional Rust Game Guard service, user-session agent, and CLI.
-- `crates/launcher-ui/`: Rust/Tauri launcher UI; disabled by default unless explicitly enabled in feature settings.
+- `crates/core/`: Pure contracts, models, naming, parsing, wheel math, and Guard policy/journal logic. Zero Windows API dependencies.
+- `crates/discovery/`: Scans local launchers (`Providers/`) and resolves duplicates. Only depends on Core (+ read-only registry/ShellLink helpers).
+- `crates/media/`: Resolves artwork and metadata via the ordered source pipeline (Steam → Proxy → IGDB → SteamGridDB → Wikipedia → Local), cache, and failure tracking. No UI dependencies.
+- `crates/ipc/`: Framed Named Pipe protocol between launcher, agent, CLI, and service.
+- `crates/guard-service/`, `crates/guard-agent/`, `crates/guard-cli/`: Optional Rust Game Guard service (LocalSystem), user-session agent, and CLI.
+- `crates/launcher-ui/`: Tauri launcher UI (static HTML/CSS/JS in `ui/`, no bundler), tray/hotkey, voice, gamepad, sounds.
+- `installer/`: `RadialSetup.iss` (single Setup.exe) plus `install.ps1`/`uninstall.ps1` (service, ACLs, per-user Run/shell keys) reused by the setup.
+- `assets/`: Shared data files used by Rust code (`name_filters.json`, `data/*.json`) and the app icon.
+- `docs/`: Architecture (`ARCHITECTURE.md`), codemap (`CODEMAP.md`, regenerate with `tools/gen-codemap.ps1`), parity report (`PARITY_REPORT.md`), secrets (`SECRETS.md`), and historical build reports.
+- `tests/fixtures/`: Neutral JSON fixtures shared by the Rust test suites. Never put real game titles, AppIDs, or secrets in fixtures.
 
 ## Adaptive Bandwidth Guard (v3)
 
@@ -42,11 +33,11 @@ Fortnite-style radial game launcher in .NET 8 (WPF code-only + WebView2). Design
 
 ## Rules for Modifications
 
-1. **Behavioral Invariance**: Never alter game launch behavior, asset loading paths, or user data formats.
-2. **Contract Preservation**: Keep WebView2 messages (`updateHero`, `stopVideo`) and `%APPDATA%\RadialLauncher\` file schemas intact.
-3. **Layer Separation**: Never add WPF/Registry references to `Core/`, and never expose WPF controls from `Media/`.
-4. **Secrets Privacy**: Never log, hardcode, or commit API keys. Use untracked `Secrets.cs`.
-5. **Continuous Verification**: Run `dotnet test -c Release` after every single modification before committing.
-6. For Rust changes, also run the affected crate's `cargo test -p <crate> --release`; run `cargo test --workspace --release` for cross-crate or protocol changes.
-7. **File Size Limit**: Keep all Rust and non-vendored JS source files under `crates/` below 300 lines (`powershell -ExecutionPolicy Bypass -File .\tools\check-line-limits.ps1`).
-8. **Guard Safety Invariants**: Deny list overrides any catalog or user setting; `journal.json` is written with `fsync` before any OS mutation; rollback is LIFO; IPC clients never pass PIDs, paths, or commands; `guard-service` never opens handles to game processes; fail closed on unreadable `profiles.json` or insecure `%ProgramData%\RadialGuard` ACLs.
+1. **Behavioral Invariance**: Never alter game launch behavior or user data formats.
+2. **Contract Preservation**: Keep hero messages (`updateHero`, `stopVideo`) and `%APPDATA%\RadialLauncher\` file schemas intact.
+3. **Layer Separation**: Never add Windows API references to `radial-core`, and never expose UI types from `radial-media`.
+4. **Secrets Privacy**: Never log, hardcode, or commit API keys. Use untracked `crates/media/src/Secrets.rs`, env vars, or DPAPI user settings (see `docs/SECRETS.md`).
+5. **Continuous Verification**: Run `cargo test -p <crate> --release` for the affected crate after every modification, and `cargo test --workspace --release` before committing cross-crate changes.
+6. **File Size Limit**: Keep all Rust and non-vendored JS source files under `crates/` below 300 lines (`powershell -ExecutionPolicy Bypass -File .\tools\check-line-limits.ps1`).
+7. **Guard Safety Invariants**: Deny list overrides any catalog or user setting; `journal.json` is written with `fsync` before any OS mutation; rollback is LIFO; IPC clients never pass PIDs, paths, or commands; `guard-service` never opens handles to game processes; fail closed on unreadable `profiles.json` or insecure `%ProgramData%\RadialGuard` ACLs.
+8. **Feature Flags**: New opt-in features go in `features.json` behind `FeaturesConfig` with conservative defaults; `guard_controls` stays default-off pending owner approval.

@@ -1,144 +1,103 @@
 # Radial Launcher Architecture
 
-## 1. Layer Hierarchy
+Rust workspace (the former C#/.NET implementation is preserved only in the
+`archive/csharp-final` branch / `csharp-final` tag; all on-disk schemas stayed
+compatible — see `docs/PARITY_REPORT.md`).
+
+## 1. Crate layer hierarchy
 
 ```mermaid
 flowchart TD
-    App[App / Views / Theming] --> Discovery[Discovery]
-    App --> Media[Media]
-    App --> Infrastructure[Infrastructure]
-    App --> Core[Core: Models & Abstractions]
-
+    UI[crates/launcher-ui<br/>Tauri 2 + static JS] --> Core[crates/core<br/>models, naming, wheel, guard policy]
+    UI --> Discovery[crates/discovery<br/>10 providers + dedup]
+    UI --> Media[crates/media<br/>ordered source pipeline]
+    UI -->|Named Pipe| Agent[crates/guard-agent<br/>user session]
+    Agent -->|Named Pipe| Svc[crates/guard-service<br/>LocalSystem]
+    CLI[crates/guard-cli] --> Svc
     Discovery --> Core
     Media --> Core
-    Infrastructure --> Core
-
-    style Core fill:#1f2937,stroke:#3b82f6,color:#fff
-    style Discovery fill:#1f2937,stroke:#10b981,color:#fff
-    style Media fill:#1f2937,stroke:#8b5cf6,color:#fff
-    style Infrastructure fill:#1f2937,stroke:#f59e0b,color:#fff
-    style App fill:#1f2937,stroke:#ef4444,color:#fff
+    IPC[crates/ipc<br/>framed JSON protocol] -.-> Agent
+    IPC -.-> Svc
 ```
 
-### Dependency Rules (Enforced by ArchitectureGuardTests)
-- **Core**: Pure logic and contracts. Never references WPF, `System.Drawing`, or `Microsoft.Win32.Registry`.
-- **Discovery**: Discovers local installed games. Only depends on Core.
-- **Media**: Resolves metadata, covers, and trailers. Returns URLs/bytes; never exposes WPF UI elements.
-- **Infrastructure**: Storage, OS integration, Audio, DPAPI encryption, and Windows APIs.
-- **App**: CompositionRoot, WPF Views, WebView2 bridge, and Navigation.
+### Dependency rules
 
----
+- **`radial-core`**: pure domain logic and contracts. No Windows API, registry,
+  or UI framework dependencies (enforced by its `Cargo.toml`).
+- **`radial-discovery`**: read-only game providers (Steam, Epic, GOG, Xbox, EA,
+  Ubisoft, Battle.net, Registry, FolderScan, Manual) + source-priority dedup.
+  Depends on core; Windows helpers are read-only (registry reads, `IShellLinkW`).
+- **`radial-media`**: artwork/metadata resolution (Steam → Media Proxy → IGDB →
+  SteamGridDB → Wikipedia → Local fallback), caches with TTLs, failure cache.
+  Blocking `ureq` transport; no UI types exposed.
+- **`radial-ipc`**: length-framed JSON over `\\.\pipe\RadialGuard`,
+  `RadialGuardAgent`, `RadialGuardEvents` with SDDL DACLs. Clients never pass
+  PIDs, paths, or commands to the service.
+- **`launcher-ui`**: Tauri 2 shell; static HTML/CSS/JS in `ui/` (no bundler).
+  Talks to core/discovery/media directly and to Guard **only** through
+  `guard-agent`. Optional features live in `features.json`
+  (`FeaturesConfig`); `guard_controls` stays default-off.
+- **`guard-service` / `guard-agent` / `guard-cli`**: service (LocalSystem,
+  journaled actuators, ETW demand-gated), per-user-session agent (detector,
+  tray, session context), and CLI. See `docs/GUARD_DESIGN.md`.
 
-## 2. End-to-End Data Pipeline
+## 2. End-to-end data pipeline
 
 ```
-[Installed Games on Disk]
-          ↓
-[Discovery: 10 Providers] → [Core: NameCleaner / NameNormalizer]
-          ↓
-[Core: DetectedGame] → [Infrastructure: Storage / library.json]
-          ↓
-[Core: MediaQuery] → [Media: MediaResolver Pipeline (Steam → Proxy → IGDB → SGDB → Wiki → Local)]
-          ↓
-[Core: MediaResult] → [App: RadialWindow / WheelView / HeroCardView / hero.html]
+[Installed games on disk/registry]
+        ↓
+[Discovery: 10 providers] → [core: naming clean/normalize, identity gate]
+        ↓
+[DetectedGame] → [library.json cache (schema v2) in %APPDATA%\RadialLauncher]
+        ↓
+[media: MediaResolver pipeline] → [Cache\cache.json, cache_failures.json,
+                                    overrides.json, steam_resolution_cache.json]
+        ↓
+[launcher-ui: wheel render + hero.html via updateHero/stopVideo contract]
 ```
 
----
+## 3. "Where do I add X?" quick reference
 
-## 3. "Where Do I Add X?" Quick Reference
+| To add... | Put it in... |
+|---|---|
+| New game launcher / store provider | `crates/discovery/src/providers/` (implement `GameProvider`, register in `default_providers`) |
+| New media / metadata source | `crates/media/src/sources/` (wire into the resolver order) |
+| New pure domain model or rule | `crates/core/src/` (+ neutral fixture under `tests/fixtures/`) |
+| New wheel math | `crates/core/src/wheel.rs` |
+| New UI screen / dialog | `crates/launcher-ui/ui/modules/` + a Tauri command in `crates/launcher-ui/src/` |
+| New Guard catalog/policy rule | `crates/core/src/guard/` (policy) and service actuators under `crates/guard-service/src/actuators/` |
+| New user setting / feature flag | `LauncherSettings` (settings.json) or `FeaturesConfig` (features.json) in `crates/launcher-ui/src/` |
 
-| To Add... | Put it in... | Implement / Inherit... |
-|---|---|---|
-| **New game launcher / store** | `src/Discovery/Providers/` | Implement `IGameProvider` |
-| **New media / metadata source** | `src/Media/Sources/` | Implement `IMediaSource`, register in `CompositionRoot` |
-| **New pure domain model** | `src/Core/Models/` | Clean C# model / record |
-| **New abstraction / contract** | `src/Core/Abstractions/` | Minimal C# interface (≤ 3 methods) |
-| **New configuration setting** | `src/Infrastructure/Settings/` | Add to `AppSettings.cs` |
-| **New audio / voice capability** | `src/Infrastructure/Audio/` | `SoundService.cs` or `VoiceCommandService.cs` |
-| **New UI screen / dialog** | `src/App/Views/` | WPF Code-only Window / Control |
+## 4. Invariant contracts
 
----
+1. **User data compatibility**: file names and schemas in
+   `%APPDATA%\RadialLauncher\` (`library.json` v2, `settings.json`,
+   `overrides.json`, `cache_failures.json`, `Cache\cache.json`,
+   `steam_resolution_cache.json`, `pins.json`, `hidden.json`,
+   `launch_history.json`, `accent_cache.json`, `features.json`) and
+   `Documents\Game Groups\_playtime.json` / `_launches.json` never change
+   shape; new settings go in new files. Secrets in `settings.json` stay
+   DPAPI-wrapped (`dpapi:v1:` prefix, bare base64 still readable).
+2. **Hero message contract**: `window.updateHero(...)`, `window.stopVideo()`,
+   and `{type:"fullscreen", value:bool}` messages between shell and hero
+   frame stay identical.
+3. **No heavy frameworks**: no DI containers; `guard-service` uses no async
+   runtime; UI is framework-free static JS.
+4. **Secret privacy**: keys only in gitignored `crates/media/src/Secrets.rs`,
+   env vars, or DPAPI settings — never logged or committed
+   (see `docs/SECRETS.md`).
+5. **Guard safety**: deny list always wins; `journal.json` fsynced before any
+   OS mutation; rollback LIFO; the game/anti-cheat process is never opened,
+   suspended, throttled, or killed.
 
-## 4. Invariant Contracts
+## 5. Installer
 
-1. **User Data Compatibility**: File names and schemas in `%APPDATA%\RadialLauncher\` (`library.json`, `overrides.json`, `cache_failures.json`, `keys.json`, `Cache\cache.json`) are immutable.
-2. **WebView2 Message Contract**: Message shapes between C# and `assets/web/hero.html` (`updateHero`, `stopVideo`, `{type: "fullscreen", value: bool}`) must remain identical.
-3. **No Heavy Frameworks**: Constructor injection via `CompositionRoot`. No MediatR, Prism, or DI containers.
-4. **Secret Privacy**: API keys reside only in untracked `Secrets.cs` or DPAPI encrypted storage.
-
-## 5. Mascot overlay and bridge (Stages A, C0, C, and D)
-
-- The normal path creates no mascot resources at startup. The first Surprise Me
-  request starts the existing wheel spin immediately with `NullMascotStage`, then
-  prepares the WebView2 overlay asynchronously. A later request uses the mascot
-  only when it is ready; an unavailable renderer or asset falls back without a crash.
-  Repeated button presses are ignored while that sequence runs, and pointer movement
-  cannot cancel it. Escape remains an explicit cancellation input.
-- `Mascot Animation` is an optional setting, enabled by default for legacy settings.
-  The null stage is selected when it is disabled, reduced motion is active, or Energy
-  Saver is on. No game is launched automatically after the wheel stops.
-- `MascotSpikeOverlay` is a transparent `WebView2CompositionControl`, positioned
-  around the wheel and Surprise Me button, updated on resize, DPI, window movement,
-  and page change. The character approaches and presses the button, then sits by the
-  left rim while the wheel spins. It waves only after the selected game appears.
-  It is `IsHitTestVisible=false`, `Focusable=false`, has no `Focus()` call, and browser
-  accelerator keys are disabled. The app retains keyboard focus. Physical click and
-  keyboard delivery was not manually verified because tests ran hidden and offscreen.
-- `WebViewEnvironmentProvider` is shared with `HeroCardView`: both use the same
-  `CoreWebView2Environment` and `%APPDATA%\RadialLauncher\WebView2` profile. The
-  mascot maps only `mascot.local` to `assets/web/mascot`; other hosts are canceled.
-- `mascot.html` uses transparent HTML/CSS and restrictive CSP. Three.js 0.186.1,
-  the GLB, JSON, and local ES modules (`clip-player.js`, `step-runner.js`,
-  `angry-behavior.js`, `push-behavior.js`, `render-loop.js`, `mascot-rig.js`,
-  `mascot-particles.js`, and lazy `?debug=1` `debug-capture.js`) have no CDN or
-  network dependency. `preview.html` is a standalone debug-only tuning page not
-  loaded by the app. Runtime clip names are validated against the GLB.
-- Animation uses crossfaded actions (`fadeSeconds` from `character.json`),
-  distance-coupled walk speeds/strides, exponential yaw smoothing (`~0.15s`,
-  `<20°`/frame), `action.time`-driven push impact with `60ms` hit-stop and
-  recoil, `timeScale` clamped to `[0.8, 1.25]`, integer VSync frame pacing
-  (`n = max(1, round(refreshHz / 60))`), pixel ratio ≤1.5, antialiasing off,
-  and no idle render loop. Dispose releases geometries, materials, textures,
-  render lists, the WebGL context, and the control; an idle stage is disposed
-  after 60 seconds.
-- C#→JS messages: `mascot.setup` carries `{viewport:{w,h,dpr},wheel:{cx,cy,r},button:{x,y,w,h},spinDirection}`;
-  `mascot.play` carries `{step,params:{requestId}}`; `mascot.poke` triggers (or
-  interrupts) the angry poke reaction; `mascot.cancelAngry` interrupts an active
-  angry reaction; `mascot.abort` carries the abort step and request id;
-  `mascot.dispose` ends the scene. JS→C# replies include `mascot.ready`,
-  `mascot.event{name}` (`footstep|impact|appear|reach|swing|celebrate|surprise|exit|bye|angry|taunt|idleChirp`),
-  `mascot.bounds{x,y,w,h,canPoke}`, `mascot.stepDone{step,requestId}`, and
-  `mascot.error{message}`; metrics, phases, first-frame, and disposed are
-  diagnostics. `MascotSoundMap` (`sounds.json`) resolves semantic event names to
-  embedded WAVs, probabilities, cooldowns, and gates `taunt` behind
-  `AppSettings.MascotEasterEggVoice`.
-- `WebViewMascotStage` implements the pure Core interface; `MascotSpinWheelAdapter`
-  wraps the existing wheel animator. Input cancellation, close, and stage failures
-  abort the mascot and preserve the normal spin result; mouse movement and duplicate
-  Surprise Me clicks do not cancel the scene. The `hero.local` page and its
-  `updateHero`/`stopVideo` contracts are unchanged.
-- Stage C visuals and startup data are in [docs/MASCOT-C.md](MASCOT-C.md), prior
-  C0 measurements are in [docs/MASCOT-C0.md](MASCOT-C0.md), and stress/fault results
-  are in [docs/MASCOT-D.md](MASCOT-D.md).
-- The project targets `net8.0-windows10.0.17763.0` because the composition control
-  needs the Windows SDK projection assembly at runtime. Microsoft documents the
-  control as a WPF composition surface; its implementation uses graphics capture,
-  which can reduce frame rate and does not display DRM-protected content:
-  [WPF WebView2 guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/platforms/wpf),
-  [control remarks](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.wpf.webview2compositioncontrol).
-
-## 6. Mascot Core sequence (Stage B)
-
-- `IMascotStage` owns the seven asynchronous choreography steps and raises `Impact`
-  during `PushAsync`; `ISpinWheel` is the only wheel boundary (`StartSpin` and
-  `Completed`). These contracts have no WPF or WebView2 references.
-- `SpinSequence` starts the wheel once at impact, reveals immediately when the
-  wheel completion task resolves, then runs React and Exit. A completed wheel
-  cancels an unfinished WalkAway. Stage exceptions are contained so they cannot
-  suppress the wheel result. Cancellation from any active phase calls `AbortAsync`.
-- `NullMascotStage` has no visual work and raises impact immediately, preserving a
-  normal spin when visuals are disabled or unavailable. The WPF integration uses it
-  whenever the mascot is not ready at click time.
-- `CharacterDefinition.Load` validates the shipped character definition without
-  file or UI dependencies. Steps and loops refer to logical keys in `clips`, so
-  actual GLB animation clip names remain data in `character.json`.
+One elevated `Setup.exe` (Inno Setup, `installer/RadialSetup.iss`) installs
+`launcher-ui.exe`, `guard-service.exe`, `guard-cli.exe`, and `guard-agent.exe`
+into `%ProgramFiles%\RadialGuard`,
+then runs the bundled `RadialGuard.Install.ps1` for ACLs, `%ProgramData%`
+config, service registration (LocalSystem, delayed-auto, failure restarts),
+per-user Run key, and Explorer "Open Radial Menu" keys. Uninstall runs
+`RadialGuard.Uninstall.ps1` first and refuses to continue while a rollback
+journal remains. Build with `build.ps1` (stages `dist\stage\`, compiles
+`dist\Setup.exe` when Inno Setup 6 is present). No signing, no auto-update.

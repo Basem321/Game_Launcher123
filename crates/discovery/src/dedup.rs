@@ -1,4 +1,4 @@
-//! Source-priority deduplication matching C# `GameDiscoveryService.MergeAndDedup`.
+//! Source-priority deduplication matching the established merge-and-dedup contract.
 
 use radial_core::models::DetectedGame;
 use radial_core::naming::NameNormalizer;

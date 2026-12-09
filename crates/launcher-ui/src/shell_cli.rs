@@ -1,7 +1,7 @@
-//! Early-exit CLI flags mirroring the C# `CompositionRoot` surface:
+//! Early-exit CLI flags mirroring the established CLI surface:
 //! `--install` / `--uninstall` (Explorer "Open Radial Menu" keys),
 //! `--help`, `--version`, `--generate`, and `--media-report`.
-//! All registry writes are HKCU-only, exactly like C# `ShellIntegration`.
+//! All registry writes are HKCU-only, exactly like the established shell integration.
 
 use std::path::Path;
 use windows::core::PCWSTR;
@@ -23,8 +23,8 @@ Usage: RadialLauncher [--open <folder-or-file> | <folder-or-file>] [--rescan] [-
 --help            Show this help\n\
 --version         Show the version";
 
-/// Explorer shell keys and their `--open` command templates, matching C#
-/// `ShellIntegration` byte-for-byte at the value level.
+/// Explorer shell keys and their `--open` command templates, matching the
+/// established shell integration byte-for-byte at the value level.
 fn shell_entries(exe: &Path) -> Vec<(&'static str, String)> {
     let exe = exe.to_string_lossy();
     vec![

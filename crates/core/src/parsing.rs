@@ -1,4 +1,4 @@
-//! Valve Data Format (VDF/ACF) parser matching C# `Core/Parsing/VdfParser.cs`.
+//! Valve Data Format (VDF/ACF) parser.
 
 use std::collections::BTreeMap;
 

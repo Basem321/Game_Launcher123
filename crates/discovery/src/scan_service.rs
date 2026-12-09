@@ -1,4 +1,4 @@
-//! Discovery scan service matching C# `GameDiscoveryService.RescanAsync` semantics:
+//! Discovery scan service matching the established rescan semantics:
 //! per-provider timeouts, cancellation, merging cached games on provider failure,
 //! and atomic `library.json` v2 cache persistence.
 
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Serialize, Deserialize)]
 struct LibraryV2Cache {
     schema: u32,
-    /// Matches the C# `SaveCache` field (`DateTime.UtcNow.ToString("O")`).
+    /// Matches the established `SaveCache` field (ISO-8601 round-trip format).
     #[serde(rename = "generatedAt", default)]
     generated_at: String,
     #[serde(default)]

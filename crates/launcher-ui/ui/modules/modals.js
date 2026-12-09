@@ -73,7 +73,7 @@ export function openFixMatchModal(game) {
     <label>Selected match ID<input id="fixMatchId" type="text" inputmode="numeric" value="${escapeHtml(game.SteamAppId || "")}" placeholder="Choose a search result or enter an ID"></label>
     <p style="color:var(--text-muted)">Steam App ID 480 is blocked. IGDB and SteamGridDB searches need saved credentials. Matches are saved in the shared override file.</p>`;
   dom.modalOverlay().style.display = "grid";
-  // Match the C# dialog: run the initial Steam search as soon as it opens.
+  // Match the established dialog behavior: run the initial Steam search as soon as it opens.
   requestAnimationFrame(() => document.querySelector("[data-fix-search]")?.click());
 }
 

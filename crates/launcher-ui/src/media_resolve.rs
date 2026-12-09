@@ -233,7 +233,7 @@ pub(super) fn load_media_credentials() -> radial_media::models::MediaCredentials
         credentials.steam_grid_db_api_key = key;
     }
 
-    // Legacy plaintext `keys.json` migration (read-only): the C# launcher
+    // Legacy plaintext `keys.json` migration (read-only): the former launcher
     // folded this file into DPAPI-protected `settings.json`. Only fill
     // credentials that are still empty so saved settings always win.
     if credentials.igdb_client_id.is_empty()

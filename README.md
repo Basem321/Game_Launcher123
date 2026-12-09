@@ -1,9 +1,9 @@
 # Radial Launcher
 
-A high-performance, emote-wheel-style game and app launcher for Windows (C# / .NET 8 / WPF). Open the launcher and a sleek radial wheel appears at your cursor: your active library stays in the center, and every discovered game is a slice around it. Point at a slice to preview trailers, synopsis, and cinematic wallpapers, click to launch, or roll the dice.
+A high-performance, emote-wheel-style game and app launcher for Windows (Rust / Tauri 2). Open the launcher and a sleek radial wheel appears: your active library stays in the center, and every discovered game is a slice around it. Point at a slice to preview trailers, synopsis, and cinematic wallpapers, click to launch, or roll the dice.
 
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)
-![.NET](https://img.shields.io/badge/.NET-8.0%20WPF-purple)
+![Rust](https://img.shields.io/badge/Rust-Tauri%202-orange)
 ![architecture](https://img.shields.io/badge/architecture-x64-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -37,7 +37,7 @@ Radial Launcher automatically discovers games installed across your entire PC wi
   - Intelligently filters out installers, crash handlers, redistributables, tools, and dev environments.
   - Parses desktop `.lnk` shortcuts and `.url` Steam internet shortcuts.
 - **Manual Custom Games**: Add personal or custom titles to `%APPDATA%\RadialLauncher\games.json`.
-- **Instant UI + Non-Blocking Background Scan**: Instant startup from cache with automatic background discovery of newly added or downloaded games.
+- **Cached Library**: Discovery results persist in `library.json` (schema v2); a fresh scan runs on start and on demand (↻ rescan button).
 
 ### 🧠 Smart SteamIdResolver & NameCleaner
 - **Spacewar (AppID 480) blocking**: Never mistakes Steam-emulated or cracked games for Spacewar — and any library entry named "Spacewar" or claiming AppID 480 is removed entirely.
@@ -57,14 +57,14 @@ Radial Launcher automatically discovers games installed across your entire PC wi
 - Configure providers through **Settings → Media Providers** (with a one-click **Test keys** button) or `%APPDATA%\RadialLauncher\keys.json`; saved settings encrypt provider secrets with Windows DPAPI.
 - **Failure cache + rate-limit protection**: per `(game, source)` failures are remembered — not-found 7 days, network/429 24 hours (`cache_failures.json`) — so offline or rate-limited providers stop hammering the APIs.
 - **Rescan Media** context-menu action re-runs the chain for one game (bypasses caches), and **Fix Match** now searches Steam, IGDB, and SteamGridDB in three tabs; overrides in `overrides.json` always win.
-- `RadialLauncher.exe --media-report` writes a per-game source and candidate report under `%APPDATA%\RadialLauncher\logs`.
+- Per-game media diagnostics are written to `%APPDATA%\RadialLauncher\logs\media_lookup.log`.
 
 ### 🎬 Full-Screen Artwork & Living Covers
 - **Living Wallpaper**: Hovering a game crossfades a fully decoded image across the complete window; wide fallback art keeps its aspect ratio over a color gradient.
 - **Balanced Contrast**: A dark linear gradient protects wheel and card readability without blurring the artwork.
 - **Living Covers**: Center ring features the game's official logo or artwork with adaptive atmosphere lighting.
 
-### 📺 WebView2 Modern Hero Card
+### 📺 Modern Hero Card
 - Sleek dark glass card embedded directly in the window showing:
   - Game title, genres, and synopsis.
   - Video trailer streaming: Steam HLS (`.m3u8`), direct MP4, or YouTube embeds.
@@ -90,46 +90,52 @@ Radial Launcher automatically discovers games installed across your entire PC wi
 ## Requirements
 
 - **OS**: Windows 10 (1809+) or Windows 11 (64-bit)
-- **Runtime**: [.NET 8.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0)
-- **WebView2**: Microsoft Edge WebView2 Runtime (pre-installed on Windows 10/11)
+- **WebView2**: Microsoft Edge WebView2 Runtime (pre-installed on Windows 10/11); the installer warns when it is missing
+- **Build only**: Rust stable (`cargo`), plus Inno Setup 6 to compile `Setup.exe`
 
 ---
 
 ## Getting Started
 
-### Option A — Prebuilt Executable
-1. Download `RadialLauncher.exe` from the latest release.
-2. Run `RadialLauncher.exe`:
-   - **First launch may take 30-60 seconds** while Windows Defender scans the single-file bundle; subsequent launches open in ~3 seconds.
-   - On first launch, a progress bar scans all launchers, folders, and desktop shortcuts.
-   - Discovered games are cached in `%APPDATA%\RadialLauncher\library.json` for zero-lag subsequent launches.
+### Option A — Installer (recommended)
+Run the single `Setup.exe` produced by `build.ps1`. It needs one administrator
+prompt, installs the launcher plus the optional RadialGuard service/agent into
+`%ProgramFiles%\RadialGuard`, and registers the Explorer **Open Radial Menu**
+entries. Uninstalling through Windows Settings refuses to remove Guard while a
+rollback journal is pending.
 
 ### Option B — Build from Source
-Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+Requires the [Rust toolchain](https://www.rust-lang.org/tools/install).
 
 ```powershell
 # Clone the repository
 git clone https://github.com/<you>/radial-launcher.git
 cd radial-launcher
 
-# Build single-file executable using PowerShell build script
+# Build the workspace, stage binaries to dist\stage, and (with Inno Setup 6)
+# compile dist\Setup.exe:
 .\build.ps1
-# Output: .\RadialLauncher.exe (~2.5 MB)
 
-# Or build via dotnet CLI
-dotnet build RadialLauncher.csproj -c Release
+# Or build/run directly with cargo:
+cargo build --workspace --release
+.\target\release\launcher-ui.exe
 ```
 
 ### Running Unit Tests
-The test suite includes **260 automated xUnit tests** (C#) and **237 Cargo tests** (Rust workspace), all passing in the current working tree, covering pure wheel math geometry, architecture dependency guard rules via reflection, VDF parsing, name normalization and candidate generation, title sanity, the game identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein matching, IGDB/SteamGridDB selection, media failure caching, secret masking/DPAPI behavior, AppID 480 rejection, MediaResolver pipeline and fallback degradation, live machine discovery, and RadialGuard IPC/journal/policy/UI logic:
+The suite (**267 automated tests**, all passing) covers pure wheel math geometry,
+VDF parsing, name normalization and candidate generation, title sanity, the game
+identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein
+matching, IGDB/SteamGridDB selection, media failure caching, DPAPI credential
+storage, AppID 480 rejection, the MediaResolver pipeline and fallback degradation,
+data-schema round-trips against neutral fixtures, and RadialGuard IPC/journal/policy logic:
 
 ```powershell
-dotnet test -c Release
+cargo test --workspace --release
 ```
 
 ## Rust Workspace and Optional Game Guard
 
-The repository also contains a Windows Rust workspace with shared core contracts, game discovery providers, media sources, the optional `RadialGuard` service and user agent, `guard-cli`, and a Tauri launcher. The C# launcher remains the default UI. Game Guard is opt-in in launcher settings and requires the elevated installer (`installer/install.ps1`) to deploy its service and interactive agent.
+The whole application is the Rust workspace: shared core contracts, game discovery providers, media sources, the optional `RadialGuard` service and user agent, `guard-cli`, and the Tauri launcher. (The former C# implementation is preserved in the `archive/csharp-final` branch/tag for reference; see `docs/PARITY_REPORT.md` for the feature-by-feature migration map.) Game Guard is opt-in in launcher settings and requires the elevated installer (`Setup.exe`, which reuses `installer/install.ps1`) to deploy its service and interactive agent.
 
 The mascot overlay was removed from the Rust launcher. No mascot window, Tauri command, feature flag, sound map, or mascot JavaScript/asset ships in `crates/launcher-ui`; the historical design notes under `docs/MASCOT-*.md` and `spikes/` are kept for reference only.
 
@@ -183,18 +189,16 @@ those are reported as external causes instead.
 
 | Command | Action |
 |---|---|
-| `RadialLauncher.exe` | Open the main games radial hub (launches background discovery) |
-| `RadialLauncher.exe --demo` | Launch demo wheel with Windows system utilities |
-| `RadialLauncher.exe --open <path>` | Open a folder or group configuration file |
-| `RadialLauncher.exe --help` | Show command-line usage |
-| `RadialLauncher.exe --version` | Show the application version |
-| `RadialLauncher.exe --rescan` | Force a full re-scan of all 10 game providers on startup |
-| `RadialLauncher.exe --generate` | Run full game discovery scan and exit |
-| `RadialLauncher.exe --media-report` | Re-run the media chain for every local title and write `logs\media-report.md` |
-| `RadialLauncher.exe <folder>` | Open wheel for executables inside a specific directory |
-| `RadialLauncher.exe <group.json>`| Open wheel from a custom JSON group definition (see `examples\example.json`) |
-| `RadialLauncher.exe --install` | Add "Open Radial Menu" to Windows Explorer folder right-click (HKCU, no admin) |
-| `RadialLauncher.exe --uninstall` | Remove Explorer right-click integration |
+| `launcher-ui.exe` | Open the main games radial hub (runs game discovery) |
+| `launcher-ui.exe --open <path>` | Open a folder, shortcut, or group configuration file |
+| `launcher-ui.exe --help` | Show command-line usage |
+| `launcher-ui.exe --version` | Show the application version |
+| `launcher-ui.exe --rescan` | Full re-scan of all 10 game providers on startup (default behavior) |
+| `launcher-ui.exe --generate` | Run full game discovery scan, rewrite `library.json`, and exit |
+| `launcher-ui.exe <folder>` | Open wheel for executables inside a specific directory |
+| `launcher-ui.exe <group.json>`| Open wheel from a custom JSON group definition (a folder containing `radial.json` works too) |
+| `launcher-ui.exe --install` | Add "Open Radial Menu" to Windows Explorer folder right-click (HKCU, no admin) |
+| `launcher-ui.exe --uninstall` | Remove Explorer right-click integration |
 
 ---
 
@@ -226,7 +230,7 @@ All user configuration, logs, and caches are kept cleanly in `%APPDATA%\RadialLa
 ├── games.json                   # Manual user-defined games
 ├── steam_resolution_cache.json  # Cached Steam store searches
 ├── cache_failures.json          # Per (game, source) failure cache: not-found 7d, network/429 24h
-├── logs\                        # Discovery + media_lookup logs, media-report.md
+├── logs\                        # Discovery + media_lookup logs
 └── Cache\
     └── images\                  # Cached hero wallpapers & logos (<= 20 MB each, 30-day TTL)
 ```
@@ -240,42 +244,22 @@ Radial Launcher is built with clean architecture, strict SOLID principles, and l
 ```
 RadialLauncher/
 ├── AGENTS.md                    # Quick orientation guide for AI agents
-├── Directory.Build.props        # Centralized build configuration (ArtifactsOutput, LangVersion=latest)
-├── build.ps1                    # Release single-file publish script
-├── RadialLauncher.csproj        # .NET 8 WPF project file
-├── assets/                      # Static web assets (hero.html), sounds, name filters, app icon
-├── crates/                      # Rust workspace: core, discovery, media, Guard, CLI, and Tauri UI
-├── docs/                        # Architecture guides, CODEMAP.md, refactor plan, screenshots
-├── src/
-│   ├── Core/                    # Pure domain logic (0 WPF, 0 Registry, 0 Drawing dependencies)
-│   │   ├── Abstractions/        # IGameProvider, IMediaSource, IMediaCache, IFailureCache, ISecretStore...
-│   │   ├── Models/              # DetectedGame, MediaQuery, MediaResult, OverrideEntry...
-│   │   ├── Naming/              # NameCleaner, NameNormalizer, NameCandidateGenerator, TitleSanity
-│   │   ├── Parsing/             # VdfParser
-│   │   └── Wheel/               # WheelGeometry (pure angle/hit-testing math), WheelPaginator
-│   ├── Discovery/               # Local game scanner and deduplication engine
-│   │   ├── Providers/           # 10 game launcher providers (Steam, Epic, GOG, Xbox, EA...)
-│   │   └── Support/             # DriveHelper
-│   ├── Media/                   # Artwork, videos, and metadata resolution
-│   │   ├── MediaResolver.cs     # Open/Closed IMediaSource pipeline orchestrator
-│   │   ├── Identity/            # SteamIdResolver & SteamIdResolutionService
-│   │   ├── Sources/             # Steam, Proxy, IGDB, SteamGridDB, Wikipedia media sources
-│   │   ├── Caching/             # MediaFailureCache (TTL failure tracking)
-│   │   └── Reporting/           # MediaLookupDiagnostics & MediaReportService
-│   ├── Infrastructure/          # Platform and operating system integrations
-│   │   ├── Audio/               # SoundService & Voice
-│   │   ├── Graphics/            # BackgroundArtworkService & LocalFallbackSource
-│   │   ├── Settings/            # AppSettings (DPAPI-encrypted keys) & Secrets
-│   │   ├── Storage/             # OverrideRepository, WheelConfigLoader, PlaytimeTracker, AppPaths
-│   │   └── Windows/             # Native P/Invoke, ShellIntegration, ProcessLauncher, ShortcutResolver
-│   └── App/                     # Presentation layer and application startup
-│       ├── Program.cs           # Minimal entry point (15 lines) delegating to CompositionRoot
-│       ├── CompositionRoot.cs   # Pure constructor-injected service composition root
-│       ├── Config.cs            # Backward-compatible static delegating facade
-│       ├── Theming/             # ColorHelper & UITheme
-│       └── Views/               # RadialWindow, WheelView, HeroCardView, BackgroundTransitionManager...
-└── tests/
-    └── RadialLauncher.Tests/    # 260 automated xUnit tests (Core, Discovery, Media, Infrastructure, Guards)
+├── build.ps1                    # Release build: Rust workspace + dist\Setup.exe staging
+├── Cargo.toml / Cargo.lock      # Rust workspace definition
+├── assets/                      # Shared data files (name filters, store data) and app icon
+├── crates/
+│   ├── core/                    # Pure domain logic: models, naming, VDF parsing, wheel math, Guard policy/journal
+│   ├── discovery/               # 10 game launcher providers + dedup + library.json cache
+│   ├── media/                   # MediaResolver pipeline (Steam → Proxy → IGDB → SteamGridDB → Wikipedia → Local), caches, DPAPI-era credential defaults
+│   ├── ipc/                     # Framed Named Pipe protocol (launcher ↔ agent ↔ service)
+│   ├── guard-service/           # RadialGuard Windows service (LocalSystem, ETW, journaled actuators)
+│   ├── guard-agent/             # User-session agent: game detector, tray, session context
+│   ├── guard-cli/               # RadialGuard command-line client
+│   └── launcher-ui/             # Tauri 2 shell + static JS UI (ui/), tray/hotkey, voice, gamepad, sounds
+├── installer/                   # RadialSetup.iss (single Setup.exe) + install.ps1 / uninstall.ps1
+├── tests/
+│   └── fixtures/                # Neutral JSON fixtures shared by the Rust test suites
+└── docs/                        # ARCHITECTURE.md, CODEMAP.md, PARITY_REPORT.md, GUARD_DESIGN.md, build reports
 ```
 
 ---

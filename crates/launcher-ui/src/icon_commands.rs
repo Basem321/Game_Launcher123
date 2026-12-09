@@ -170,7 +170,7 @@ fn extract_shell_icon(path: &str) -> Option<Vec<u8>> {
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"));
 
-    // Preserve the high-resolution executable icon, matching the C# shell helper.
+    // Preserve the high-resolution executable icon, matching the established shell helper behavior.
     if !is_shortcut && wide.len() <= 260 {
         let mut fixed_path = [0u16; 260];
         fixed_path[..wide.len()].copy_from_slice(&wide);

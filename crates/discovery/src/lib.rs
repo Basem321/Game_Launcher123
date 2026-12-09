@@ -1,4 +1,4 @@
-//! Rust game discovery primitives matching the current C# launcher.
+//! Rust game discovery primitives for the Rust launcher.
 
 pub mod dedup;
 pub mod providers;

@@ -1,4 +1,4 @@
-//! Read-only emulator and placeholder AppID indicators shared with the C# resolver.
+//! Read-only emulator and placeholder AppID indicators shared with the media resolver.
 
 pub const CONFIG_FILES: &[&str] = &[
     "steam_appid.txt",

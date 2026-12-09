@@ -1,4 +1,4 @@
-// Thin adapter preserving the C# <-> hero.html message contract on Tauri 2.
+// Thin adapter preserving the established hero.html message contract on Tauri 2.
 (function () {
   const invoke = window.__TAURI__?.core?.invoke;
 

@@ -48,7 +48,7 @@ impl Clock for FakeClock {
     }
 }
 
-/// Formats UTC unix milliseconds as `YYYY-MM-DDTHH:MM:SS.fffZ` (compatible with C# RoundtripKind).
+/// Formats UTC unix milliseconds as `YYYY-MM-DDTHH:MM:SS.fffZ` (compatible with the established round-trip format).
 pub fn format_iso_utc_ms(unix_ms: i64) -> String {
     let secs = unix_ms.div_euclid(1000);
     let ms = unix_ms.rem_euclid(1000);
