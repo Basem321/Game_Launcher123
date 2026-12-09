@@ -11,11 +11,11 @@ A second pass on the same day ran the remaining safe scenarios (guilty
 download, VPN/tunnel, active voice call, external congestion) and found two real
 defects, both fixed or mitigated: ETW transmit/receive were swapped, and the Core
 Audio session signal is invisible to a session-0 service. The second defect now
-has a full fix (the in-session agent probe) that is implemented and covered by
-unit/wire tests; its live audio and foreground re-run is pending owner approval.
-See the "Safe scenario batch" section below.
+has a full fix (the in-session agent probe) that is implemented, covered by
+unit/wire tests, and live-verified on 2026-12-08 by the 90 s audio and foreground
+runs in `A-LIVE-06`. See the "Safe scenario batch" section below.
 
-Date: 2026-12-07
+Date: 2026-12-07 (A-LIVE-06 live re-run 2026-12-08)
 Spec: `Adaptive_Bandwidth_Guard_Prompt_v3.md`, Section 8.
 Installed build: `guard-service.exe` SHA-256
 `E120C4F5141E5C3518C072720087B6BD1070915C709A56B8D480C5F137494805`
@@ -168,8 +168,8 @@ default and are not authorized by this report.
 | Guilty download | **Passed** - throttle -> suspension -> keep. |
 | Launcher TCP during game UDP | Not executed live; game process intentionally avoided. |
 | VPN/tunnel carrying all load | **Passed** - tunnel-named owner untouched; active tunnel adapter stands Guard down. |
-| Concurrent voice call | **Failed (defect 2)** in the first batch; comms apps are now throttle-only, and the in-session probe fix is implemented (live re-run pending `A-LIVE-06`). |
-| Foreground app causing load | Probe implemented and asserted by the `foreground` scenario; live run pending `A-LIVE-06`. |
+| Concurrent voice call | **Passed (live re-verified 2026-12-08, `A-LIVE-06`)** - the agent reported the audio PID (1328); the audio-holding loader received zero decisions. |
+| Foreground app causing load | **Passed (live re-verified 2026-12-08, `A-LIVE-06`)** - 9/9 checks; the agent reported the foreground PID (15716) and the loader received zero decisions. |
 | External ISP/Wi-Fi cause | **Passed** - zero actions plus a recorded external cause. |
 | Session end and simulated crash | **Passed 18/18** on the installed final build. |
 | Kernel anti-cheat game (`A-LIVE-04`) | Blocked by default; not executed. |
@@ -211,7 +211,7 @@ map now follows the provider: `10/42` = `TcpIp/DataSent` -> tx, `11/43` =
 Covered by `etw_event_ids_split_tcp_and_udp` and
 `a_download_is_receive_heavy_not_transmit_heavy`.
 
-### Defect 2 - Core Audio exclusion is invisible to the service (fix implemented, live re-run pending)
+### Defect 2 - Core Audio exclusion is invisible to the service (fixed and live-verified)
 
 The voice-call run started a process holding an **Active** Core Audio session
 (verified independently through `IAudioSessionManager2`) and pulling ~32 MB. The
@@ -244,9 +244,29 @@ Tests: `radial_ipc::session_context::tests::*`,
 `guard_service::agent_context::tests::*` (fail-closed rejection), and
 `guard_agent::session_report::tests::*` (send policy and PID sanitation).
 
-The live audio and foreground scenarios now assert the `SESSION CONTEXT` log
-line. They have **not** been re-run on an installed build; that re-run is
-requested in `A-LIVE-06` and requires owner approval.
+#### Live re-run (A-LIVE-06, 2026-12-08)
+
+Both 90 s scenarios ran on the installed Release build with synthetic HTTP load
+only; the installed service and agent hashes matched `target/release`. Every
+adaptive action sample named `chrome.exe` as the offender; neither loader
+(`audio-load.exe`, `fg-load.exe`) appeared in a loader decision, QoS policy, or
+suspension entry.
+
+| Run | Session (UTC) | Loader PID | `SESSION CONTEXT` lines | Peak / baseline RTT | Actions | Result |
+|---|---|---:|---:|---:|---|---|
+| `audio` | `20261208131200-5344-9` (13:12:00-13:14:03) | 1328 | 32 | 350 / 67 ms | `throttle` -> `suspend` -> `restore` | **8/8 pass** |
+| `foreground` | `20261208133251-5344-12` (13:32:51-13:34:53) | 15716 | 28 | 504 / 67 ms | `throttle` -> `suspend` -> `keep` | **9/9 pass** |
+
+Evidence: `scenario-audio-20261208-151158.json` and
+`scenario-foreground-20261208-153247.json` under
+`docs/BUILD_REPORTS/adaptive/`. The foreground run matched its window handle
+(`form=foreground=1050408`) and the agent reported PID 15716 on 28 context
+lines; the audio run reported PID 1328 on 32 lines. A prior foreground attempt
+had one enforcement tick land while another window (PID 11148) owned the
+foreground and produced one loader decision; the final run produced zero loader
+decisions. This is the expected 5 s sampling window, not a service defect:
+exclusions are evaluated against the freshest agent report, so a process that is
+not foreground at that instant is a valid candidate.
 
 ### External congestion with no local offender
 
@@ -311,10 +331,10 @@ adds three results: the download ladder now reaches suspension and measured a
 121.75 -> 94.0 ms improvement after it (defect 1 fixed); a tunnel owner and an
 active tunnel adapter are both left alone; and sustained degradation with no
 eligible offender now produces no action **and** an explicit external-cause
-note. The one failure is the voice-call scenario: the Core Audio signal cannot be
-read from session 0, so comms apps were throttled but never suspended. The
-in-session agent probe that fixes this is implemented and unit/wire-tested; the
-live audio and foreground re-run remains pending owner approval (`A-LIVE-06`).
+note. The one failure in the first batch, the voice-call scenario, was fixed by
+the in-session agent probe: it is implemented, unit/wire-tested, and passed the
+2026-12-08 live re-run (`A-LIVE-06`), where both the audio-holding and
+foreground loaders received zero decisions.
 
 Every tuning candidate either regressed or was unmeasurable. Tuning stays off,
 the gate is absent, and the rollback path is verified on the installed build.

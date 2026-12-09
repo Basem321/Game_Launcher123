@@ -191,12 +191,9 @@ fn voice_and_call_apps_are_throttled_but_never_suspended() {
     ] {
         // Some of these are also on the shipped deny list; the invariant under
         // test is only that a call app is never suspended.
-        match evaluate(&sample(exe), &s) {
-            Ok(permission) => {
-                assert!(permission.throttle, "{exe} must stay throttlable");
-                assert!(!permission.suspend, "{exe} must never be suspended");
-            }
-            Err(_) => {}
+        if let Ok(permission) = evaluate(&sample(exe), &s) {
+            assert!(permission.throttle, "{exe} must stay throttlable");
+            assert!(!permission.suspend, "{exe} must never be suspended");
         }
     }
 }

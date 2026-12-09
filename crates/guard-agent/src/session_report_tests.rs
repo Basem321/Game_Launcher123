@@ -43,3 +43,26 @@ fn an_empty_report_is_a_real_change() {
     let empty: Context = (Vec::new(), None);
     assert!(report_due(Some(&previous), &empty, Duration::ZERO));
 }
+
+#[test]
+fn only_a_status_response_carries_the_session_state() {
+    let status = |active| radial_ipc::Response::Status {
+        active,
+        profile: None,
+        game_pid: None,
+        game_exe: None,
+        changes: Vec::new(),
+        rollback_pending: false,
+        warnings: Vec::new(),
+        adaptive: None,
+    };
+    assert_eq!(active_from(Ok(status(true))), Some(true));
+    assert_eq!(active_from(Ok(status(false))), Some(false));
+    assert_eq!(
+        active_from(Ok(radial_ipc::Response::Ack {
+            message: String::from("ok")
+        })),
+        None
+    );
+    assert_eq!(active_from(Err(String::from("offline"))), None);
+}

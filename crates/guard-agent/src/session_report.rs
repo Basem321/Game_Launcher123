@@ -3,14 +3,17 @@
 //! `guard-service` runs in session 0, where Core Audio sessions and the
 //! foreground window of the interactive user do not exist. This thread runs in
 //! the user's session and sends `Request::SessionContext` on change or on a light
-//! periodic refresh. Outside an active session it sends nothing at all (a single
-//! empty reset on the transition), so there is no idle background traffic.
+//! periodic refresh.
+//!
+//! The session may be started by the launcher, the CLI, or the agent's own
+//! detector, so this thread asks the service for the authoritative state instead
+//! of trusting the detector's local flag. The probe is every 2 s while idle and
+//! every 1 s while active; no context report is sent outside a session.
 
-use crate::detector::AgentStatus;
 use crate::pipe_client;
-use radial_ipc::{session_context, Request};
+use radial_ipc::{session_context, Request, Response};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -18,6 +21,8 @@ use std::time::{Duration, Instant};
 const REFRESH: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_secs(1);
 const IDLE_TICK: Duration = Duration::from_secs(2);
+const IDLE_PROBE: Duration = Duration::from_secs(2);
+const ACTIVE_PROBE: Duration = Duration::from_secs(1);
 
 type Context = (Vec<u32>, Option<u32>);
 
@@ -37,12 +42,32 @@ pub(crate) fn collect() -> Context {
     )
 }
 
-pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> JoinHandle<()> {
+/// Reads the service's authoritative session state.
+fn session_active() -> Option<bool> {
+    active_from(pipe_client::send_request(Request::Status))
+}
+
+/// Extracts the active flag only from a real status response.
+fn active_from(response: Result<Response, String>) -> Option<bool> {
+    match response {
+        Ok(Response::Status { active, .. }) => Some(active),
+        _ => None,
+    }
+}
+
+pub fn spawn(stop: Arc<AtomicBool>) -> JoinHandle<()> {
     thread::spawn(move || {
         let mut last_sent: Option<Context> = None;
         let mut sent_at = Instant::now();
+        let mut active = false;
+        let mut next_probe = Instant::now();
         while !stop.load(Ordering::Relaxed) {
-            let active = status.lock().map(|state| state.active).unwrap_or(false);
+            if Instant::now() >= next_probe {
+                if let Some(seen) = session_active() {
+                    active = seen;
+                }
+                next_probe = Instant::now() + if active { ACTIVE_PROBE } else { IDLE_PROBE };
+            }
             if !active {
                 if last_sent.take().is_some() {
                     let _ = pipe_client::send_request(Request::SessionContext {

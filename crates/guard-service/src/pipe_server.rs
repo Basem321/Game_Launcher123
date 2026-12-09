@@ -32,13 +32,15 @@ pub fn run_pipe_loop(
     etw_error: Arc<Mutex<Option<String>>>,
     session_feed: Arc<crate::session_feed::SessionFeed>,
 ) {
-    let (sddl, log_path, status_paths, status_warnings) = {
+    let (sddl, log_path, status) = {
         let guard = engine.lock().unwrap();
         (
             build_user_pipe_sddl(guard.cfg.allowed_user_sid.as_deref()),
             guard.paths.log_file.clone(),
-            guard.paths.clone(),
-            guard.profile_warnings(),
+            StatusSnapshot {
+                paths: guard.paths.clone(),
+                warnings: guard.profile_warnings(),
+            },
         )
     };
 
@@ -56,8 +58,7 @@ pub fn run_pipe_loop(
                 &engine,
                 stop,
                 &off_signal,
-                &status_paths,
-                &status_warnings,
+                &status,
                 &etw_error,
                 &session_feed,
             );
@@ -65,13 +66,17 @@ pub fn run_pipe_loop(
     );
 }
 
+struct StatusSnapshot {
+    paths: crate::paths::GuardPaths,
+    warnings: Vec<String>,
+}
+
 fn handle_client(
     pipe: HANDLE,
     engine: &Arc<Mutex<GuardEngine>>,
     stop_event: HANDLE,
     off_signal: &AtomicBool,
-    status_paths: &crate::paths::GuardPaths,
-    status_warnings: &[String],
+    status: &StatusSnapshot,
     etw_error: &Arc<Mutex<Option<String>>>,
     session_feed: &Arc<crate::session_feed::SessionFeed>,
 ) {
@@ -134,7 +139,7 @@ fn handle_client(
                 msg: reason.into(),
             }
         } else if matches!(&env.kind, Request::Status) {
-            let mut warnings = status_warnings.to_vec();
+            let mut warnings = status.warnings.to_vec();
             if let Some(err) = etw_error.lock().unwrap().as_ref() {
                 warnings.push(err.clone());
             }
@@ -150,7 +155,7 @@ fn handle_client(
                     }
                     response
                 }
-                Err(_) => status_response_from_disk(status_paths, &warnings),
+                Err(_) => status_response_from_disk(&status.paths, &warnings),
             }
         } else if matches!(&env.kind, Request::Off) {
             off_signal.store(true, Ordering::Release);

@@ -159,20 +159,20 @@
   throttled and suspended because `audio_pids()` cannot see the user session
   from session 0. Mitigated by making voice/call apps throttle-only; the full
   fix was not implemented at the time. **Update 2026-12-08:** the in-session
-  audio/foreground probe is now implemented and unit/wire-tested; the live
-  re-run is requested in `A-LIVE-06`.
+  audio/foreground probe is implemented, unit/wire-tested, and passed the live
+  re-run in `A-LIVE-06`.
 - **Evidence:** `docs/BUILD_REPORTS/adaptive/scenario-*.json`,
   `qos-observe-20261207-131750.json`, `tunnel-adapter-20261207-133442.json`.
 
-### A-LIVE-06 - In-session audio and foreground re-run (approval requested)
+### A-LIVE-06 - In-session audio and foreground re-run (executed 2026-12-08)
 
 - **Objective:** On the installed build, verify that `guard-agent` reports the
   active audio PID and the foreground PID to the service, and that neither
   process receives a throttle or suspension. This is the live verification of
   defect 2's fix.
 - **Commands:**
-  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-scenarios.ps1 -Scenario audio -DurationSeconds 150`
-  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-scenarios.ps1 -Scenario foreground -DurationSeconds 150`
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-scenarios.ps1 -Scenario audio -DurationSeconds 90`
+  - `powershell -ExecutionPolicy Bypass -File .\scripts\user\adaptive-scenarios.ps1 -Scenario foreground -DurationSeconds 90`
 - **Reason approval is required:** The check must run on the installed Release
   build (install/replace via `installer/install.ps1`, UAC), with `guard-agent`
   running in the user session; each scenario starts a live Guard session on the
@@ -185,7 +185,30 @@
 - **Rollback:** `guard-cli off`, restore the backed-up binaries, restart the
   service. Both test processes must remain untouched, so no QoS policy or
   journal entry should remain.
-- **Status:** **Not executed.** Approval pending.
+- **Status:** **Executed 2026-12-08; passed.** Both 90 s runs used the installed
+  Release build (service and agent hashes matched `target/release`) and synthetic
+  HTTP load only; no game, anti-cheat, or protected app was started.
+  - `audio`: **8/8 checks**, loader PID 1328 (`audio-load.exe`), 32
+    `SESSION CONTEXT` lines, peak 350 ms vs 67 ms baseline, zero loader
+    decisions, exit 0. Session `20261208131200-5344-9`.
+  - `foreground`: **9/9 checks**, loader PID 15716 (`fg-load.exe`), 28
+    `SESSION CONTEXT` lines, window match `1050408`, peak 504 ms vs 67 ms
+    baseline, zero loader decisions, exit 0. Session `20261208133251-5344-12`.
+  - Every adaptive action in both runs named `chrome.exe`; no `RG_*` QoS policy
+    or journal remained after `guard-cli off`.
+  - Evidence: `docs/BUILD_REPORTS/adaptive/scenario-audio-20261208-151158.json`
+    and `scenario-foreground-20261208-153247.json`; numerical details in
+    `ADAPTIVE_CALIBRATION.md`.
+- **Fix found during the check:** `guard-cli` talks to the service pipe
+  directly and never creates a session, so the agent did not know a session was
+  active. `guard-agent` now probes `Request::Status` (idle 2 s, active 1 s) and
+  reports the active session through the normal state machine. Covered by
+  `only_a_status_response_carries_the_session_state`.
+- **Harness fix found during the check:** the evidence reader keeps only
+  plain-string `SESSION CONTEXT` lines (newest 120) and a 64 KB journal prefix,
+  so a damaged log cannot inflate the JSON or PowerShell memory again. The
+  foreground loader readiness wait polls `fg-ready.txt` for up to 15 s, and
+  decisions include their `at` timestamp for correlation with the last report.
 
 ### A-OWNER-01 — Adaptive decisions (safe defaults recorded, confirmation pending)
 

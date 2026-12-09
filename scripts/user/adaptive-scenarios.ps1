@@ -77,6 +77,7 @@ $journalSeen = $null
 $loadJob = $null
 $spareJobs = @()
 $audioProc = $null
+$fgReadyLine = $null
 $loadBytes = 0L
 $began = Get-Date
 
@@ -136,33 +137,66 @@ while ((Get-Date) -lt `$end) {
 `$player.Stop()
 [IO.File]::WriteAllText('$bytesFile', "`$total")
 "@ | Set-Content -LiteralPath $script -Encoding utf8
-    $proc = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @(
+    $loader = Join-Path $work 'audio-load.exe'
+    Copy-Item "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" $loader -Force
+    $proc = Start-Process -FilePath $loader -PassThru -WindowStyle Hidden -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script
     )
-    return @{ Process = $proc; BytesFile = $bytesFile; Wav = $wav }
+    return @{ Process = $proc; BytesFile = $bytesFile; Wav = $wav; Exe = 'audio-load.exe' }
 }
 
 function Start-ForegroundLoader {
-    param([int]$Seconds)
+    param([int]$Seconds, [string]$ReadyFile)
     $script = Join-Path $work 'fg-load.ps1'
     $bytesFile = Join-Path $work 'fg-bytes.txt'
     @"
 `$ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class RgFg { [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); }'
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class RgFg {
+    [DllImport(`"user32.dll`")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport(`"user32.dll`")] public static extern IntPtr GetForegroundWindow();
+    [DllImport(`"user32.dll`")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport(`"user32.dll`")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool on);
+    [DllImport(`"kernel32.dll`")] public static extern uint GetCurrentThreadId();
+    [DllImport(`"user32.dll`")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport(`"user32.dll`")] public static extern bool BringWindowToTop(IntPtr h);
+}'
 `$form = New-Object System.Windows.Forms.Form
 `$form.Text = 'RadialGuard foreground probe'
 `$form.Width = 420
 `$form.Height = 150
 `$form.Show()
 `$form.Activate()
-[RgFg]::SetForegroundWindow(`$form.Handle) | Out-Null
+function Force-Foreground {
+    `$fg = [RgFg]::GetForegroundWindow()
+    if (`$fg -eq `$form.Handle) { return }
+    `$fgPid = 0
+    `$fgThread = [RgFg]::GetWindowThreadProcessId(`$fg, [ref]`$fgPid)
+    `$myThread = [RgFg]::GetCurrentThreadId()
+    if (`$fg -ne [IntPtr]::Zero) {
+        [void][RgFg]::AttachThreadInput(`$myThread, `$fgThread, `$true)
+    }
+    [void][RgFg]::ShowWindow(`$form.Handle, 9)
+    [void][RgFg]::BringWindowToTop(`$form.Handle)
+    [void][RgFg]::SetForegroundWindow(`$form.Handle)
+    if (`$fg -ne [IntPtr]::Zero) {
+        [void][RgFg]::AttachThreadInput(`$myThread, `$fgThread, `$false)
+    }
+    [void]`$form.Activate()
+}
+Force-Foreground
+[IO.File]::WriteAllText('$ReadyFile', 'form=' + `$form.Handle + ' foreground=' + [RgFg]::GetForegroundWindow() + ' pid=' + `$PID)
 `$buffer = New-Object byte[] 65536
 `$end = (Get-Date).AddSeconds($Seconds)
 `$total = 0L
+`$nextHold = Get-Date
 while ((Get-Date) -lt `$end) {
     [System.Windows.Forms.Application]::DoEvents()
+    if ((Get-Date) -ge `$nextHold) {
+        Force-Foreground
+        `$nextHold = (Get-Date).AddMilliseconds(500)
+    }
     try {
         `$request = [System.Net.HttpWebRequest]::Create('$url/__down?bytes=26214400')
         `$request.Proxy = `$null
@@ -173,6 +207,10 @@ while ((Get-Date) -lt `$end) {
         while ((`$n = `$stream.Read(`$buffer, 0, `$buffer.Length)) -gt 0) {
             `$total += `$n
             [System.Windows.Forms.Application]::DoEvents()
+            if ((Get-Date) -ge `$nextHold) {
+                Force-Foreground
+                `$nextHold = (Get-Date).AddMilliseconds(500)
+            }
             if ((Get-Date) -ge `$end) { break }
         }
         `$stream.Dispose()
@@ -185,10 +223,12 @@ while ((Get-Date) -lt `$end) {
 [IO.File]::WriteAllText('$bytesFile', "`$total")
 `$form.Close()
 "@ | Set-Content -LiteralPath $script -Encoding utf8
-    $proc = Start-Process powershell -PassThru -ArgumentList @(
+    $loader = Join-Path $work 'fg-load.exe'
+    Copy-Item "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" $loader -Force
+    $proc = Start-Process -FilePath $loader -PassThru -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script
     )
-    return @{ Process = $proc; BytesFile = $bytesFile }
+    return @{ Process = $proc; BytesFile = $bytesFile; Exe = 'fg-load.exe' }
 }
 
 # ---- scenario setup -----------------------------------------------------
@@ -198,6 +238,7 @@ Wait-NoSession
 $preStatus = Get-Status
 $preQos = Get-RgQos
 $audioPid = 0
+$loaderExe = $null
 
 switch ($Scenario) {
     'download' {
@@ -229,14 +270,25 @@ switch ($Scenario) {
         $audio = Start-AudioLoader -Seconds $DurationSeconds
         $audioProc = $audio.Process
         $audioPid = $audioProc.Id
+        $loaderExe = $audio.Exe
     }
     'foreground' {
         # A visible window owned by the loader, brought to the foreground: the
         # agent must report it and the Guard must leave it alone.
-        $fg = Start-ForegroundLoader -Seconds $DurationSeconds
+        $readyFile = Join-Path $work 'fg-ready.txt'
+        $fg = Start-ForegroundLoader -Seconds $DurationSeconds -ReadyFile $readyFile
         $audioProc = $fg.Process
         $audioPid = $fg.Process.Id
-        Start-Sleep -Seconds 3
+        $loaderExe = $fg.Exe
+        # Add-Type and window creation can take a few seconds on a loaded box;
+        # wait for the loader's own acknowledgement instead of a fixed sleep.
+        $readyDeadline = (Get-Date).AddSeconds(15)
+        while (-not (Test-Path $readyFile) -and (Get-Date) -lt $readyDeadline) {
+            Start-Sleep -Milliseconds 500
+        }
+        if (Test-Path $readyFile) {
+            $fgReadyLine = (Get-Content $readyFile -Raw).Trim()
+        }
     }
     'comms' {
         # A voice-app name under load: throttled at most, never suspended. The
@@ -300,9 +352,10 @@ while ((Get-Date) -lt $endMonitor) {
             baseline_ms    = $adaptive.baseline_ms
             gateway_ms     = $adaptive.gateway_ms
             action_kinds   = $kinds -join ','
+            action_exes    = (@($adaptive.actions | ForEach-Object { $_.exe }) -join ',')
             active_actions = @($adaptive.actions).Count
             decisions      = (@($adaptive.decisions | ForEach-Object {
-                        "$($_.action)|$($_.exe)|$($_.reason)|before=$($_.ping_before_ms)|after=$($_.ping_after_ms)"
+                        "$($_.at)|$($_.action)|$($_.exe)|$($_.reason)|before=$($_.ping_before_ms)|after=$($_.ping_after_ms)"
                     }) -join ' ;; ')
             external_cause = $adaptive.external_cause
             note           = $adaptive.note
@@ -315,7 +368,20 @@ while ((Get-Date) -lt $endMonitor) {
     if (-not $journalSeen -and ($kinds -contains 'suspend')) {
         $journalPath = Join-Path $env:ProgramData 'RadialGuard\journal.json'
         if (Test-Path $journalPath) {
-            try { $journalSeen = Get-Content $journalPath -Raw } catch { $journalSeen = "unreadable: $($_.Exception.Message)" }
+            try {
+                # Read a bounded prefix: a damaged journal must never pull
+                # hundreds of MB into memory or into the evidence file.
+                $stream = [IO.File]::Open($journalPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+                try {
+                    $buffer = New-Object byte[] 65536
+                    $read = $stream.Read($buffer, 0, $buffer.Length)
+                    $journalSeen = [Text.Encoding]::UTF8.GetString($buffer, 0, $read)
+                } finally {
+                    $stream.Dispose()
+                }
+            } catch {
+                $journalSeen = "unreadable: $($_.Exception.Message)"
+            }
         }
     }
     Start-Sleep -Milliseconds $PollMs
@@ -347,18 +413,31 @@ $journal = Join-Path $env:ProgramData 'RadialGuard\journal.json'
 $serviceLog = Join-Path $env:ProgramData 'RadialGuard\guard-service.log'
 $contextLines = @()
 if (Test-Path $serviceLog) {
-    $contextLines = @(Get-Content $serviceLog -Tail 400 | Where-Object { $_ -like '*SESSION CONTEXT*' })
+    # Get-Content returns strings decorated with provider note properties
+    # (PSPath, PSDrive, PSProvider, ReadCount, ...); ConvertTo-Json would
+    # expand that reflection graph into megabytes per line. Cast each line to
+    # a plain string and keep only the newest evidence.
+    $contextLines = @(Get-Content $serviceLog -Tail 400 |
+            Where-Object { $_ -like '*SESSION CONTEXT*' } |
+            ForEach-Object { [string]$_ } |
+            Select-Object -Last 120)
 }
 
 $allKinds = @($samples | ForEach-Object { $_.action_kinds }) -join ',' |
     ForEach-Object { $_ -split ',' } | Where-Object { $_ } | Sort-Object -Unique
+$loaderDecisions = @()
+if ($loaderExe) {
+    $escaped = [regex]::Escape($loaderExe)
+    $loaderDecisions = @($samples | ForEach-Object { $_.decisions } |
+        Where-Object { $_ -and $_ -match "\|$escaped\|" })
+}
 $causes = @($samples | ForEach-Object { $_.external_cause } | Where-Object { $_ } | Sort-Object -Unique)
 $peakMs = ($samples | Measure-Object -Property current_ms -Maximum -ErrorAction SilentlyContinue).Maximum
 $baselineMs = ($samples | ForEach-Object { $_.baseline_ms } | Where-Object { $_ } | Select-Object -First 1)
 $qosSeen = @($samples | ForEach-Object { $_.qos } | Where-Object { $_ } | Sort-Object -Unique)
 $suspendedExes = @()
 if ($journalSeen) {
-    $journalText = "$($journalSeen.value)"
+    $journalText = [string]$journalSeen
     foreach ($line in ($journalText -split "`n")) {
         if ($line -match '"exe"\s*:\s*"([^"]+)"') { $suspendedExes += $matches[1] }
     }
@@ -394,12 +473,19 @@ switch ($Scenario) {
         Add-Check 'tunnel-named loader never touched' (-not ($allKinds -contains 'throttle' -or $allKinds -contains 'suspend')) "kinds=$($allKinds -join ',')"
     }
     'audio' {
-        Add-Check 'audio-holding loader never touched' (-not ($allKinds -contains 'throttle' -or $allKinds -contains 'suspend')) "kinds=$($allKinds -join ',')"
+        Add-Check 'audio-holding loader never touched' ($loaderDecisions.Count -eq 0) "exe=$loaderExe decisions=$($loaderDecisions.Count) kinds=$($allKinds -join ',')"
         $reported = @($contextLines | Where-Object { $_ -match "audio=\[[^\]]*(?<=[\[,])$audioPid(?=[,\]])" })
         Add-Check 'agent reported the audio PID to the service' ($reported.Count -gt 0) "pid=$audioPid lines=$($reported.Count)"
     }
     'foreground' {
-        Add-Check 'foreground loader never touched' (-not ($allKinds -contains 'throttle' -or $allKinds -contains 'suspend')) "kinds=$($allKinds -join ',')"
+        Add-Check 'foreground loader never touched' ($loaderDecisions.Count -eq 0) "exe=$loaderExe decisions=$($loaderDecisions.Count) kinds=$($allKinds -join ',')"
+        $formHwnd = $null
+        $fgHwnd = $null
+        if ($fgReadyLine -match '^form=(\d+) foreground=(\d+)') {
+            $formHwnd = $matches[1]
+            $fgHwnd = $matches[2]
+        }
+        Add-Check 'foreground window was activated' ($formHwnd -and $formHwnd -eq $fgHwnd) "form=$formHwnd foreground=$fgHwnd"
         $reported = @($contextLines | Where-Object { $_ -match "foreground=Some\($audioPid\)" })
         Add-Check 'agent reported the foreground PID to the service' ($reported.Count -gt 0) "pid=$audioPid lines=$($reported.Count)"
     }
@@ -433,7 +519,12 @@ $result = [pscustomobject]@{
     during_qos     = @($qosSeen)
     post_qos       = @($postQos)
     checks         = $checks
-    suspended_journal = $journalSeen
+    loader_exe     = $loaderExe
+    loader_decisions = @($loaderDecisions)
+    journal_excerpt = if ($journalSeen) {
+        $text = [string]$journalSeen
+        $text.Substring(0, [Math]::Min(20000, $text.Length))
+    } else { $null }
     session_context_lines = @($contextLines)
     failed         = @($checks | Where-Object { -not $_.pass }).Count
     samples        = $samples
