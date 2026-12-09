@@ -48,7 +48,10 @@ pub fn handle_early_flags(args: &[String]) -> Option<i32> {
     let has = |flag: &str| args.iter().any(|a| a.eq_ignore_ascii_case(flag));
 
     if has("--install") {
-        match std::env::current_exe().and_then(|exe| install_shell_keys(&exe).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))) {
+        match std::env::current_exe()
+            .map_err(|e| e.to_string())
+            .and_then(|exe| install_shell_keys(&exe))
+        {
             Ok(()) => message_box(
                 "Radial menu installed!\n\nRight-click any folder (or empty space inside one, or the desktop) and choose \"Open Radial Menu\".\nShortcuts get the entry too.\n\nTip: drop a radial.json file into a folder to control exactly which items appear.",
                 "Radial Launcher",
