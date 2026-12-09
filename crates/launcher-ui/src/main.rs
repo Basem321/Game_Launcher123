@@ -12,6 +12,7 @@ mod media_commands;
 mod p8_features;
 mod playtime;
 mod settings_commands;
+mod shell_cli;
 mod sound_commands;
 mod tray_hotkey;
 mod ui_commands;
@@ -22,6 +23,9 @@ use features::FeaturesConfig;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = shell_cli::handle_early_flags(&args) {
+        std::process::exit(code);
+    }
     let mut startup_target = None;
     let mut index = 0;
     while index < args.len() {

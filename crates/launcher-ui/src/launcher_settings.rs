@@ -21,7 +21,8 @@ impl Default for LauncherSettings {
             sounds_enabled: true,
             sound_volume: 0.7,
             spin_enabled: true,
-            accent_colors: false,
+            // Matches C# AppSettings.AccentColors default (and radial-core).
+            accent_colors: true,
             slide_artwork: true,
             game_guard_enabled: false,
             media_proxy_url: String::new(),

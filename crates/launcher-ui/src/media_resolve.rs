@@ -232,6 +232,28 @@ pub(super) fn load_media_credentials() -> radial_media::models::MediaCredentials
     {
         credentials.steam_grid_db_api_key = key;
     }
+
+    // Legacy plaintext `keys.json` migration (read-only): the C# launcher
+    // folded this file into DPAPI-protected `settings.json`. Only fill
+    // credentials that are still empty so saved settings always win.
+    if credentials.igdb_client_id.is_empty()
+        || credentials.igdb_client_secret.is_empty()
+        || credentials.steam_grid_db_api_key.is_empty()
+    {
+        if let Ok(raw) = std::fs::read_to_string(data_dir().join("keys.json")) {
+            let legacy = super::media_legacy_keys::parse_legacy_keys(&raw);
+            if credentials.igdb_client_id.is_empty() {
+                credentials.igdb_client_id = legacy.igdb_client_id.unwrap_or_default();
+            }
+            if credentials.igdb_client_secret.is_empty() {
+                credentials.igdb_client_secret = legacy.igdb_client_secret.unwrap_or_default();
+            }
+            if credentials.steam_grid_db_api_key.is_empty() {
+                credentials.steam_grid_db_api_key =
+                    legacy.steam_grid_db_api_key.unwrap_or_default();
+            }
+        }
+    }
     credentials
 }
 

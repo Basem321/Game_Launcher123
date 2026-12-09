@@ -37,6 +37,8 @@ export function openSettingsModal() {
     <label class="settings-row">Clear saved SteamGridDB key <input type="checkbox" id="clearSgdb"></label>
     <button class="sec-btn" type="button" data-test-connections>Test IGDB and SteamGridDB keys</button>
     <p class="settings-note" id="providerTestStatus" aria-live="polite"></p>
+    <p class="settings-note">How to get free keys: create a Twitch developer application at dev.twitch.tv/console/apps (redirect http://localhost, category Game Integration) for the IGDB Client ID and secret; get a SteamGridDB key from your SteamGridDB profile settings.</p>
+    <p class="settings-note">Game data provided by IGDB. Artwork via SteamGridDB.</p>
     <div class="settings-section">Optional Rust Features</div>
     ${featureCheck("accent_per_game", "Per-game accent color")}
     ${featureCheck("playtime_lastplayed", "Record launch history & playtime")}
@@ -71,6 +73,8 @@ export function openFixMatchModal(game) {
     <label>Selected match ID<input id="fixMatchId" type="text" inputmode="numeric" value="${escapeHtml(game.SteamAppId || "")}" placeholder="Choose a search result or enter an ID"></label>
     <p style="color:var(--text-muted)">Steam App ID 480 is blocked. IGDB and SteamGridDB searches need saved credentials. Matches are saved in the shared override file.</p>`;
   dom.modalOverlay().style.display = "grid";
+  // Match the C# dialog: run the initial Steam search as soon as it opens.
+  requestAnimationFrame(() => document.querySelector("[data-fix-search]")?.click());
 }
 
 export function closeModal() {

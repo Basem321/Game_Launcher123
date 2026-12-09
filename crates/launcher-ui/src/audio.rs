@@ -109,8 +109,17 @@ mod tests {
     #[test]
     fn ui_events_resolve_only_to_bundled_ui_sounds() {
         for event in [
-            "hover", "spin_tick", "hover_1", "hover_2", "hover_3", "hover_4", "click",
-            "launch", "open", "dice", "exit",
+            "hover",
+            "spin_tick",
+            "hover_1",
+            "hover_2",
+            "hover_3",
+            "hover_4",
+            "click",
+            "launch",
+            "open",
+            "dice",
+            "exit",
         ] {
             let (file, _) = resolve_ui_sound_file(event).expect("known UI event");
             assert!(embedded_sound(file).is_some(), "missing asset for {event}");

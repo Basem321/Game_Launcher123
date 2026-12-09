@@ -2,6 +2,11 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use std::ffi::c_void;
 
+/// Stored-secret prefix written by the C# launcher
+/// (`AppSettings.ProtectString`). Rust must emit and accept the same format
+/// so `settings.json` credentials survive the C# -> Rust migration intact.
+const DPAPI_PREFIX: &str = "dpapi:v1:";
+
 #[repr(C)]
 struct DataBlob {
     cb_data: u32,
@@ -65,11 +70,17 @@ pub(super) fn protect_dpapi(plain: &str) -> Option<String> {
     unsafe {
         LocalFree(output.pb_data.cast());
     }
-    Some(BASE64.encode(&encrypted))
+    Some(format!("{DPAPI_PREFIX}{}", BASE64.encode(&encrypted)))
 }
 
 pub(super) fn unprotect_dpapi(encoded: &str) -> Option<String> {
-    let mut bytes = BASE64.decode(encoded.trim()).ok()?;
+    // Accept the C# `dpapi:v1:`-prefixed form and the legacy bare-base64 form
+    // (mirrors `AppSettings.UnprotectString`).
+    let encoded = encoded
+        .trim()
+        .strip_prefix(DPAPI_PREFIX)
+        .unwrap_or(encoded.trim());
+    let mut bytes = BASE64.decode(encoded).ok()?;
     let input = DataBlob {
         cb_data: u32::try_from(bytes.len()).ok()?,
         pb_data: bytes.as_mut_ptr(),
@@ -100,4 +111,26 @@ pub(super) fn unprotect_dpapi(encoded: &str) -> Option<String> {
     }
     let text = String::from_utf8(plain).ok();
     text.filter(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{protect_dpapi, unprotect_dpapi, DPAPI_PREFIX};
+
+    #[test]
+    fn dpapi_round_trip_matches_csharp_stored_format() {
+        let encrypted = protect_dpapi("placeholder-secret").expect("DPAPI protect");
+        assert!(
+            encrypted.starts_with(DPAPI_PREFIX),
+            "stored form must use the C# dpapi:v1: prefix"
+        );
+        assert_eq!(
+            unprotect_dpapi(&encrypted).as_deref(),
+            Some("placeholder-secret")
+        );
+
+        // Legacy bare-base64 values (written by older Rust builds) still decode.
+        let bare = encrypted.strip_prefix(DPAPI_PREFIX).unwrap();
+        assert_eq!(unprotect_dpapi(bare).as_deref(), Some("placeholder-secret"));
+    }
 }

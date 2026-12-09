@@ -2,19 +2,34 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+fn default_true() -> bool {
+    true
+}
+
 /// Feature flags persisted in `%APPDATA%\RadialLauncher\features.json`.
-/// Every boolean flag defaults to `false` (D5 / P8).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Phase 3 (Rust-only parity): `playtime_lastplayed`, `hotkey_search`, and
+/// `tray_single_instance` default to `true` for fresh/missing keys because
+/// they are local, user-session features with no security-sensitive effect
+/// (process-presence polling of launcher-launched games only, an in-UI `/`
+/// search plus one configurable global hotkey, and a single-instance mutex
+/// with a tray icon). Explicit `false` values already saved by the user are
+/// always respected. Everything else — notably `guard_controls`, which gates
+/// interactive Guard mutations from the UI — stays `false` by default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FeaturesConfig {
     pub use_tauri_launcher: bool,
     // Batch 1
     pub accent_per_game: bool,
+    #[serde(default = "default_true")]
     pub playtime_lastplayed: bool,
     pub pin_collections: bool,
     pub images_per_slice: bool,
     // Batch 2
+    #[serde(default = "default_true")]
     pub hotkey_search: bool,
+    #[serde(default = "default_true")]
     pub tray_single_instance: bool,
     pub welcome_first_run: bool,
     pub xinput: bool,
@@ -23,6 +38,27 @@ pub struct FeaturesConfig {
     pub settings_export_import: bool,
     pub guard_controls: bool,
     pub global_hotkey: Option<String>,
+}
+
+impl Default for FeaturesConfig {
+    fn default() -> Self {
+        Self {
+            use_tauri_launcher: false,
+            accent_per_game: false,
+            playtime_lastplayed: true,
+            pin_collections: false,
+            images_per_slice: false,
+            hotkey_search: true,
+            tray_single_instance: true,
+            welcome_first_run: false,
+            xinput: false,
+            themes_json: false,
+            cinematic_mode: false,
+            settings_export_import: false,
+            guard_controls: false,
+            global_hotkey: None,
+        }
+    }
 }
 
 impl FeaturesConfig {
@@ -64,15 +100,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_features_default_to_false_and_round_trip() {
+    fn three_parity_features_default_on_and_explicit_values_round_trip() {
         let cfg = FeaturesConfig::default();
         assert!(!cfg.use_tauri_launcher);
         assert!(!cfg.accent_per_game);
-        assert!(!cfg.playtime_lastplayed);
+        assert!(cfg.playtime_lastplayed);
         assert!(!cfg.pin_collections);
         assert!(!cfg.images_per_slice);
-        assert!(!cfg.hotkey_search);
-        assert!(!cfg.tray_single_instance);
+        assert!(cfg.hotkey_search);
+        assert!(cfg.tray_single_instance);
         assert!(!cfg.welcome_first_run);
         assert!(!cfg.xinput);
         assert!(!cfg.themes_json);
@@ -81,17 +117,29 @@ mod tests {
         assert!(!cfg.guard_controls);
         assert!(cfg.global_hotkey.is_none());
 
+        // Missing keys in an existing file take the same defaults.
+        let from_empty: FeaturesConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(from_empty, cfg);
+
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../artifacts/test-data/rust-ui/features");
         let path = dir.join("features.json");
         let custom = FeaturesConfig {
             accent_per_game: true,
+            playtime_lastplayed: false,
+            hotkey_search: false,
+            tray_single_instance: false,
             ..Default::default()
         };
         custom.save_to(&path).unwrap();
         let loaded = FeaturesConfig::load_from(&path);
         assert!(loaded.accent_per_game);
         assert!(!loaded.use_tauri_launcher);
+        // An explicit user opt-out must survive the round-trip unchanged.
+        assert!(!loaded.playtime_lastplayed);
+        assert!(!loaded.hotkey_search);
+        assert!(!loaded.tray_single_instance);
+        assert!(!loaded.guard_controls);
         let _ = fs::remove_dir_all(&dir);
     }
 }

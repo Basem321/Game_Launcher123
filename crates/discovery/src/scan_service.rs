@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Serialize, Deserialize)]
 struct LibraryV2Cache {
     schema: u32,
+    /// Matches the C# `SaveCache` field (`DateTime.UtcNow.ToString("O")`).
+    #[serde(rename = "generatedAt", default)]
+    generated_at: String,
     #[serde(default)]
     games: Vec<DetectedGame>,
 }
@@ -113,6 +116,7 @@ pub fn save_library_cache_atomic(path: &Path, games: &[DetectedGame]) -> std::io
     }
     let payload = LibraryV2Cache {
         schema: 2,
+        generated_at: utc_now_iso8601(),
         games: games.to_vec(),
     };
     let json = serde_json::to_vec_pretty(&payload)
@@ -120,6 +124,33 @@ pub fn save_library_cache_atomic(path: &Path, games: &[DetectedGame]) -> std::io
     let tmp = PathBuf::from(format!("{}.tmp", path.display()));
     fs::write(&tmp, json)?;
     fs::rename(&tmp, path)
+}
+
+/// Current UTC time as `YYYY-MM-DDTHH:MM:SSZ` (no extra time dependency).
+fn utc_now_iso8601() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86_400);
+    let secs_of_day = secs.rem_euclid(86_400);
+    let (hour, minute, second) = (
+        secs_of_day / 3600,
+        (secs_of_day % 3600) / 60,
+        secs_of_day % 60,
+    );
+    // Civil-from-days algorithm (Howard Hinnant), epoch 1970-01-01.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 #[cfg(test)]
@@ -165,6 +196,16 @@ mod tests {
             .join("../../artifacts/test-data/rust-unit/scan-service");
         let path = dir.join("library.json");
         save_library_cache_atomic(&path, &games).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        let written: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(written["schema"], 2);
+        let generated_at = written["generatedAt"]
+            .as_str()
+            .expect("generatedAt written");
+        assert!(
+            generated_at.contains('T'),
+            "generatedAt must be ISO-8601: {generated_at}"
+        );
         let reloaded = load_library_cache(&path);
         assert_eq!(reloaded.len(), 1);
         assert_eq!(reloaded[0].unique_id, "slow_1");

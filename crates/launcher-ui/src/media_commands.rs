@@ -1,5 +1,7 @@
 #[path = "media_dpapi.rs"]
 mod media_dpapi;
+#[path = "media_legacy_keys.rs"]
+mod media_legacy_keys;
 #[path = "media_resolve.rs"]
 mod media_resolve;
 #[path = "media_search.rs"]
