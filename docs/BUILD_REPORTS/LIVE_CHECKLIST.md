@@ -2,18 +2,21 @@
 
 > Last reconciled 2026-12-09. `PENDING_APPROVALS.md` is the status and evidence
 > tracker; this file is the run guide. Items already executed are marked.
+> The elevated run summary is `docs/BUILD_REPORTS/LIVE_VERIFICATION_20261209.md`.
 
 1. **P2-LIVE-01 - 2-minute idle telemetry check (Admin)**
    - Command: `powershell -ExecutionPolicy Bypass -File .\scripts\elevated\p2-verify-idle-telemetry.ps1`
    - Expected: 0 `TELEMETRY ICMP_PROBE` entries over 120s while Guard is inactive.
-   - Status: **PASS on the 2026-12-02 build**; re-run on the current build.
+   - Status: **PASS on the current Release build (2026-12-09)**; 0 probe lines over
+     120 s. Evidence: `docs/BUILD_REPORTS/live/P2_idle_telemetry_20261209-100923.txt`.
 
 2. **P9-LIVE-01 - Elevated installer, ETW demand-start & uninstall lock (Admin)**
    - Command: `powershell -ExecutionPolicy Bypass -File .\scripts\elevated\verify-all.ps1`
    - Expected: `RadialGuard` installed & Running; `RadialGuardKernelProcess` is `False`
      while idle; `uninstall.ps1` refuses exit when `journal.json` is locked.
-   - Status: **partial 2026-12-02** (service Running, `KernelProcess=False`); the
-     uninstall-lock branch was skipped because `journal.json` was absent.
+   - Status: **PASS on the current Release build (2026-12-09)**: service Running,
+     ETW idle `False`, uninstall refused a locked journal (a synthetic journal was
+     created for the test and removed afterwards), and `guard-agent` was restored.
 
 3. **P9-LIVE-02 - User A/B ping & memory sample (Non-Admin)**
    - Commands:
@@ -59,3 +62,10 @@
      non-elevated session.
    - Status: **passed 2026-12-09**; evidence
      `docs/BUILD_REPORTS/live/pipe-squat-20261209-093754.json`.
+
+10. **N-01 - HKLM registry key create/rollback (Admin)**
+    - Command: `powershell -ExecutionPolicy Bypass -File .\scripts\elevated\verify-registry-key-create.ps1`
+    - Expected: create/write/keep/delete semantics pass; `HKLM\SOFTWARE\RadialGuardTest`
+      is removed afterwards.
+    - Status: **passed 2026-12-09**; evidence
+      `docs/BUILD_REPORTS/live/verify-registry-key-create.txt`.

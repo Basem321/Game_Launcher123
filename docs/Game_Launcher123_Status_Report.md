@@ -182,15 +182,16 @@
 
 ## 10) الفحوص الحية — الحالة الحقيقية (آخر مزامنة 2026-12-09)
 
-> `A-LIVE-01/02/03/05/06` منفذة ونتائجها في `ADAPTIVE_CALIBRATION.md` و`PENDING_APPROVALS.md`.
-> `P9-LIVE-02` (الجزء الخاص بـ idle) وفحص pipe squatting نُفذا في 2026-12-09.
-> القائمة التالية هي ما زال معلّقًا فعلًا:
+> نتائج `A-LIVE-01/02/03/05/06` في `ADAPTIVE_CALIBRATION.md` و`PENDING_APPROVALS.md`.
+> في 2026-12-09 نُفذت الفحوص التالية: `P2-LIVE-01` و`P9-LIVE-01` و`N-01` (Admin)،
+> و`P9-LIVE-02` (idle) وpipe squatting (بدون Admin). الملخص الموحد:
+> `docs/BUILD_REPORTS/LIVE_VERIFICATION_20261209.md`.
 
 | # | البند | الحالة | المطلوب |
 |---|---|---|---|
-| 1 | `P2-LIVE-01` — idle telemetry 120s | إثبات PASS بتاريخ 2026-12-02 على build أقدم | إعادة التشغيل على build الحالي (Admin) |
-| 2 | `P9-LIVE-01` — install + ETW + uninstall lock | جزئي 2026-12-02: service Running و`KernelProcess=False`؛ فرع uninstall-lock لم يُختبر | إعادة التشغيل على build الحالي (Admin) |
-| 3 | `N-01` — HKLM registry create/rollback | لم يُنفذ حيًا؛ مغطى باختبارات HKCU | `scripts/elevated/verify-registry-key-create.ps1` (Admin) |
+| 1 | `P2-LIVE-01` — idle telemetry 120s | **PASS 2026-12-09**: 0 ICMP probes / 120s | — |
+| 2 | `P9-LIVE-01` — install + ETW + uninstall lock | **PASS 2026-12-09**: service Running، ETW idle=False، uninstall رفض locked journal، agent restored | — |
+| 3 | `N-01` — HKLM registry create/rollback | **PASS 2026-12-09**: create/write/keep/delete + rollback | — |
 | 4 | `P9-LIVE-02` — A/B ping + memory أثناء gameplay | idle تم: **2.20 MB** Private WS، ping mean 74.8 ms | جلسة لعبة حقيقية + Guard ON/OFF |
 | 5 | `M-03` — throttle A/B | لم يُنفذ | `scripts/user/throttle-ab.ps1` مع لعبة غير محمية |
 | 6 | `P9-LIVE-03` — real-game session + Tauri click-through | لم يُنفذ | لعبة حقيقية + سطح مكتب تفاعلي |
@@ -198,6 +199,15 @@
 | 8 | قرارات `N-04/N-08/N-09/N-10/N-15/N-17/A-OWNER-01` | افتراضات آمنة مطبقة | تأكيد المالك |
 | 9 | `BLOCKED-SECRETS` | لم تُدوّر | تدوير مفاتيح IGDB/SGDB عند المالك |
 | 10 | `P-05` — service hardening | اقتراح فقط | اختياري |
+
+**تم تنفيذه في 2026-12-09 بصلاحيات Admin (build الحالي):**
+- `P2-LIVE-01`: **PASS** — 0 سطور `TELEMETRY ICMP_PROBE` خلال 120 ثانية.
+- `P9-LIVE-01`: **PASS** — الخدمة Running، جلسة `RadialGuardKernelProcess` متوقفة عند idle، و`uninstall.ps1` رفض الحذف مع `journal.json` مقفول. لم يكن هناك journal حقيقي، فأنشأ السكربت journal اصطناعيًا صالحًا للاختبار ثم حذفه، وأعاد تشغيل `guard-agent` بعد أن أوقفته محاولة الحذف.
+- `N-01`: **PASS** — إنشاء/كتابة/الحفاظ على مفتاح غير فارغ/حذف المفتاح الفارغ تحت `HKLM\SOFTWARE\RadialGuardTest`، ثم حذف الجذر بالكامل.
+- الـ binaries المثبتة مطابقة لـ `target\release`:
+  - `guard-service.exe`: `A8905853...0DDF`
+  - `guard-cli.exe`: `4492BB7E...C49C`
+  - `guard-agent.exe`: `BEE3B2FA...A927`
 
 **تم تنفيذه في 2026-12-09 بدون Admin:**
 - `P9-LIVE-02` idle: `guard-service` 0.92 MB + `guard-agent` 1.28 MB = **2.20 MB** Private Working Set (الهدف < 15 MB)، وTotal WS = 17.05 MB.

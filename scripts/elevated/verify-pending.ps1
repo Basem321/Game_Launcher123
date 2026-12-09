@@ -8,9 +8,8 @@
   existing checks; each check writes its own evidence under docs/BUILD_REPORTS/live/.
   Pass/fail is decided from each check's evidence file, not from $LASTEXITCODE,
   because the child scripts do not all set an explicit exit code.
-  The uninstall-lock branch in verify-all.ps1 runs only when
-  %ProgramData%\RadialGuard\journal.json exists, so the summary records whether it
-  was present before the run.
+  verify-all.ps1 creates a synthetic locked journal for the uninstall-lock branch
+  when no real journal exists, so that branch is always exercised.
 .EXAMPLE
   cargo build --workspace --release
   powershell -ExecutionPolicy Bypass -File .\scripts\elevated\verify-pending.ps1
@@ -23,6 +22,8 @@ $ErrorActionPreference = 'Stop'
 if (-not $RepoRoot) {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 }
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+Set-Location -LiteralPath $RepoRoot
 
 $target = Join-Path $RepoRoot 'target\release'
 foreach ($exe in @('guard-service.exe', 'guard-cli.exe', 'guard-agent.exe')) {
@@ -43,7 +44,7 @@ $lines = [System.Collections.Generic.List[string]]::new()
 $lines.Add("RadialGuard pending elevated verification - $(Get-Date -Format 'o')")
 $lines.Add("journal.json present before run: $journalPresent")
 if (-not $journalPresent) {
-    $lines.Add('NOTE: verify-all.ps1 will skip the uninstall-lock branch because journal.json is absent.')
+    $lines.Add('NOTE: verify-all.ps1 will create a synthetic locked journal for the uninstall-lock branch.')
 }
 $failures = 0
 
@@ -57,8 +58,10 @@ function Read-Evidence([string]$Path) {
 # 1. P9-LIVE-01: install / ETW idle / uninstall lock
 $lines.Add('=== P9-LIVE-01 (verify-all) ===')
 try {
-    & (Join-Path $RepoRoot 'scripts\elevated\verify-all.ps1')
-    $lines.Add("script_exit_code: $LASTEXITCODE")
+    & (Join-Path $RepoRoot 'scripts\elevated\verify-all.ps1') -RepoRoot $RepoRoot
+    $code = $LASTEXITCODE
+    if ($null -eq $code) { $code = 0 }
+    $lines.Add("script_exit_code: $code")
     $text = Read-Evidence (Join-Path $liveDir 'verify-all.txt')
     if (-not $text) {
         $failures++
@@ -72,19 +75,20 @@ try {
                 $lines.Add("FAIL: missing '$needle'")
             }
         }
-        if ($journalPresent) {
-            $match = [regex]::Match($text, 'Uninstall while journal locked exit code:\s*(\d+)')
-            if (-not $match.Success) {
-                $failures++
-                $lines.Add('FAIL: uninstall-lock evidence line is missing')
-            } elseif ([int]$match.Groups[1].Value -eq 0) {
-                $failures++
-                $lines.Add('FAIL: uninstall did not refuse a locked journal')
-            } else {
-                $lines.Add("PASS: uninstall refused a locked journal (exit $($match.Groups[1].Value))")
-            }
+        if ($text -match 'Uninstall while journal locked: refused \(Refusing uninstall: rollback journal remains') {
+            $lines.Add('PASS: uninstall refused a locked journal')
+        } elseif ($text -match 'Uninstall while journal locked: UNEXPECTED SUCCESS') {
+            $failures++
+            $lines.Add('FAIL: uninstall did not refuse a locked journal')
         } else {
-            $lines.Add('SKIP: uninstall-lock branch (journal.json absent)')
+            $failures++
+            $lines.Add('FAIL: uninstall-lock evidence line is missing or unexpected')
+        }
+        if ($text -match 'guard-agent running after check: True') {
+            $lines.Add('PASS: guard-agent restored')
+        } else {
+            $failures++
+            $lines.Add('FAIL: guard-agent was not restored')
         }
     }
 } catch {
@@ -135,5 +139,9 @@ try {
 
 $lines.Add("failures: $failures")
 $lines | Set-Content -LiteralPath $outFile -Encoding UTF8
+# Stable marker for callers that must not wait on the elevated process tree
+# (install.ps1 starts guard-agent as a long-running child).
+$latestFile = Join-Path $liveDir 'verify-pending-latest.txt'
+$lines | Set-Content -LiteralPath $latestFile -Encoding UTF8
 Write-Host "Summary: $outFile"
 if ($failures -ne 0) { exit 1 }

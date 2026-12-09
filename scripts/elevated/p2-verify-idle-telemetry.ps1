@@ -20,6 +20,42 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backupPath = Join-Path $env:TEMP "radialguard-service-$stamp.backup.exe"
 $evidencePath = Join-Path $evidenceDir "P2_idle_telemetry_$stamp.txt"
 
+function Get-ServiceState {
+    $out = & sc.exe query $serviceName 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $m = [regex]::Match($out, 'STATE\s*:\s*(\d+)')
+    if ($m.Success) { return [int]$m.Groups[1].Value }
+    return $null
+}
+
+function Wait-ServiceState([int]$Target, [int]$TimeoutSeconds) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        $state = Get-ServiceState
+        if ($state -eq $Target) { return }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    throw "Service $serviceName did not reach state $Target within $TimeoutSeconds s (current: $(Get-ServiceState))."
+}
+
+function Stop-GuardService {
+    if ((Get-ServiceState) -eq 1) { return }
+    $out = & sc.exe stop $serviceName 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1062) {
+        throw "sc stop failed ($LASTEXITCODE): $out"
+    }
+    Wait-ServiceState 1 60
+}
+
+function Start-GuardService {
+    if ((Get-ServiceState) -eq 4) { return }
+    $out = & sc.exe start $serviceName 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1056) {
+        throw "sc start failed ($LASTEXITCODE): $out"
+    }
+    Wait-ServiceState 4 60
+}
+
 if (-not (Test-Path -LiteralPath $serviceBinary)) { throw 'Installed service binary is missing.' }
 if (-not (Test-Path -LiteralPath $cliBinary)) { throw 'Installed guard-cli binary is missing.' }
 $beforeStatus = (& $cliBinary status 2>&1 | Out-String)
@@ -28,8 +64,7 @@ if ($beforeStatus -match 'active\s*:\s*True' -or $beforeStatus -match 'rollback_
     throw 'Guard must be inactive with no rollback pending before this check.'
 }
 
-$service = Get-Service -Name $serviceName
-$wasRunning = $service.Status -eq 'Running'
+$wasRunning = (Get-ServiceState) -eq 4
 $oldLogLineCount = if (Test-Path -LiteralPath $logPath) { [IO.File]::ReadAllLines($logPath).Length } else { 0 }
 $backupCreated = $false
 $newBinaryInstalled = $false
@@ -40,13 +75,11 @@ try {
     Copy-Item -LiteralPath $serviceBinary -Destination $backupPath
     $backupCreated = $true
     if ($wasRunning) {
-        Stop-Service -Name $serviceName
-        (Get-Service -Name $serviceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+        Stop-GuardService
     }
     Copy-Item -LiteralPath $BinaryPath -Destination $serviceBinary -Force
     $newBinaryInstalled = $true
-    Start-Service -Name $serviceName
-    (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+    Start-GuardService
 
     $startedAt = Get-Date
     Start-Sleep -Seconds 120
@@ -75,18 +108,15 @@ try {
 }
 finally {
     if ($newBinaryInstalled -and $backupCreated) {
-        if ((Get-Service -Name $serviceName).Status -eq 'Running') {
-            sc.exe stop $serviceName | Out-Null
-            (Get-Service -Name $serviceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+        if ((Get-ServiceState) -ne 1) {
+            try { Stop-GuardService } catch { Write-Warning "Restore stop failed: $($_.Exception.Message)" }
         }
         Copy-Item -LiteralPath $backupPath -Destination $serviceBinary -Force
     }
-    if ($wasRunning -and (Get-Service -Name $serviceName).Status -ne 'Running') {
-        Start-Service -Name $serviceName
-        (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
-    } elseif (-not $wasRunning -and (Get-Service -Name $serviceName).Status -eq 'Running') {
-        Stop-Service -Name $serviceName
-        (Get-Service -Name $serviceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+    if ($wasRunning) {
+        try { Start-GuardService } catch { Write-Warning "Restore start failed: $($_.Exception.Message)" }
+    } else {
+        try { Stop-GuardService } catch { Write-Warning "Restore stop failed: $($_.Exception.Message)" }
     }
     if (Test-Path -LiteralPath $backupPath) { Remove-Item -LiteralPath $backupPath -Force }
 }

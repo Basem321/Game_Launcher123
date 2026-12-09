@@ -2,6 +2,7 @@
 
 > `docs/BUILD_REPORTS/live/` is gitignored; live evidence files stay local.
 > Tracked evidence is under `docs/BUILD_REPORTS/adaptive/` and the reports in this directory.
+> The 2026-12-09 elevated run is summarized in `LIVE_VERIFICATION_20261209.md`.
 
 ## P2-LIVE-01 — Two-minute idle telemetry measurement
 
@@ -10,10 +11,12 @@
 - **Reason elevated execution is required:** The check temporarily replaces the installed service executable and stops/starts the Windows service.
 - **Changes made during the check:** The installed service binary is backed up, replaced with the Release build, and the service is restarted for the measurement. An evidence file is written under `docs/BUILD_REPORTS/live/`.
 - **Rollback:** The script restores the backed-up service executable, restores the service's original Running/Stopped state, and removes its temporary backup in `finally`.
-- **Status:** Evidence on file from 2026-12-02: **PASS**, `0` ICMP probe lines over
-  120 s (`docs/BUILD_REPORTS/live/P2_idle_telemetry_20261202-151034.txt`). That run
-  used the 2026-12-02 build. Re-run on the current Release build before final
-  sign-off; the script is unchanged.
+- **Status:** **PASS on the current Release build (2026-12-09).** `0` ICMP probe
+  lines over 120 s with Guard inactive; evidence
+  `docs/BUILD_REPORTS/live/P2_idle_telemetry_20261209-100923.txt`. The installed
+  `guard-service.exe` SHA-256 was `A8905853...0DDF`, matching `target\release`.
+  The earlier 2026-12-02 PASS remains on file as
+  `live/P2_idle_telemetry_20261202-151034.txt`.
 
 ## P9-LIVE-01 — Full elevated service, ETW demand-start, and uninstall-lock verification
 
@@ -22,14 +25,19 @@
 - **Reason elevated execution is required:** Installs/restarts the Windows service under `%ProgramFiles%\RadialGuard` and `%ProgramData%\RadialGuard` and queries kernel ETW sessions via `logman.exe`.
 - **Changes made during the check:** Installs/restarts `RadialGuard` and writes verification output to `docs/BUILD_REPORTS/live/verify-all.txt`.
 - **Rollback:** Run `powershell -ExecutionPolicy Bypass -File .\installer\uninstall.ps1` (or re-run `.\installer\install.ps1`).
-- **Status:** **Partially executed 2026-12-02.** `live/verify-all.txt` records
-  `Service Status: Running` and `RadialGuardKernelProcess running while idle: False`.
-  The uninstall-lock branch was skipped because `journal.json` did not exist, so that
-  branch is still unverified. Re-run on the current Release build. The script installs
-  from `target\release`, so run `cargo build --workspace --release` first.
+- **Status:** **PASS on the current Release build (2026-12-09).** `verify-all.txt`
+  records `Service Status: Running`, `RadialGuardKernelProcess running while idle:
+  False`, and `Uninstall while journal locked: refused (Refusing uninstall: rollback
+  journal remains ...)`. Because no real journal existed, the script created a valid
+  synthetic empty journal for the lock test, held it with `FileShare.None`, and removed
+  it afterwards; a pre-existing journal is never deleted. The refused uninstall stopped
+  `guard-agent`; the script restarted it (`guard-agent running after check: True`).
+  Post-run state: service Running, agent running, `journal.json` absent.
 - **Combined runner:** `scripts/elevated/verify-pending.ps1` runs this check,
-  P2-LIVE-01, and N-01 in one elevated session and writes
-  `docs/BUILD_REPORTS/live/verify-pending-<stamp>.txt`.
+  P2-LIVE-01, and N-01 in one elevated session, writes
+  `docs/BUILD_REPORTS/live/verify-pending-<stamp>.txt`, and writes the stable marker
+  `live/verify-pending-latest.txt` for callers that must not wait on the elevated
+  process tree.
 
 ## N-01 — HKLM Registry Key Create/Rollback Live Check (Admin)
 
@@ -38,7 +46,11 @@
 - **Reason elevated execution is required:** Writes and deletes a temporary test key under `HKLM\SOFTWARE\RadialGuardTest`.
 - **Changes made during the check:** Creates `HKLM\SOFTWARE\RadialGuardTest\N01Probe` temporarily and writes `docs/BUILD_REPORTS/live/verify-registry-key-create.txt`.
 - **Rollback:** The `finally` block removes `HKLM\SOFTWARE\RadialGuardTest` recursively.
-- **Status:** Not executed. Unit tests cover the same Windows Registry APIs under `HKCU\Software\RadialGuardUnitTest_*`.
+- **Status:** **PASS on the current Release build (2026-12-09).** Verified HKLM key
+  creation, DWORD write, preservation of a non-empty key, deletion of the empty key,
+  and recursive rollback of `HKLM\SOFTWARE\RadialGuardTest`; the probe key is absent
+  after the run. Evidence: `docs/BUILD_REPORTS/live/verify-registry-key-create.txt`.
+  Unit tests still cover the same APIs under `HKCU\Software\RadialGuardUnitTest_*`.
 
 ## N-08 — Library-only Guard Activation Threshold (Product Decision)
 
