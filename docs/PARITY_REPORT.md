@@ -170,10 +170,10 @@ Commands actually run for this section: `cargo test -p launcher-ui --release`
 (23 passed), `cargo test -p radial-discovery -p launcher-ui --release`,
 `cargo test -p guard-agent -p radial-media -p radial-core --release` (all suites green),
 `dotnet build -c Release` (baseline before any deletion, 0 warnings/errors).
-The C# test suite itself was last fully run before Phase 2; a fresh
-`dotnet test -c Release` re-run is scheduled at the final verification gate (Phase 7)
-and its result will be recorded there — bidirectional checks here rely on the shared
-fixtures both suites already assert against.
+After this report was drafted, the full C# suite was re-run twice more —
+at the Phase 4 baseline and immediately before the Phase 7 deletion gate —
+both times **260 passed, 0 failed**; bidirectional checks rely on the shared
+fixtures both suites assert against.
 
 ## 4. Gaps found and disposition
 
@@ -199,7 +199,7 @@ fixtures both suites already assert against.
   only the cache save/load round-trip is automated).
 - DPAPI cross-check against a *real* C#-encrypted blob produced by the archived build
   (format equivalence is by construction + C# source inspection; live blob test pending).
-- Full `dotnet test -c Release` re-run (deferred to final gate before deletion).
+- Full `dotnet test -c Release` re-run: **done** at the Phase 7 pre-deletion gate (260/260 passed) before the C# tree was removed.
 
 ## 6. .NET test accounting (260 cases, baseline `bf06603`)
 
