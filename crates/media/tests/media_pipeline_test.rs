@@ -15,7 +15,7 @@ mod support;
 use support::{test_dir, MockTransport};
 
 #[test]
-fn round_trips_csharp_cache_schemas() {
+fn round_trips_cache_schemas() {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Fixture {

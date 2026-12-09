@@ -38,7 +38,7 @@ fn dedup_fixture_matches_rust() {
 }
 
 #[test]
-fn source_priority_matches_csharp_provider_order() {
+fn source_priority_matches_provider_order() {
     let sources = [
         "Steam",
         "Epic",

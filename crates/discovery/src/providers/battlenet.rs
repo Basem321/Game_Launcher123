@@ -133,7 +133,7 @@ mod tests {
     use super::products;
 
     #[test]
-    fn battlenet_data_matches_csharp_product_table() {
+    fn battlenet_data_matches_product_table() {
         let products = products();
         assert_eq!(products.len(), 16);
         assert_eq!(

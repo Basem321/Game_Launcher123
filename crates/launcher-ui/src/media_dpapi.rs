@@ -118,11 +118,11 @@ mod tests {
     use super::{protect_dpapi, unprotect_dpapi, DPAPI_PREFIX};
 
     #[test]
-    fn dpapi_round_trip_matches_csharp_stored_format() {
+    fn dpapi_round_trip_matches_stored_format() {
         let encrypted = protect_dpapi("placeholder-secret").expect("DPAPI protect");
         assert!(
             encrypted.starts_with(DPAPI_PREFIX),
-            "stored form must use the C# dpapi:v1: prefix"
+            "stored form must use the dpapi:v1: prefix"
         );
         assert_eq!(
             unprotect_dpapi(&encrypted).as_deref(),

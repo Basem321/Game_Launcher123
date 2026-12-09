@@ -158,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn vdf_fixture_matches_csharp_parser_values() {
+    fn vdf_fixture_matches_parser_values() {
         let fixture: Fixture =
             serde_json::from_str(include_str!("../../../tests/fixtures/parsing.json")).unwrap();
         for case in fixture.cases {

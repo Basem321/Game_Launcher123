@@ -36,7 +36,7 @@ struct MediaProxyCase {
 }
 
 #[test]
-fn model_fixture_matches_csharp_json_shape() {
+fn model_fixture_matches_json_shape() {
     let raw = std::fs::read_to_string(fixture_path("models.json")).unwrap();
     let fixture: ModelsFixture = serde_json::from_str(&raw).unwrap();
     assert_eq!(fixture.game.get_media_lookup_name(), "Example Game");

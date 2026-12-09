@@ -177,7 +177,7 @@ mod tests {
     use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents};
 
     #[test]
-    fn common_folder_rules_match_csharp_known_paths_and_suffixes() {
+    fn common_folder_rules_match_known_paths_and_suffixes() {
         let desktop = super::known_folder(&FOLDERID_Desktop).unwrap();
         let documents = super::known_folder(&FOLDERID_Documents).unwrap();
         assert!(is_common_folder(&desktop));
@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn dedup_fixtures_match_csharp_source_priority_results() {
+    fn dedup_fixtures_match_source_priority_results() {
         let fixture: DedupFixture =
             serde_json::from_str(include_str!("../../../tests/fixtures/dedup.json")).unwrap();
         for case in fixture.cases {

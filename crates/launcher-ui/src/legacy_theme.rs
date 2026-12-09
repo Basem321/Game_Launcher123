@@ -81,7 +81,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn legacy_theme_defaults_match_csharp_theme() {
+    fn legacy_theme_defaults_match_theme() {
         let theme = LegacyUiTheme::default();
         assert_eq!(theme.center_radius, 82.0);
         assert_eq!(theme.inner_gap, 10.0);
@@ -92,7 +92,7 @@ mod tests {
     }
 
     #[test]
-    fn theme_json_accepts_the_csharp_camel_case_contract() {
+    fn theme_json_accepts_the_camel_case_contract() {
         let theme: LegacyUiTheme = serde_json::from_str(
             r#"{"centerRadius":91,"fontFamily":"Arial","sounds":false,"diceSound":"dice.wav"}"#,
         )

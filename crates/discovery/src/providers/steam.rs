@@ -151,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn acf_fixtures_match_csharp_manifest_fields() {
+    fn acf_fixtures_match_manifest_fields() {
         let fixture: Fixture =
             serde_json::from_str(include_str!("../../../../tests/fixtures/acf.json")).unwrap();
         for case in fixture.cases {

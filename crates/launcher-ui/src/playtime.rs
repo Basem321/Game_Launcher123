@@ -172,7 +172,7 @@ mod tests {
     use super::{merge_playtime_map, process_matches_target};
 
     #[test]
-    fn merges_playtime_without_overwriting_existing_csharp_entries() {
+    fn merges_playtime_without_overwriting_existing_entries() {
         let initial = r#"{"Other Game": 42.5, "Sample Game": 10.0}"#;
         let updated = merge_playtime_map(initial, "sample game", 5.25).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&updated).unwrap();

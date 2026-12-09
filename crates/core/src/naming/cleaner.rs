@@ -172,7 +172,7 @@ mod fixture_tests {
     }
 
     #[test]
-    fn naming_fixture_matches_csharp_outputs() {
+    fn naming_fixture_matches_outputs() {
         let fixture: Fixture =
             serde_json::from_str(include_str!("../../../../tests/fixtures/naming.json")).unwrap();
         for case in fixture.clean {

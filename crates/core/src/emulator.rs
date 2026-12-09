@@ -71,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn emulator_indicators_match_csharp_fixture() {
+    fn emulator_indicators_match_fixture() {
         let fixture: Fixture = serde_json::from_str(include_str!(
             "../../../tests/fixtures/emulator_detection.json"
         ))

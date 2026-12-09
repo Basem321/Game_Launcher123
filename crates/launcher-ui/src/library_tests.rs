@@ -3,7 +3,7 @@ use super::library_wheel::{group_item_value, load_group_file};
 use super::*;
 
 #[test]
-fn custom_radial_json_maps_csharp_fields_and_relative_paths() {
+fn custom_radial_json_maps_fields_and_relative_paths() {
     let root = std::env::temp_dir().join(format!(
         "radiallauncher-custom-wheel-{}",
         std::process::id()
@@ -62,7 +62,7 @@ fn radial_wheel_reference_without_path_is_retained_for_subwheel_navigation() {
 }
 
 #[test]
-fn franchise_children_keep_csharp_fields_and_resolve_relative_launch_paths() {
+fn franchise_children_keep_fields_and_resolve_relative_launch_paths() {
     let base = Path::new(r"C:\Game Groups\Action");
     let parent = serde_json::json!({
         "label": "Series Root",
@@ -93,7 +93,7 @@ fn franchise_children_keep_csharp_fields_and_resolve_relative_launch_paths() {
 }
 
 #[test]
-fn group_launch_log_preserves_and_increments_the_csharp_schema() {
+fn group_launch_log_preserves_and_increments_the_schema() {
     let mut log = serde_json::json!({
         "counts": { "game one": 2 },
         "months": { "2026-12": 4 },

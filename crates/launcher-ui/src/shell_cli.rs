@@ -212,7 +212,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn shell_entries_match_csharp_keys_and_commands() {
+    fn shell_entries_match_keys_and_commands() {
         let entries = shell_entries(Path::new(r"C:\Apps\RadialLauncher.exe"));
         assert_eq!(entries.len(), 3);
         assert_eq!(

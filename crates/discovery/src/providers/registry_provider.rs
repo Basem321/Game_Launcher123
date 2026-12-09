@@ -232,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn registry_exclusions_match_csharp_name_rules() {
+    fn registry_exclusions_match_name_rules() {
         assert!(is_excluded_name("Example Vanguard Service"));
         assert!(is_excluded_name("Example Git Runtime"));
         assert!(!is_excluded_name("Example Edition"));

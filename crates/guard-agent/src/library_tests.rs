@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn parses_csharp_library_json_v2_and_v1_and_ignores_uris() {
+fn parses_library_json_v2_and_v1_and_ignores_uris() {
     let v1_json = r#"[
             {
                 "Name": "Game One",

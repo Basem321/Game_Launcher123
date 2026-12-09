@@ -13,7 +13,7 @@ struct Fixture {
 }
 
 #[test]
-fn model_and_settings_fixtures_match_csharp_json_contracts() {
+fn model_and_settings_fixtures_match_json_contracts() {
     let fixture: Fixture =
         serde_json::from_str(include_str!("../../../tests/fixtures/models.json")).unwrap();
     let game: DetectedGame = serde_json::from_value(fixture.game).unwrap();
@@ -44,7 +44,7 @@ fn launcher_settings_round_trip_unknown_fields_without_overwriting_them() {
 }
 
 #[test]
-fn media_proxy_matches_csharp_http_scheme_validation() {
+fn media_proxy_matches_http_scheme_validation() {
     let mut settings = LauncherSettings::default();
     for value in [
         "ftp://proxy.example",

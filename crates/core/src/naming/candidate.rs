@@ -131,7 +131,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_candidate_cases_from_csharp_fixture() {
+    fn reads_candidate_cases_from_fixture() {
         #[derive(Deserialize)]
         struct Fixture {
             cases: Vec<Case>,
@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn parenthetical_and_delimiter_candidates_match_csharp_order() {
+    fn parenthetical_and_delimiter_candidates_match_order() {
         let actual = NameCandidateGenerator::generate(Some("Game One (Seamless Co-op)"), 6);
         assert_eq!(actual.len(), 5);
         assert_eq!(actual[1].name, "Game One");

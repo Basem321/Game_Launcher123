@@ -32,7 +32,7 @@ fn desktop_game_container_scans_children_instead_of_the_container() {
 }
 
 #[test]
-fn container_and_shortcut_filters_match_shared_csharp_data() {
+fn container_and_shortcut_filters_match_shared_data() {
     assert!(is_game_container("Games"));
     assert!(!is_game_container("Epic Games"));
     assert!(!is_game_container("Riot Games"));

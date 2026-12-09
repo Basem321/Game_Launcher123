@@ -120,7 +120,7 @@ mod tests {
     use super::NameNormalizer;
 
     #[test]
-    fn normalizer_handles_multiple_for_clauses_matching_csharp() {
+    fn normalizer_handles_multiple_for_clauses() {
         assert_eq!(NameNormalizer::normalize("Halo for Windows"), "halo");
         assert_eq!(
             NameNormalizer::normalize("Need for Speed for PC"),

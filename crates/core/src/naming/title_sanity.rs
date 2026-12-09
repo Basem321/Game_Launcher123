@@ -93,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn title_sanity_matches_csharp_fixture() {
+    fn title_sanity_matches_fixture() {
         let fixture: Fixture =
             serde_json::from_str(include_str!("../../../../tests/fixtures/title_sanity.json"))
                 .unwrap();

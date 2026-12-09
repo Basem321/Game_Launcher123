@@ -40,7 +40,7 @@ mod tests {
     use super::default_providers;
 
     #[test]
-    fn providers_follow_csharp_priority_order() {
+    fn providers_follow_priority_order() {
         let names: Vec<_> = default_providers()
             .iter()
             .map(|provider| provider.name())
