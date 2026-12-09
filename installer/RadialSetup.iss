@@ -42,6 +42,8 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 UninstallDisplayName=Radial Launcher
+SetupIconFile=..\crates\launcher-ui\icons\icon.ico
+UninstallDisplayIcon={app}\launcher-ui.exe
 
 [Files]
 Source: "{#StageDir}\launcher-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -54,7 +56,7 @@ Source: "install.ps1"; DestDir: "{app}"; DestName: "RadialGuard.Install.ps1"; Fl
 Source: "uninstall.ps1"; DestDir: "{app}"; DestName: "RadialGuard.Uninstall.ps1"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Radial Launcher"; Filename: "{app}\launcher-ui.exe"; Comment: "Radial Launcher"
+Name: "{group}\Radial Launcher"; Filename: "{app}\launcher-ui.exe"; IconFilename: "{app}\launcher-ui.exe"; Comment: "Radial Launcher"
 
 [Code]
 function WebView2RuntimePresent: Boolean;
