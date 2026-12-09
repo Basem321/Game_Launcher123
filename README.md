@@ -133,6 +133,8 @@ The repository also contains a Windows Rust workspace with shared core contracts
 
 The mascot overlay was removed from the Rust launcher. No mascot window, Tauri command, feature flag, sound map, or mascot JavaScript/asset ships in `crates/launcher-ui`; the historical design notes under `docs/MASCOT-*.md` and `spikes/` are kept for reference only.
 
+Media API keys (IGDB / SteamGridDB) come from, in increasing precedence: gitignored `crates/media/src/Secrets.rs` compile-time defaults (see `Secrets.example.rs`), the `RADIAL_IGDB_CLIENT_ID` / `RADIAL_IGDB_CLIENT_SECRET` / `RADIAL_STEAMGRIDDB_API_KEY` environment variables, or DPAPI-encrypted per-user settings. See [`docs/SECRETS.md`](docs/SECRETS.md) — public distribution must use the media proxy instead of embedding personal keys.
+
 > **Anti-Cheat Warning:** Do not use Game Guard with games protected by kernel anti-cheat systems (such as **VALORANT / Riot Vanguard**) without explicit testing and approval.
 
 Build and test the Rust workspace from the repository root:
