@@ -104,6 +104,16 @@ if (Test-Path -LiteralPath (Join-Path $dataDir 'config.json')) {
         if (Test-Path -LiteralPath $runKey) {
             Remove-ItemProperty -LiteralPath $runKey -Name 'RadialGuardAgent' -ErrorAction SilentlyContinue
         }
+        foreach ($shellKey in @(
+            'Software\Classes\Directory\shell\RadialLauncher',
+            'Software\Classes\Directory\Background\shell\RadialLauncher',
+            'Software\Classes\lnkfile\shell\RadialLauncher'
+        )) {
+            $shellKeyPath = "Registry::HKEY_USERS\$allowedSid\$shellKey"
+            if (Test-Path -LiteralPath $shellKeyPath) {
+                Remove-Item -LiteralPath $shellKeyPath -Recurse -Force -ErrorAction Stop
+            }
+        }
     } catch {
         throw "Refusing uninstall: could not remove the installed agent's logon entry: $($_.Exception.Message)"
     }

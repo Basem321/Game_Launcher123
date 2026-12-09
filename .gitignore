@@ -4,6 +4,7 @@ obj/
 artifacts/
 publish/
 target/
+dist/
 RadialLauncher.exe
 *.pdb
 crates/launcher-ui/gen/

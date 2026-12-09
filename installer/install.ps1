@@ -111,8 +111,10 @@ New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 Copy-Item $svcSrc (Join-Path $installDir 'guard-service.exe') -Force
 Copy-Item $cliSrc (Join-Path $installDir 'guard-cli.exe') -Force
 Copy-Item $agentSrc $agentExe -Force
+$uiInstalled = $false
 if (Test-Path $uiSrc) {
     Copy-Item $uiSrc (Join-Path $installDir 'launcher-ui.exe') -Force
+    $uiInstalled = $true
 }
 
 # Create %ProgramData%\RadialGuard with admin/SYSTEM-only write ACL
@@ -150,6 +152,27 @@ if (-not (Test-Path -LiteralPath "Registry::HKEY_USERS\$userSid")) {
 New-Item -Path $runKey -Force | Out-Null
 $agentCommand = '"' + $agentExe + '"'
 New-ItemProperty -Path $runKey -Name 'RadialGuardAgent' -Value $agentCommand -PropertyType String -Force | Out-Null
+
+# Explorer "Open Radial Menu" entries for the same user (same values as
+# launcher-ui --install). Written under HKEY_USERS\<sid>, never the
+# elevated installer's HKCU.
+if ($uiInstalled) {
+    $uiExe = Join-Path $installDir 'launcher-ui.exe'
+    foreach ($entry in @(
+        @{ Key = 'Software\Classes\Directory\shell\RadialLauncher';          Arg = '%1' },
+        @{ Key = 'Software\Classes\Directory\Background\shell\RadialLauncher'; Arg = '%V' },
+        @{ Key = 'Software\Classes\lnkfile\shell\RadialLauncher';              Arg = '%1' }
+    )) {
+        $shellKeyPath = "Registry::HKEY_USERS\$userSid\$($entry.Key)"
+        New-Item -Path $shellKeyPath -Force | Out-Null
+        Set-ItemProperty -LiteralPath $shellKeyPath -Name '(default)' -Value 'Open Radial Menu' -Force
+        Set-ItemProperty -LiteralPath $shellKeyPath -Name 'Icon' -Value $uiExe -Force
+        $commandKeyPath = "$shellKeyPath\command"
+        New-Item -Path $commandKeyPath -Force | Out-Null
+        $openCommand = '"{0}" "--open" "{1}"' -f $uiExe, $entry.Arg
+        Set-ItemProperty -LiteralPath $commandKeyPath -Name '(default)' -Value $openCommand -Force
+    }
+}
 
 # Register and start service (delayed-auto + failure restart actions)
 $binPath = "`"$(Join-Path $installDir 'guard-service.exe')`""
