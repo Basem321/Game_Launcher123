@@ -134,9 +134,29 @@ pub fn stop_loop(id: &str, fade: bool) -> Result<(), String> {
     })
 }
 
+/// Waits for the worker's fade-completion acknowledgement. Success is
+/// reported ONLY on an explicit acknowledgement; a timeout or a disconnected
+/// channel (worker gone) is an error, never silent success.
+fn await_fade_ack(done_receiver: mpsc::Receiver<()>, timeout: Duration) -> Result<(), String> {
+    match done_receiver.recv_timeout(timeout) {
+        Ok(()) => Ok(()),
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(format!(
+            "audio loop fade acknowledgement timed out after {} ms",
+            timeout.as_millis()
+        )),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(
+            "audio loop fade acknowledgement channel disconnected before the worker confirmed completion"
+                .to_owned(),
+        ),
+    }
+}
+
 /// Fades the named loop out over `FADE_MS` and blocks (on a blocking thread)
 /// until the worker confirms the sink was dropped — so follow-up sounds
 /// (e.g. `wheel_spin_stop`) are sequenced after the fade, never over it.
+/// On timeout/disconnect it makes a best-effort immediate stop request and
+/// returns the acknowledgement error instead of claiming success. A loop
+/// that does not exist is acknowledged immediately by the worker.
 pub fn stop_loop_and_wait(id: &str) -> Result<(), String> {
     let (done_sender, done_receiver) = mpsc::sync_channel(1);
     send(AudioMessage::StopLoop {
@@ -144,9 +164,17 @@ pub fn stop_loop_and_wait(id: &str) -> Result<(), String> {
         fade_ms: FADE_MS as u32,
         done: Some(done_sender),
     })?;
-    // Safety bound only: the worker always completes fades on its clock.
-    let _ = done_receiver.recv_timeout(Duration::from_millis(1500));
-    Ok(())
+    match await_fade_ack(done_receiver, Duration::from_millis(1500)) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = send(AudioMessage::StopLoop {
+                id: id.to_owned(),
+                fade_ms: 0,
+                done: None,
+            });
+            Err(error)
+        }
+    }
 }
 
 pub fn set_loop_speed(id: &str, speed: f32) -> Result<(), String> {
@@ -220,6 +248,26 @@ mod tests {
             !audio_audible(&disabled, true),
             "SoundsEnabled=false blocks all paths"
         );
+    }
+
+    #[test]
+    fn fade_acknowledgement_outcomes_are_explicit() {
+        // Successful acknowledgement (incl. the missing-loop case, which the
+        // worker acknowledges immediately) returns Ok.
+        let (tx, rx) = mpsc::sync_channel(1);
+        tx.send(()).unwrap();
+        assert!(await_fade_ack(rx, Duration::from_millis(50)).is_ok());
+
+        // Timeout is an error, never silent success.
+        let (_tx, rx) = mpsc::sync_channel::<()>(1);
+        let err = await_fade_ack(rx, Duration::from_millis(10)).unwrap_err();
+        assert!(err.contains("timed out"), "unexpected error: {err}");
+
+        // Disconnected channel (worker gone) is an error too.
+        let (tx, rx) = mpsc::sync_channel::<()>(1);
+        drop(tx);
+        let err = await_fade_ack(rx, Duration::from_millis(50)).unwrap_err();
+        assert!(err.contains("disconnected"), "unexpected error: {err}");
     }
 
     #[test]

@@ -18,9 +18,10 @@ export function stopNamedLoop(id, fade = true) {
 
 /// Fades the loop out on the audio worker's clock and resolves only after
 /// the worker confirms the sink is gone — follow-up sounds scheduled after
-/// this await can never overlap the still-fading loop.
+/// this await can never overlap the still-fading loop. Rejections propagate
+/// to the caller: a failed acknowledgement must never look like success.
 export function stopNamedLoopAndWait(id) {
-  return invoke("audio_loop_fade_stop", { loopId: id }).catch(() => {});
+  return invoke("audio_loop_fade_stop", { loopId: id });
 }
 
 export function setNamedLoopSpeed(id, speed) {

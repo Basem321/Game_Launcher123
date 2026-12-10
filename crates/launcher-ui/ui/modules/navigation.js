@@ -2,7 +2,7 @@ import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, st
 import { applyWheelStyle } from "./theme.js";
 import { applyAutoCollection, refreshAutoCollections, sortedGames } from "./collections.js";
 import { renderDetails, renderWheel } from "./wheel-render.js";
-import { setNamedLoopSpeed, startNamedLoop, stopNamedLoopAndWait } from "./hero-media.js";
+import { setNamedLoopSpeed, startNamedLoop, stopNamedLoop, stopNamedLoopAndWait } from "./hero-media.js";
 import { showItemMenu } from "./modals.js";
 import { openGamble as openGambleImpl, openTimeline as openTimelineImpl, openWrapped as openWrappedImpl } from "./synthetic-wheels.js";
 
@@ -154,22 +154,32 @@ function animateWheel(target, durationSeconds) {
     rafId = requestAnimationFrame(sample);
   }
   return new Promise((resolve) => setTimeout(async () => {
-    cancelAnimationFrame(rafId);
-    if (!reducedMotion && duration > 0) {
-      // Wait for the worker-confirmed fade completion before the stop sound.
-      await stopNamedLoopAndWait("wheel");
-      sfx("wheel_spin_stop");
+    try {
+      cancelAnimationFrame(rafId);
+      if (!reducedMotion && duration > 0) {
+        try {
+          // Wait for the worker-confirmed fade completion before the stop sound.
+          await stopNamedLoopAndWait("wheel");
+          sfx("wheel_spin_stop");
+        } catch (error) {
+          // Fade not confirmed: never fake the stop sound. Best-effort
+          // immediate stop, log it, and still finish the visual transition.
+          console.warn("wheel loop fade acknowledgement failed; stopping immediately", error);
+          stopNamedLoop("wheel", false);
+        }
+      }
+      wheelSvg.style.transition = "none";
+      wheelSvg.style.transform = "rotate(0deg)";
+      state.selected = target;
+      state.hoveredIndex = null;
+      state.lastHovered = target;
+      renderWheel(wheelHandlers());
+      renderDetails(setPage);
+      sfx("wheel_selection_snap");
+    } finally {
+      spinInProgress = false;
+      resolve();
     }
-    wheelSvg.style.transition = "none";
-    wheelSvg.style.transform = "rotate(0deg)";
-    state.selected = target;
-    state.hoveredIndex = null;
-    state.lastHovered = target;
-    spinInProgress = false;
-    renderWheel(wheelHandlers());
-    renderDetails(setPage);
-    sfx("wheel_selection_snap");
-    resolve();
   }, duration * 1000 + 30));
 }
 
