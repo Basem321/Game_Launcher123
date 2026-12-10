@@ -1,7 +1,7 @@
 import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./modules/state.js";
 import { applyUiTheme, applyWheelStyle } from "./modules/theme.js";
 import { applyAutoCollection, buildAutoCollections, sortedGames } from "./modules/collections.js";
-import { openTab, refreshGuardPanel } from "./modules/guard-panel.js";
+import { openTab, refreshGuardPanel, returnToBaseWheel, syncNavAfterBack } from "./modules/guard-panel.js";
 import { renderDetails, renderWheel } from "./modules/wheel-render.js";
 import { closeModal, openFixMatchModal, openSettingsModal, saveModal, showItemMenu } from "./modules/modals.js";
 import {
@@ -22,7 +22,7 @@ window.addEventListener("click", (event) => {
   if (!event.target.closest("#itemMenu")) dom.menuEl().style.display = "none";
 });
 
-document.getElementById("modalCloseBtn").addEventListener("click", closeModal);
+document.getElementById("modalCloseBtn").addEventListener("click", () => closeModal());
 document.getElementById("modalSaveBtn").addEventListener("click", () => saveModal(wheelHandlers));
 dom.modalOverlay().addEventListener("click", (event) => {
   if (event.target === dom.modalOverlay()) closeModal();
@@ -44,7 +44,9 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
         steamGridDbApiKey: document.getElementById("optSgdbKey").value.trim(),
       });
       statusEl.textContent = `IGDB: ${result.igdbMessage} | SteamGridDB: ${result.steamGridDbMessage}`;
+      sfx(result.igdbOk && result.steamGridDbOk ? "notification_success" : "notification_warning");
     } catch (error) {
+      sfx("notification_error");
       statusEl.textContent = `Connection test failed: ${String(error)}`;
     }
     return;
@@ -103,7 +105,7 @@ centerHub.addEventListener("click", () => {
   } else if (currentPageGames()[state.selected]) {
     launchSelected();
   } else {
-    sfx("exit");
+    sfx("application_shutdown");
     window.RadialBridge.stopVideo();
     invoke("window_control", { action: "close" });
   }
@@ -128,41 +130,26 @@ document.getElementById("dryRunProfile").addEventListener("change", async (e) =>
   refreshGuardPanel();
 });
 document.getElementById("guardStopBtn").addEventListener("click", async () => {
-  try { await invoke("guard_stop", {}); } catch {}
+  sfx("button_confirm");
+  try {
+    await invoke("guard_stop", {});
+    sfx("guard_deactivate");
+    state.lastGuardActive = false;
+  } catch { sfx("guard_error"); }
   refreshGuardPanel();
 });
 document.getElementById("fixBtn").addEventListener("click", () => openFixMatchModal(displayedDetailsGame()));
 document.getElementById("infoBtn").addEventListener("click", () => {
   const game = displayedDetailsGame();
+  sfx("notification_info");
   if (game) dom.descEl().textContent = `Target: ${game.LaunchTarget || game.ExePath} | ID: ${game.UniqueId}`;
 });
 document.getElementById("minBtn").addEventListener("click", () => invoke("window_control", { action: "minimize" }));
 document.getElementById("closeBtn").addEventListener("click", () => {
-  sfx("exit");
+  sfx("application_shutdown");
   window.RadialBridge.stopVideo();
   invoke("window_control", { action: "close" });
 });
-// Launcher pill always returns to the base hub wheel; action pills own .active while their wheel shows.
-function markActiveNav(predicate) {
-  document.querySelectorAll(".nav-tab").forEach((b) => { const on = predicate(b); b.classList.toggle("active", on); if (b.dataset.tab) b.setAttribute("aria-selected", on ? "true" : "false"); });
-}
-function returnToBaseWheel() {
-  while (state.wheelHistory.length && goBackWheel()) { /* unwind to hub */ }
-  if (state.autoCollections.length > 1 && state.collectionCursor !== 0) applyAutoCollection(0, setPage);
-}
-function syncNavAfterBack() { if (!state.wheelHistory.length) markActiveNav((b) => b.dataset.tab === "launcher"); }
-
-document.querySelectorAll(".nav-tab").forEach((button) => button.addEventListener("click", () => {
-  if (button.dataset.navAction) return;
-  sfx("click");
-  if (button.dataset.tab === "launcher") returnToBaseWheel();
-  openTab(button.dataset.tab);
-}));
-document.querySelectorAll("[data-nav-action]").forEach((button) => button.addEventListener("click", () => {
-  const action = button.dataset.navAction; markActiveNav((b) => b.dataset.navAction === action); sfx("click");
-  if (action === "collections") cycleCollection(1).catch(() => {});
-  else if (action === "wrapped" && !(state.activeWheel?.synthetic && state.activeWheel.name === "Gaming Wrapped")) openWrapped(); else if (action === "timeline") openTimeline();
-}));
 dom.wheelSvg().addEventListener("wheel", (event) => {
   event.preventDefault();
   if ((event.shiftKey || state.visibleGames.length <= PAGE_SIZE) && state.autoCollections.length > 1) {
@@ -181,7 +168,7 @@ window.addEventListener("keydown", async (event) => {
   if (event.key === "Escape") {
     if (state.currentTab !== "launcher") { openTab("launcher"); returnToBaseWheel(); }
     else if (goBackWheel()) syncNavAfterBack();
-    else { sfx("exit"); window.RadialBridge.stopVideo(); invoke("window_control", { action: "close" }); }
+    else { sfx("application_shutdown"); window.RadialBridge.stopVideo(); invoke("window_control", { action: "close" }); }
   } else if (event.key === "Backspace" && goBackWheel()) { event.preventDefault(); syncNavAfterBack(); } else if (event.key.toLowerCase() === "q") cycleCollection(-1).catch(() => {});
   else if (event.key.toLowerCase() === "e") cycleCollection(1).catch(() => {});
   else if (event.key.toLowerCase() === "v" && !event.repeat) {
@@ -259,8 +246,10 @@ async function initialize() {
     state.importedPlaytime ||= {}; state.mediaCredentialStatus ||= { igdbCredentialsConfigured: false, steamGridDbKeyConfigured: false };
     applyUiTheme(state.uiTheme);
     const savedHover = localStorage.getItem("radial-hover-sound");
-    state.hoverSound = ["hover", "hover_1", "hover_2", "hover_3", "hover_4"].includes(savedHover) ? savedHover : "hover";
+    state.hoverSound = ["game_hover", "ui_hover", "button_hover", "menu_item_hover"].includes(savedHover) ? savedHover : "game_hover";
     document.body.classList.toggle("cinematic-mode", !!state.features.cinematic_mode);
+    if (state.prefs.startupSoundEnabled !== false) sfx("application_startup");
+    sfx("loading_start");
     const [foundGames, cached, startupWheel] = await Promise.all([
       invoke("discover_games", {}), invoke("get_cached_media", {}), invoke("load_startup_wheel", {}).catch(() => null),
     ]);
@@ -279,7 +268,7 @@ async function initialize() {
       renderWheel(wheelHandlers);
       renderDetails(setPage);
     }
-    sfx("open");
+    sfx("loading_complete");
     if (state.features.themes_json) {
       state.themeOverride = await invoke("get_theme_override", {}).catch(() => null);
       if (state.themeOverride?.font_family) document.body.style.fontFamily = state.themeOverride.font_family;
@@ -291,6 +280,7 @@ async function initialize() {
     }
     setInterval(pollGamepad, 120);
   } catch (error) {
+    sfx("notification_error");
     dom.titleEl().textContent = "Launcher failed to initialize";
     dom.descEl().textContent = String(error);
   }

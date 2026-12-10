@@ -68,7 +68,7 @@ export function renderFranchisePopouts(list, handlers) {
     group.addEventListener("mouseenter", () => {
       if (state.hoveredFranchise?.child !== child) {
         state.hoveredFranchise = { parent, child };
-        sfx(state.hoverSound);
+        sfx("menu_item_hover");
         redraw();
         renderDetails(handlers.setPage);
       }

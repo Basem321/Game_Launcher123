@@ -8,18 +8,24 @@ function featureCheck(key, label) {
 }
 
 export function openSettingsModal() {
+  sfx("popup_open");
   state.modalMode = "settings";
   document.getElementById("modalTitle").textContent = "Launcher Settings";
   document.getElementById("modalBody").innerHTML = `
     <div class="settings-section">Audio</div>
     <label class="settings-row">Sound effects <input type="checkbox" id="optSound" ${state.prefs.soundsEnabled ? "checked" : ""}></label>
-    <label class="settings-row">Sound volume <input type="range" id="optVolume" min="0" max="1" step="0.05" value="${state.prefs.soundVolume ?? 0.7}"></label>
-    <label class="settings-row">Hover sound <select id="optHover" style="background:#191d26;color:#fff;padding:5px;border-radius:6px;">
-      <option value="hover" ${state.hoverSound === "hover" ? "selected" : ""}>Default Hover</option>
-      <option value="hover_1" ${state.hoverSound === "hover_1" ? "selected" : ""}>Soft Tick</option>
-      <option value="hover_2" ${state.hoverSound === "hover_2" ? "selected" : ""}>Glass Chime</option>
-      <option value="hover_3" ${state.hoverSound === "hover_3" ? "selected" : ""}>Star Whoosh</option>
-      <option value="hover_4" ${state.hoverSound === "hover_4" ? "selected" : ""}>Deep Pulse</option>
+    <label class="settings-row">Mute all sounds <input type="checkbox" id="optMute" ${state.prefs.muted ? "checked" : ""}></label>
+    <label class="settings-row">Master volume <input type="range" id="optVolume" min="0" max="1" step="0.05" value="${state.prefs.soundVolume ?? 0.7}"></label>
+    <label class="settings-row">Interface volume <input type="range" id="optUiVolume" min="0" max="1" step="0.05" value="${state.prefs.uiVolume ?? 1}"></label>
+    <label class="settings-row">Wheel volume <input type="range" id="optWheelVolume" min="0" max="1" step="0.05" value="${state.prefs.wheelVolume ?? 1}"></label>
+    <label class="settings-row">Game volume <input type="range" id="optGameVolume" min="0" max="1" step="0.05" value="${state.prefs.gameVolume ?? 1}"></label>
+    <label class="settings-row">Notification volume <input type="range" id="optNotificationVolume" min="0" max="1" step="0.05" value="${state.prefs.notificationVolume ?? 1}"></label>
+    <label class="settings-row">Startup sound <input type="checkbox" id="optStartup" ${state.prefs.startupSoundEnabled !== false ? "checked" : ""}></label>
+    <label class="settings-row">Game hover sound <select id="optHover" style="background:#191d26;color:#fff;padding:5px;border-radius:6px;">
+      <option value="game_hover" ${state.hoverSound === "game_hover" ? "selected" : ""}>Game sector</option>
+      <option value="ui_hover" ${state.hoverSound === "ui_hover" ? "selected" : ""}>General interface</option>
+      <option value="button_hover" ${state.hoverSound === "button_hover" ? "selected" : ""}>Buttons</option>
+      <option value="menu_item_hover" ${state.hoverSound === "menu_item_hover" ? "selected" : ""}>Menu items</option>
     </select></label>
     <button class="sec-btn" type="button" data-test-sound>Test hover sound</button>
     <div class="settings-section">Launcher</div>
@@ -58,6 +64,7 @@ export function openSettingsModal() {
 
 export function openFixMatchModal(game) {
   if (!game) return;
+  sfx("popup_open");
   state.modalMode = "fix";
   document.getElementById("modalTitle").textContent = `Fix Match — ${game.Name}`;
   document.getElementById("modalBody").innerHTML = `
@@ -77,7 +84,8 @@ export function openFixMatchModal(game) {
   requestAnimationFrame(() => document.querySelector("[data-fix-search]")?.click());
 }
 
-export function closeModal() {
+export function closeModal(silent = false) {
+  if (!silent) sfx("popup_close");
   dom.modalOverlay().style.display = "none";
   state.modalMode = null;
 }
@@ -88,6 +96,12 @@ export async function saveModal(callbacks) {
       const nextPrefs = {
         soundsEnabled: document.getElementById("optSound").checked,
         soundVolume: Number(document.getElementById("optVolume").value),
+        muted: document.getElementById("optMute").checked,
+        uiVolume: Number(document.getElementById("optUiVolume").value),
+        wheelVolume: Number(document.getElementById("optWheelVolume").value),
+        gameVolume: Number(document.getElementById("optGameVolume").value),
+        notificationVolume: Number(document.getElementById("optNotificationVolume").value),
+        startupSoundEnabled: document.getElementById("optStartup").checked,
         spinEnabled: document.getElementById("optSpin").checked,
         accentColors: document.getElementById("optAccent").checked,
         slideArtwork: document.getElementById("optArtwork").checked,
@@ -138,14 +152,20 @@ export async function saveModal(callbacks) {
         callbacks.renderDetails();
       }
     }
-    sfx("click");
-    closeModal();
+    if (state.modalMode === "settings") {
+      sfx("settings_saved");
+      closeModal(true);
+    } else {
+      closeModal();
+    }
   } catch (error) {
+    sfx("notification_error");
     document.getElementById("modalTitle").textContent = `Could not save: ${String(error)}`;
   }
 }
 
 export function showItemMenu(game, x, y, callbacks) {
+  sfx("popup_open");
   const menuEl = dom.menuEl();
   const pinned = state.pinnedIds.some((id) => id.toLowerCase() === game.UniqueId.toLowerCase());
   menuEl.replaceChildren();

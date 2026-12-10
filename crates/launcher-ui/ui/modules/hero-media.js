@@ -6,6 +6,20 @@ export function mediaFor(game) {
   return state.mediaCache[game.UniqueId] || state.mediaCache[game.Name] || {};
 }
 
+/// Named seamless loops (wheel spin, guard scan). The Rust audio worker keeps
+/// exactly one instance per id, so restarting replaces instead of stacking.
+export function startNamedLoop(id, event) {
+  invoke("audio_loop_start", { loopId: id, event }).catch(() => {});
+}
+
+export function stopNamedLoop(id, fade = true) {
+  invoke("audio_loop_stop", { loopId: id, fade }).catch(() => {});
+}
+
+export function setNamedLoopSpeed(id, speed) {
+  invoke("audio_loop_speed", { loopId: id, speed }).catch(() => {});
+}
+
 /// Strict artwork separation: the backdrop behind the wheel uses ONLY the
 /// wide Hero asset (remote HeroUrl or local hero artwork). Compact cover /
 /// poster images are never reused here; no Hero means the dark fallback.

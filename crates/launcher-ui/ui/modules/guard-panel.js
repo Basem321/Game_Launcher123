@@ -1,8 +1,19 @@
-import { invoke, state } from "./state.js";
+import { invoke, sfx, state } from "./state.js";
 import { escapeHtml } from "./theme.js";
+import { startNamedLoop, stopNamedLoop } from "./hero-media.js";
+import { cycleCollection, goBackWheel, openTimeline, openWrapped, setPage } from "./navigation.js";
+import { applyAutoCollection } from "./collections.js";
 
 // One notification per suspension action id, per UI run.
 const notifiedSuspensions = new Set();
+let lastGuardErrorAt = 0;
+
+function guardErrorSound() {
+  const now = performance.now();
+  if (now - lastGuardErrorAt < 1500) return;
+  lastGuardErrorAt = now;
+  sfx("guard_error");
+}
 
 document.addEventListener("click", async (event) => {
   const restore = event.target.closest("[data-guard-restore]");
@@ -14,7 +25,9 @@ document.addEventListener("click", async (event) => {
     } else {
       await invoke("guard_protect_app", { exe: protect.dataset.guardProtect });
     }
+    sfx("guard_success");
   } catch (error) {
+    guardErrorSound();
     document.getElementById("panelSummary").textContent = `Guard action failed: ${String(error)}`;
     return;
   }
@@ -22,7 +35,13 @@ document.addEventListener("click", async (event) => {
 });
 
 export async function openTab(tab) {
+  const previousTab = state.currentTab;
   state.currentTab = tab;
+  if (previousTab !== tab) {
+    if (previousTab === "launcher" && tab !== "launcher") sfx("panel_expand");
+    else if (tab === "launcher") sfx("panel_collapse");
+    else sfx("navigation_switch");
+  }
   document.querySelectorAll(".nav-tab").forEach((button) => {
     const active = button.dataset.tab === tab;
     button.classList.toggle("active", active);
@@ -68,10 +87,23 @@ export async function refreshGuardPanel(tab = state.currentTab) {
     }
     const cmd = tab === "guard" ? "guard_status" : tab === "dryrun" ? "guard_dry_run" : "guard_metrics";
     const args = tab === "dryrun" ? { profile: profileSelect.value || "balanced" } : {};
-    const response = await invoke(cmd, args);
+    // The dry-run is the real Guard scan: loop only while it is in flight.
+    if (tab === "dryrun") startNamedLoop("guard_scan", "guard_scan");
+    let response;
+    try {
+      response = await invoke(cmd, args);
+    } finally {
+      if (tab === "dryrun") stopNamedLoop("guard_scan", true);
+    }
     out.textContent = JSON.stringify(response, null, 2);
     if (tab === "guard" && response?.type === "Status") {
       const active = !!response.active;
+      if (state.lastGuardActive !== undefined && active !== state.lastGuardActive) {
+        sfx(active ? "guard_activate" : "guard_deactivate");
+      }
+      state.lastGuardActive = active;
+      if (response.rollback_pending && !state.rollbackWasPending) sfx("guard_warning");
+      state.rollbackWasPending = !!response.rollback_pending;
       summary.textContent = active
         ? `Protection active · ${response.profile || "profile unavailable"}${response.game_exe ? ` · ${response.game_exe}` : ""}`
         : "Guard is ready. No active protection session.";
@@ -89,6 +121,7 @@ export async function refreshGuardPanel(tab = state.currentTab) {
         structured.innerHTML = renderGuardStatusHtml(response);
       }
     } else if (tab === "dryrun" && response?.type === "DryRunReport") {
+      sfx(response.warnings?.length ? "guard_warning" : "guard_success");
       const changes = response.would_touch || [];
       const skipped = response.skipped || [];
       summary.textContent = `${changes.length} planned change${changes.length === 1 ? "" : "s"} · ${skipped.length} protected or skipped · ${response.warnings?.length || 0} warning${response.warnings?.length === 1 ? "" : "s"}`;
@@ -98,6 +131,7 @@ export async function refreshGuardPanel(tab = state.currentTab) {
       summary.textContent = `${rows.length} process${rows.length === 1 ? "" : "es"} measured${response.ping_ms == null ? "" : ` · ${Number(response.ping_ms).toFixed(0)} ms ping`}`;
       if (interactive) structured.innerHTML = renderGuardTelemetryHtml(response);
     } else if (response?.type === "Error") {
+      guardErrorSound();
       summary.textContent = `${response.code || "Guard error"}: ${response.msg || "The request was rejected."}`;
       document.getElementById("guardText").textContent = "Guard attention";
       document.getElementById("guardDot").classList.add("guard-offline");
@@ -107,6 +141,7 @@ export async function refreshGuardPanel(tab = state.currentTab) {
       if (interactive) structured.innerHTML = "";
     }
   } catch (error) {
+    guardErrorSound();
     out.textContent = `guard-agent not running (${String(error)})`;
     summary.textContent = "Radial Guard agent is not connected. Start the agent, then refresh this panel.";
     document.getElementById("guardText").textContent = "Guard offline";
@@ -171,3 +206,46 @@ function renderGuardTelemetryHtml(m) {
   const table = rows ? `<table><thead><tr><th>Process</th><th>PID</th><th>RX</th><th>TX</th></tr></thead><tbody>${rows}</tbody></table>` : "<p>No active traffic samples.</p>";
   return `${diag}${sugg}${table}`;
 }
+
+// --- Top navigation pills, delegated hover sounds, modal input sounds ---
+// Launcher pill always returns to the base hub wheel; action pills own
+// .active while their wheel is showing.
+function markActiveNav(predicate) {
+  document.querySelectorAll(".nav-tab").forEach((b) => { const on = predicate(b); b.classList.toggle("active", on); if (b.dataset.tab) b.setAttribute("aria-selected", on ? "true" : "false"); });
+}
+export function returnToBaseWheel() {
+  while (state.wheelHistory.length && goBackWheel()) { /* unwind to hub */ }
+  if (state.autoCollections.length > 1 && state.collectionCursor !== 0) applyAutoCollection(0, setPage);
+}
+export function syncNavAfterBack() { if (!state.wheelHistory.length) markActiveNav((b) => b.dataset.tab === "launcher"); }
+
+document.querySelectorAll(".nav-tab").forEach((button) => button.addEventListener("click", () => {
+  if (button.dataset.navAction) return;
+  // No press click here: the panel transition sound in openTab is the feedback.
+  if (button.dataset.tab === "launcher") returnToBaseWheel();
+  openTab(button.dataset.tab);
+}));
+document.querySelectorAll("[data-nav-action]").forEach((button) => button.addEventListener("click", () => {
+  // No press click either: the destination wheel's own sound is the feedback.
+  const action = button.dataset.navAction; markActiveNav((b) => b.dataset.navAction === action);
+  if (action === "collections") cycleCollection(1).catch(() => {});
+  else if (action === "wrapped" && !(state.activeWheel?.synthetic && state.activeWheel.name === "Gaming Wrapped")) openWrapped(); else if (action === "timeline") openTimeline();
+}));
+
+// One delegated hover sound per control enter: menu entries get their own
+// asset, other buttons share button hover; wheel sectors use game_hover.
+let lastHoverEl = null;
+document.addEventListener("pointerover", (event) => {
+  const menuBtn = event.target.closest?.(".item-menu button");
+  const el = menuBtn || event.target.closest?.(".nav-tab, .sec-btn, .play-btn, .surprise-btn, .win-btn");
+  if (el === lastHoverEl) return;
+  lastHoverEl = el;
+  if (el) sfx(menuBtn ? "menu_item_hover" : "button_hover");
+});
+document.addEventListener("pointerout", (event) => { if (lastHoverEl && !lastHoverEl.contains(event.relatedTarget)) lastHoverEl = null; });
+document.getElementById("modalBody").addEventListener("change", (event) => {
+  if (event.target.matches('input[type="checkbox"]')) sfx(event.target.checked ? "toggle_on" : "toggle_off");
+});
+document.getElementById("modalBody").addEventListener("input", (event) => {
+  if (event.target.matches('input[type="range"], select')) sfx("slider_tick");
+});

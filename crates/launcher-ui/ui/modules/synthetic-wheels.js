@@ -17,7 +17,7 @@ export function enterSyntheticWheel(name, items, style = {}, setPageFn) {
   state.visibleGames = [...items];
   setPageFn(0);
   dom.titleEl().textContent = name;
-  sfx("open");
+  sfx("navigation_open");
 }
 
 export function openGamble(setPageFn) {
@@ -32,7 +32,6 @@ export function openGamble(setPageFn) {
   const bag = [...pool];
   const picks = [];
   while (picks.length < 6 && bag.length) picks.push(bag.splice(Math.floor(Math.random() * bag.length), 1)[0]);
-  sfx("dice");
   enterSyntheticWheel("Random", picks, { theme: state.activeWheel.theme || "glass", accent: randomAccent() }, setPageFn);
 }
 

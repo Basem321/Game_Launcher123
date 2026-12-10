@@ -32,7 +32,7 @@ export const state = {
   preloadedHeroes: new Set(),
   libraryUpdatedAt: null,
   lastHoverSoundAt: 0,
-  hoverSound: "hover",
+  hoverSound: "game_hover",
   uiTheme: {
     centerRadius: 82, innerGap: 10, slicePad: 1.6, tileSize: 50,
     animSpeed: 1, openEase: 3, fontScale: 1, dimAlpha: 0.48,
