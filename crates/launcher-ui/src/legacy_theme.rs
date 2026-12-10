@@ -53,9 +53,18 @@ impl LegacyUiTheme {
     }
 
     pub fn sound_path(&self, event: &str) -> Option<PathBuf> {
+        self.sound_path_with_root(event, groups_root().as_deref())
+    }
+
+    /// Legacy event compatibility: `open_sound` covered the old "open" event
+    /// and now also serves `navigation_open`; `dice_sound` covered the old
+    /// Surprise spin trigger and now also serves the spin-onset events.
+    /// Relative paths resolve under `root` (Game Groups); missing files fall
+    /// back to the packaged asset by returning None.
+    pub fn sound_path_with_root(&self, event: &str, root: Option<&Path>) -> Option<PathBuf> {
         let configured = match event {
-            "open" => &self.open_sound,
-            "dice" => &self.dice_sound,
+            "open" | "navigation_open" => &self.open_sound,
+            "dice" | "wheel_spin_start" | "wheel_fast_spin" => &self.dice_sound,
             _ => return None,
         };
         let value = configured.trim();
@@ -66,7 +75,7 @@ impl LegacyUiTheme {
         let resolved = if path.is_absolute() {
             path.to_path_buf()
         } else {
-            groups_root()?.join(path)
+            root?.join(path)
         };
         resolved.is_file().then_some(resolved)
     }
@@ -89,6 +98,56 @@ mod tests {
         assert_eq!(theme.anim_speed, 1.0);
         assert_eq!(theme.font_family, "Segoe UI");
         assert!(theme.adaptive && theme.sounds);
+    }
+
+    #[test]
+    fn legacy_sound_overrides_map_to_v2_events_and_resolve_paths() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-ui/theme-sounds");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("my-open.wav"), b"RIFFfake").unwrap();
+        std::fs::write(dir.join("my-dice.wav"), b"RIFFfake").unwrap();
+        let absolute = dir.join("my-open.wav").to_string_lossy().into_owned();
+        let mut theme = LegacyUiTheme {
+            open_sound: "my-open.wav".to_owned(),
+            dice_sound: absolute.clone(),
+            ..Default::default()
+        };
+
+        // Legacy event names keep working.
+        assert_eq!(
+            theme.sound_path_with_root("open", Some(&dir)),
+            Some(dir.join("my-open.wav"))
+        );
+        assert_eq!(
+            theme.sound_path_with_root("dice", Some(&dir)),
+            Some(dir.join("my-open.wav")),
+            "absolute paths resolve regardless of root"
+        );
+        // V2 equivalents reuse the same fields.
+        assert_eq!(
+            theme.sound_path_with_root("navigation_open", Some(&dir)),
+            Some(dir.join("my-open.wav"))
+        );
+        assert_eq!(
+            theme.sound_path_with_root("wheel_spin_start", Some(&dir)),
+            Some(dir.join("my-open.wav"))
+        );
+        assert_eq!(
+            theme.sound_path_with_root("wheel_fast_spin", Some(&dir)),
+            Some(dir.join("my-open.wav"))
+        );
+        // Unrelated events never pick up the legacy fields, and missing
+        // files fall back (None) to the packaged asset.
+        assert_eq!(theme.sound_path_with_root("game_hover", Some(&dir)), None);
+        theme.open_sound = "does-not-exist.wav".to_owned();
+        assert_eq!(
+            theme.sound_path_with_root("navigation_open", Some(&dir)),
+            None
+        );
+        assert_eq!(theme.sound_path_with_root("navigation_open", None), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

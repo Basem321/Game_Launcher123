@@ -16,6 +16,13 @@ export function stopNamedLoop(id, fade = true) {
   invoke("audio_loop_stop", { loopId: id, fade }).catch(() => {});
 }
 
+/// Fades the loop out on the audio worker's clock and resolves only after
+/// the worker confirms the sink is gone — follow-up sounds scheduled after
+/// this await can never overlap the still-fading loop.
+export function stopNamedLoopAndWait(id) {
+  return invoke("audio_loop_fade_stop", { loopId: id }).catch(() => {});
+}
+
 export function setNamedLoopSpeed(id, speed) {
   invoke("audio_loop_speed", { loopId: id, speed }).catch(() => {});
 }
@@ -52,6 +59,12 @@ export function setBackdrop(value) {
   const apply = () => {
     // Ignore stale loads: a newer hover/selection already superseded this one.
     if (request !== state.backdropRequest) return;
+    // Only genuinely wide artwork may become the backdrop; narrow/local
+    // covers fall back to the dark background instead of stretching wide.
+    if (probe.naturalHeight > 0 && probe.naturalWidth / probe.naturalHeight < 1.3) {
+      fail();
+      return;
+    }
     const front = state.activeBackdrop === "A" ? layerA : layerB;
     const next = state.activeBackdrop === "A" ? "B" : "A";
     const nextElement = next === "A" ? layerA : layerB;

@@ -1,14 +1,51 @@
 use crate::audio::{
-    play_embedded_sound, play_sound_file, resolve_packaged_sound, set_loop_speed, start_loop,
-    stop_loop,
+    audio_audible, play_embedded_sound, play_sound_file, resolve_packaged_sound, stop_loop_and_wait,
 };
+use crate::audio::{set_loop_speed, start_loop, stop_loop};
 use crate::launcher_settings::{data_dir, LauncherSettings};
 use crate::legacy_theme::LegacyUiTheme;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const HOVER_THROTTLE_MS: u64 = 60;
 static LAST_HOVER_MS: AtomicU64 = AtomicU64::new(0);
+static LAST_TICK_MS: AtomicU64 = AtomicU64::new(0);
+static LAST_SLIDER_MS: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ThrottleKind {
+    Hover,
+    Tick,
+    Slider,
+}
+
+/// Independent throttle policies: hover, wheel sector ticks, and slider
+/// ticks never suppress each other. The frontend additionally dedupes
+/// sector crossings at 45 ms; this backend guard (40 ms) is the last line
+/// against frame-rate spam, tuned independently of hover/slider windows.
+fn throttle_policy(event: &str) -> Option<(ThrottleKind, u64)> {
+    match event {
+        "wheel_sector_tick" => Some((ThrottleKind::Tick, 40)),
+        "slider_tick" => Some((ThrottleKind::Slider, 80)),
+        "game_hover" | "ui_hover" | "button_hover" | "menu_item_hover" => {
+            Some((ThrottleKind::Hover, 60))
+        }
+        _ => None,
+    }
+}
+
+fn throttle_allows(kind: ThrottleKind, window_ms: u64, now_ms: u64) -> bool {
+    let last = match kind {
+        ThrottleKind::Hover => &LAST_HOVER_MS,
+        ThrottleKind::Tick => &LAST_TICK_MS,
+        ThrottleKind::Slider => &LAST_SLIDER_MS,
+    };
+    let prev = last.load(Ordering::Relaxed);
+    if now_ms.saturating_sub(prev) < window_ms {
+        return false;
+    }
+    last.store(now_ms, Ordering::Relaxed);
+    true
+}
 
 #[tauri::command]
 pub async fn play_sound(event: String) -> Result<(), String> {
@@ -34,6 +71,15 @@ pub async fn audio_loop_stop(loop_id: String, fade: bool) -> Result<(), String> 
         .map_err(|err| err.to_string())?
 }
 
+/// Fades the named loop out on the audio worker's clock and resolves only
+/// after the sink is gone, so follow-up sounds can be sequenced after it.
+#[tauri::command]
+pub async fn audio_loop_fade_stop(loop_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || stop_loop_and_wait(&loop_id))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
 #[tauri::command]
 pub async fn audio_loop_speed(loop_id: String, speed: f32) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || set_loop_speed(&loop_id, speed))
@@ -41,37 +87,20 @@ pub async fn audio_loop_speed(loop_id: String, speed: f32) -> Result<(), String>
         .map_err(|err| err.to_string())?
 }
 
-fn is_throttled_event(event: &str) -> bool {
-    matches!(
-        event,
-        "game_hover"
-            | "ui_hover"
-            | "button_hover"
-            | "menu_item_hover"
-            | "slider_tick"
-            | "wheel_sector_tick"
-    )
-}
-
 fn play_sound_sync(event: String) -> Result<(), String> {
     let settings = LauncherSettings::load(&data_dir());
-    if !settings.sounds_audible() {
-        return Ok(());
-    }
     let theme = LegacyUiTheme::load();
-    if !theme.sounds {
+    if !audio_audible(&settings, theme.sounds) {
         return Ok(());
     }
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
         .unwrap_or_default();
-    if is_throttled_event(&event) {
-        let prev = LAST_HOVER_MS.load(Ordering::Relaxed);
-        if now_ms.saturating_sub(prev) < HOVER_THROTTLE_MS {
+    if let Some((kind, window_ms)) = throttle_policy(&event) {
+        if !throttle_allows(kind, window_ms, now_ms) {
             return Ok(());
         }
-        LAST_HOVER_MS.store(now_ms, Ordering::Relaxed);
     } else if event == "button_click" || event == "game_launch" {
         LAST_HOVER_MS.store(now_ms, Ordering::Relaxed);
     }
@@ -87,4 +116,38 @@ fn play_sound_sync(event: String) -> Result<(), String> {
         return play_sound_file(&path, volume.clamp(0.0, 1.0));
     }
     play_embedded_sound(file, settings.category_volume(category))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{throttle_allows, throttle_policy, ThrottleKind};
+
+    #[test]
+    fn throttle_policies_are_independent_per_event_family() {
+        assert_eq!(
+            throttle_policy("wheel_sector_tick"),
+            Some((ThrottleKind::Tick, 40))
+        );
+        assert_eq!(
+            throttle_policy("slider_tick"),
+            Some((ThrottleKind::Slider, 80))
+        );
+        assert_eq!(
+            throttle_policy("game_hover"),
+            Some((ThrottleKind::Hover, 60))
+        );
+        assert_eq!(throttle_policy("button_click"), None);
+
+        // A hover play at t=1000 must not suppress a tick at t=1010 (and a
+        // slider tick at t=1020), and each family throttles only itself.
+        assert!(throttle_allows(ThrottleKind::Hover, 60, 1000));
+        assert!(throttle_allows(ThrottleKind::Tick, 40, 1010));
+        assert!(throttle_allows(ThrottleKind::Slider, 80, 1020));
+        assert!(!throttle_allows(ThrottleKind::Hover, 60, 1030));
+        assert!(!throttle_allows(ThrottleKind::Tick, 40, 1040));
+        assert!(throttle_allows(ThrottleKind::Tick, 40, 1051));
+        assert!(throttle_allows(ThrottleKind::Hover, 60, 1061));
+        assert!(!throttle_allows(ThrottleKind::Slider, 80, 1090));
+        assert!(throttle_allows(ThrottleKind::Slider, 80, 1101));
+    }
 }

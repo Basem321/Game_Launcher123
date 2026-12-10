@@ -96,6 +96,7 @@ fn main() {
             sound_commands::play_sound,
             sound_commands::audio_loop_start,
             sound_commands::audio_loop_stop,
+            sound_commands::audio_loop_fade_stop,
             sound_commands::audio_loop_speed,
             ui_commands::window_control,
             ui_commands::spin_wheel,

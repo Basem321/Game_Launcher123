@@ -1,40 +1,79 @@
-use rodio::{Decoder, OutputStream, Sink, Source};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
-use std::io::{BufReader, Cursor};
 use std::path::Path;
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::Duration;
 
+#[path = "audio_worker.rs"]
+mod audio_worker;
 #[path = "audio_assets.rs"]
 mod packaged_assets;
+use audio_worker::{AudioMessage, MixState, FADE_MS};
 use packaged_assets::embedded_sound;
 pub use packaged_assets::{resolve_packaged_sound, SoundCategory};
-
-enum AudioMessage {
-    Play {
-        data: Vec<u8>,
-        volume: f32,
-    },
-    StartLoop {
-        id: String,
-        data: Vec<u8>,
-        volume: f32,
-    },
-    StopLoop {
-        id: String,
-        fade: bool,
-    },
-    SetLoopSpeed {
-        id: String,
-        speed: f32,
-    },
-}
 
 type AudioSender = mpsc::Sender<AudioMessage>;
 
 static AUDIO_QUEUE: OnceLock<Result<AudioSender, String>> = OnceLock::new();
 static LOGGED_FAILURES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+/// The one effective-audio decision shared by every playback path (one-shot
+/// commands, backend `play_event`, loops, tray shutdown): user settings,
+/// mute, and the legacy theme sound switch must all agree before anything
+/// sounds. Category/master volumes are applied on top of this gate.
+#[derive(Debug, Clone)]
+pub struct EffectiveAudio {
+    pub audible: bool,
+    pub settings: crate::launcher_settings::LauncherSettings,
+}
+
+pub fn audio_audible(
+    settings: &crate::launcher_settings::LauncherSettings,
+    theme_sounds: bool,
+) -> bool {
+    settings.sounds_audible() && theme_sounds
+}
+
+pub fn effective_audio() -> EffectiveAudio {
+    let settings =
+        crate::launcher_settings::LauncherSettings::load(&crate::launcher_settings::data_dir());
+    let theme_sounds = crate::legacy_theme::LegacyUiTheme::load().sounds;
+    let audible = audio_audible(&settings, theme_sounds);
+    EffectiveAudio { audible, settings }
+}
+
+fn mix_from(effective: &EffectiveAudio) -> MixState {
+    let s = &effective.settings;
+    MixState {
+        audible: effective.audible,
+        master: s.sound_volume.clamp(0.0, 1.0) as f32,
+        categories: [
+            s.ui_volume.clamp(0.0, 1.0) as f32,
+            s.wheel_volume.clamp(0.0, 1.0) as f32,
+            s.game_volume.clamp(0.0, 1.0) as f32,
+            s.notification_volume.clamp(0.0, 1.0) as f32,
+        ],
+    }
+}
+
+fn category_index(category: SoundCategory) -> usize {
+    match category {
+        SoundCategory::Ui => 0,
+        SoundCategory::Wheel => 1,
+        SoundCategory::Game => 2,
+        SoundCategory::Notification => 3,
+    }
+}
+
+/// Pushes the current effective mix into the worker so already-running
+/// loops (and queued one-shots) follow mute/volume changes immediately.
+/// Called after settings are persisted and before every loop start.
+pub fn apply_settings_mix() {
+    let effective = effective_audio();
+    let _ = send(AudioMessage::UpdateMix {
+        mix: mix_from(&effective),
+    });
+}
 
 pub fn play_embedded_sound(file_name: &str, volume: f32) -> Result<(), String> {
     let bytes = embedded_sound(file_name)
@@ -51,26 +90,27 @@ pub fn play_sound_file(path: &Path, volume: f32) -> Result<(), String> {
     queue_sound(bytes, volume)
 }
 
-/// Plays a packaged event with the current user settings applied. Used by the
-/// `play_sound` command path and by backend-only triggers (tray exit,
-/// playtime-tracked game exit) that have no JS call site.
+/// Plays a packaged event with the centralized effective-audio gate applied.
+/// Used by backend-only triggers (tray exit, playtime-tracked game exit).
 pub fn play_event(event: &str) -> Result<(), String> {
-    let settings =
-        crate::launcher_settings::LauncherSettings::load(&crate::launcher_settings::data_dir());
-    if !settings.sounds_audible() {
+    let effective = effective_audio();
+    if !effective.audible {
         return Ok(());
     }
     let Some((file, category)) = resolve_packaged_sound(event) else {
         return Ok(());
     };
-    play_embedded_sound(file, settings.category_volume(category))
+    play_embedded_sound(file, effective.settings.category_volume(category))
 }
 
-/// Starts (or replaces) the single named loop instance with a packaged asset.
+/// Starts (or replaces) the single named loop instance with a packaged asset,
+/// after refreshing the worker mix from current settings.
 pub fn start_loop(id: &str, event: &str) -> Result<(), String> {
-    let settings =
-        crate::launcher_settings::LauncherSettings::load(&crate::launcher_settings::data_dir());
-    if !settings.sounds_audible() {
+    let effective = effective_audio();
+    let _ = send(AudioMessage::UpdateMix {
+        mix: mix_from(&effective),
+    });
+    if !effective.audible {
         return Ok(());
     }
     let Some((file, category)) = resolve_packaged_sound(event) else {
@@ -82,15 +122,31 @@ pub fn start_loop(id: &str, event: &str) -> Result<(), String> {
     send(AudioMessage::StartLoop {
         id: id.to_owned(),
         data,
-        volume: settings.category_volume(category),
+        category: category_index(category),
     })
 }
 
 pub fn stop_loop(id: &str, fade: bool) -> Result<(), String> {
     send(AudioMessage::StopLoop {
         id: id.to_owned(),
-        fade,
+        fade_ms: if fade { FADE_MS as u32 } else { 0 },
+        done: None,
     })
+}
+
+/// Fades the named loop out over `FADE_MS` and blocks (on a blocking thread)
+/// until the worker confirms the sink was dropped — so follow-up sounds
+/// (e.g. `wheel_spin_stop`) are sequenced after the fade, never over it.
+pub fn stop_loop_and_wait(id: &str) -> Result<(), String> {
+    let (done_sender, done_receiver) = mpsc::sync_channel(1);
+    send(AudioMessage::StopLoop {
+        id: id.to_owned(),
+        fade_ms: FADE_MS as u32,
+        done: Some(done_sender),
+    })?;
+    // Safety bound only: the worker always completes fades on its clock.
+    let _ = done_receiver.recv_timeout(Duration::from_millis(1500));
+    Ok(())
 }
 
 pub fn set_loop_speed(id: &str, speed: f32) -> Result<(), String> {
@@ -118,96 +174,8 @@ fn audio_sender() -> Result<AudioSender, String> {
     let queue = AUDIO_QUEUE.get_or_init(|| {
         let (sender, receiver) = mpsc::channel::<AudioMessage>();
         let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
-        let worker = std::thread::Builder::new()
-            .name("radial-audio".to_owned())
-            .spawn(move || {
-                let Ok((_stream, handle)) = OutputStream::try_default() else {
-                    let _ = ready_sender.send(false);
-                    return;
-                };
-                let _ = ready_sender.send(true);
-                let mut active_sinks: Vec<Sink> = Vec::new();
-                let mut loops: HashMap<String, Sink> = HashMap::new();
-                let mut loop_volumes: HashMap<String, f32> = HashMap::new();
-                let mut fading: Vec<String> = Vec::new();
-                loop {
-                    match receiver.recv_timeout(Duration::from_millis(20)) {
-                        Ok(AudioMessage::Play { data, volume }) => {
-                            if let Ok(sink) = Sink::try_new(&handle) {
-                                if let Ok(source) = Decoder::new(BufReader::new(Cursor::new(data)))
-                                {
-                                    sink.set_volume(volume);
-                                    sink.append(source);
-                                    active_sinks.push(sink);
-                                }
-                            }
-                        }
-                        Ok(AudioMessage::StartLoop { id, data, volume }) => {
-                            // Exactly one instance per loop id: replace first.
-                            loops.remove(&id);
-                            loop_volumes.remove(&id);
-                            fading.retain(|fading_id| fading_id != &id);
-                            if let Ok(sink) = Sink::try_new(&handle) {
-                                if let Ok(source) = Decoder::new(BufReader::new(Cursor::new(data)))
-                                {
-                                    sink.set_volume(volume);
-                                    sink.append(source.repeat_infinite());
-                                    loops.insert(id.clone(), sink);
-                                    loop_volumes.insert(id, volume);
-                                }
-                            }
-                        }
-                        Ok(AudioMessage::StopLoop { id, fade }) => {
-                            if fade {
-                                if !fading.contains(&id) {
-                                    fading.push(id);
-                                }
-                            } else {
-                                loops.remove(&id);
-                                loop_volumes.remove(&id);
-                                fading.retain(|fading_id| fading_id != &id);
-                            }
-                        }
-                        Ok(AudioMessage::SetLoopSpeed { id, speed }) => {
-                            if let Some(sink) = loops.get(&id) {
-                                sink.set_speed(speed);
-                            }
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
-                    // Fade-outs decay the tracked volume each tick (~180ms to
-                    // silence), then the sink is dropped Ã¢â‚¬â€ loop ids can never
-                    // leak past the interaction that started them.
-                    let mut finished: Vec<String> = Vec::new();
-                    for id in &fading {
-                        if let Some(sink) = loops.get(id) {
-                            match loop_volumes.get_mut(id) {
-                                Some(volume) => {
-                                    *volume *= 0.82;
-                                    if *volume < 0.02 {
-                                        finished.push(id.clone());
-                                    } else {
-                                        sink.set_volume(*volume);
-                                    }
-                                }
-                                None => finished.push(id.clone()),
-                            }
-                        } else {
-                            finished.push(id.clone());
-                        }
-                    }
-                    for id in finished {
-                        loops.remove(&id);
-                        loop_volumes.remove(&id);
-                        fading.retain(|fading_id| fading_id != &id);
-                    }
-                    active_sinks.retain(|sink| !sink.empty());
-                }
-            });
-        if let Err(error) = worker {
-            return Err(format!("audio worker could not start: {error}"));
-        }
+        let initial_mix = mix_from(&effective_audio());
+        audio_worker::spawn_worker(receiver, ready_sender, initial_mix);
         match ready_receiver.recv() {
             Ok(true) => Ok(sender),
             Ok(false) => Err("audio output device is unavailable".to_owned()),
@@ -223,5 +191,56 @@ fn log_failure_once(message: &str) {
         if set.insert(message.to_owned()) {
             eprintln!("radial-audio: {message}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::launcher_settings::LauncherSettings;
+
+    #[test]
+    fn gate_matrix_blocks_every_path_consistently() {
+        let settings = LauncherSettings::default();
+        assert!(audio_audible(&settings, true));
+        assert!(
+            !audio_audible(&settings, false),
+            "theme switch blocks all paths"
+        );
+        let muted = LauncherSettings {
+            muted: true,
+            ..Default::default()
+        };
+        assert!(!audio_audible(&muted, true), "mute blocks all paths");
+        let disabled = LauncherSettings {
+            sounds_enabled: false,
+            ..Default::default()
+        };
+        assert!(
+            !audio_audible(&disabled, true),
+            "SoundsEnabled=false blocks all paths"
+        );
+    }
+
+    #[test]
+    fn zero_volumes_are_silent_without_affecting_other_categories() {
+        let silent_master = LauncherSettings {
+            sound_volume: 0.0,
+            ..Default::default()
+        };
+        for category in [
+            SoundCategory::Ui,
+            SoundCategory::Wheel,
+            SoundCategory::Game,
+            SoundCategory::Notification,
+        ] {
+            assert_eq!(silent_master.category_volume(category), 0.0);
+        }
+        let wheel_muted = LauncherSettings {
+            wheel_volume: 0.0,
+            ..Default::default()
+        };
+        assert_eq!(wheel_muted.category_volume(SoundCategory::Wheel), 0.0);
+        assert!(wheel_muted.category_volume(SoundCategory::Ui) > 0.0);
     }
 }

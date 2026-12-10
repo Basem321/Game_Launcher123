@@ -2,7 +2,7 @@ import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, st
 import { applyWheelStyle } from "./theme.js";
 import { applyAutoCollection, refreshAutoCollections, sortedGames } from "./collections.js";
 import { renderDetails, renderWheel } from "./wheel-render.js";
-import { setNamedLoopSpeed, startNamedLoop, stopNamedLoop } from "./hero-media.js";
+import { setNamedLoopSpeed, startNamedLoop, stopNamedLoopAndWait } from "./hero-media.js";
 import { showItemMenu } from "./modals.js";
 import { openGamble as openGambleImpl, openTimeline as openTimelineImpl, openWrapped as openWrappedImpl } from "./synthetic-wheels.js";
 
@@ -95,8 +95,11 @@ function cubicBezierEase(x) {
   return 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t;
 }
 
+let spinInProgress = false;
+
 function animateWheel(target, durationSeconds) {
   const list = currentPageGames();
+  if (spinInProgress) return Promise.resolve();
   if (list.length <= 1) {
     state.selected = target;
     state.hoveredIndex = null;
@@ -118,6 +121,7 @@ function animateWheel(target, durationSeconds) {
   // Spin audio follows the genuine rotation only: one onset transient, one
   // loop instance whose playback rate tracks angular velocity, a tick per
   // real sector crossing (rate-limited), then loop fade-out + stop + snap.
+  spinInProgress = true;
   sfx(duration < 1.8 ? "wheel_fast_spin" : "wheel_spin_start");
   let rafId = 0;
   if (!reducedMotion && duration > 0) {
@@ -149,10 +153,11 @@ function animateWheel(target, durationSeconds) {
     };
     rafId = requestAnimationFrame(sample);
   }
-  return new Promise((resolve) => setTimeout(() => {
+  return new Promise((resolve) => setTimeout(async () => {
     cancelAnimationFrame(rafId);
     if (!reducedMotion && duration > 0) {
-      stopNamedLoop("wheel", true);
+      // Wait for the worker-confirmed fade completion before the stop sound.
+      await stopNamedLoopAndWait("wheel");
       sfx("wheel_spin_stop");
     }
     wheelSvg.style.transition = "none";
@@ -160,6 +165,7 @@ function animateWheel(target, durationSeconds) {
     state.selected = target;
     state.hoveredIndex = null;
     state.lastHovered = target;
+    spinInProgress = false;
     renderWheel(wheelHandlers());
     renderDetails(setPage);
     sfx("wheel_selection_snap");

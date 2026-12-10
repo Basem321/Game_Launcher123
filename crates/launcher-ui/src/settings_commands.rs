@@ -36,7 +36,11 @@ pub async fn get_launcher_settings() -> Result<LauncherSettings, String> {
 pub async fn set_launcher_settings(settings: LauncherSettings) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || settings.save(&data_dir()))
         .await
-        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())??;
+    // Push the new mix into the audio worker so mute/volume changes silence
+    // or re-level already-running loops immediately (no restart needed).
+    crate::audio::apply_settings_mix();
+    Ok(())
 }
 
 #[tauri::command]
