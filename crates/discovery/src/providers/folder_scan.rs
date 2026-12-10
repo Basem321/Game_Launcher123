@@ -11,8 +11,8 @@ mod support;
 mod tests;
 
 use support::{
-    child_exes, is_excluded, is_excluded_shortcut, is_game_container, known_folder_path,
-    push_unique_dir,
+    child_exes, exe_resembles_folder, is_excluded, is_excluded_shortcut, is_game_container,
+    known_folder_path, push_unique_dir,
 };
 
 pub struct FolderScanProvider;
@@ -78,7 +78,7 @@ impl GameProvider for FolderScanProvider {
         for container in containers {
             self.scan_shortcuts(&container, &mut games, &mut seen);
             for dir in child_dirs(&container) {
-                self.scan_game_dir(&dir, &mut games, &mut seen);
+                self.scan_game_dir(&dir, &mut games, &mut seen, false);
             }
         }
         games
@@ -103,15 +103,21 @@ impl FolderScanProvider {
             if is_game_container(name) {
                 self.scan_shortcuts(&dir, games, seen);
                 for child in child_dirs(&dir) {
-                    self.scan_game_dir(&child, games, seen);
+                    self.scan_game_dir(&child, games, seen, false);
                 }
             } else {
-                self.scan_game_dir(&dir, games, seen);
+                self.scan_game_dir(&dir, games, seen, true);
             }
         }
     }
 
-    fn scan_game_dir(&self, dir: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
+    fn scan_game_dir(
+        &self,
+        dir: &Path,
+        games: &mut Vec<DetectedGame>,
+        seen: &mut Vec<String>,
+        require_resemblance: bool,
+    ) {
         let Some(raw) = dir.file_name().and_then(|value| value.to_str()) else {
             return;
         };
@@ -122,6 +128,9 @@ impl FolderScanProvider {
         let Some(exe) = super::common::select_primary_exe(candidates, Some(raw)) else {
             return;
         };
+        if require_resemblance && !exe_resembles_folder(raw, &exe) {
+            return;
+        }
         let clean = if TitleSanity::is_sane_name(Some(raw)) {
             NameCleaner::clean(raw)
         } else {

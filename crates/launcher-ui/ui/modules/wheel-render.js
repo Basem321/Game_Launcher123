@@ -245,6 +245,10 @@ export function renderWheel(handlers) {
     });
     group.addEventListener("mouseleave", () => {
       if (state.hoveredIndex === i) {
+        // Leaving the slice settles it as the committed selection (hover
+        // itself stays preview-only): the wheel keeps showing the last
+        // hovered game instead of snapping back to a stale initial index.
+        state.selected = i;
         state.hoveredIndex = null;
         slicesEl.querySelectorAll(".slice-group").forEach((el, idx) => {
           el.classList.toggle("active", idx === state.selected);
@@ -273,6 +277,7 @@ export function renderWheel(handlers) {
     wheelSvg.dataset.hoverLeaveBound = "1";
     wheelSvg.addEventListener("mouseleave", () => {
       if (state.hoveredIndex !== null) {
+        state.selected = state.hoveredIndex;
         state.hoveredIndex = null;
         slicesEl.querySelectorAll(".slice-group").forEach((el, idx) => {
           el.classList.toggle("active", idx === state.selected);

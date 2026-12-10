@@ -26,6 +26,79 @@ pub(super) fn child_exes(root: &Path, depth: usize) -> Vec<PathBuf> {
     found
 }
 
+/// A Desktop folder that is not a named game container only counts as a
+/// single-game folder when its executable actually resembles the folder
+/// name (shared significant token). This keeps personal folders that merely
+/// contain an installer or utility exe from becoming bogus game entries,
+/// while container children (scanned via their parent container) are not
+/// subject to this gate.
+pub(super) fn exe_resembles_folder(folder_raw: &str, exe: &Path) -> bool {
+    // Generic personal folders are never single-game folders, whatever exe
+    // happens to sit inside them.
+    let joined: String = folder_raw
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    if [
+        "downloads",
+        "documents",
+        "pictures",
+        "music",
+        "videos",
+        "desktop",
+        "home",
+        "files",
+        "stuff",
+        "newfolder",
+    ]
+    .contains(&joined.as_str())
+    {
+        return false;
+    }
+    fn tokens(value: &str) -> Vec<String> {
+        let mut tokens = Vec::new();
+        let mut current = String::new();
+        let flush = |current: &mut String, tokens: &mut Vec<String>| {
+            if !current.is_empty() {
+                tokens.push(std::mem::take(current));
+            }
+        };
+        for ch in value.chars() {
+            if ch.is_alphanumeric() {
+                // Split letter/digit boundaries so "CP2077" -> ["cp", "2077"]
+                // and "Cyberpunk2077" shares the "2077" token.
+                let boundary = match (current.chars().last(), ch) {
+                    (Some(prev), _) if prev.is_alphabetic() && ch.is_numeric() => true,
+                    (Some(prev), _) if prev.is_numeric() && ch.is_alphabetic() => true,
+                    _ => false,
+                };
+                if boundary {
+                    flush(&mut current, &mut tokens);
+                }
+                current.extend(ch.to_lowercase());
+            } else {
+                flush(&mut current, &mut tokens);
+            }
+        }
+        flush(&mut current, &mut tokens);
+        tokens.retain(|token| {
+            token.len() >= 3 || (token.len() >= 2 && token.chars().all(|c| c.is_numeric()))
+        });
+        tokens
+    }
+    let stem = exe.file_stem().and_then(|v| v.to_str()).unwrap_or_default();
+    let folder_tokens = tokens(folder_raw);
+    let exe_tokens = tokens(stem);
+    folder_tokens.iter().any(|folder| {
+        exe_tokens.iter().any(|exe_token| {
+            folder == exe_token
+                || folder.contains(exe_token.as_str())
+                || exe_token.contains(folder.as_str())
+        })
+    })
+}
+
 pub(super) fn is_game_container(name: &str) -> bool {
     [
         "game",
