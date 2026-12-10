@@ -180,3 +180,29 @@ bridge) — that is pre-existing behavior unrelated to this redesign.
    missing-hero games, keyboard-only navigation, gamepad nudges).
 3. Update `docs/PARITY_REPORT.md` wheel-image rows if a future audit wants
    the stricter separation recorded there.
+
+## 10. Post-release responsive fixes (user test feedback)
+
+Reported from a live run at ~1280px: topbar overflow (Guard pill clipped),
+the red active pill never moved to Collections/Gaming Wrapped, and opening a
+synthetic wheel (Wrapped/Timeline) changed the wheel with no way back to the
+base hub from the Launcher pill.
+
+- **Active pill**: `markActiveNav()` in `app.js` moves `.active` across all
+  pills (tabs and action pills); verified live: wrapped → collections →
+  launcher → guard each take the pill exclusively. (Found and fixed along the
+  way: `sfx()` threw on a null `uiTheme` in non-Tauri contexts before the
+  handler ran — optional chaining + mark-before-sound ordering.)
+- **Return to base**: the Launcher pill (and Esc from a Guard tab) now unwinds
+  synthetic/sub-wheels via `goBackWheel()` and resets to the first
+  auto-collection, so Launcher mode always shows the base wheel; backing out
+  with Esc/Backspace/center-hub restores the Launcher pill. Re-clicking
+  Gaming Wrapped while it is already showing does not stack a second wheel.
+- **Responsive topbar**: nav pills scroll horizontally instead of overflowing
+  (`min-width:0` + hidden scrollbar); brand wordmark hides ≤1400px; Dry-Run/
+  Telemetry labels and the Guard pill text become icon-only ≤1240px; all nav
+  labels icon-only ≤980px (existing rule).
+- **Layout**: wheel stage grows to `min(100%, 58vh, 560px)`; ≤1240px shell
+  columns shrink (`340px/430px` mins); slice-label stroke strengthened
+  (3.4px) for legibility over artwork; game card max-height accounts for the
+  status bar (`100vh - 168px`) so actions are never clipped behind it.

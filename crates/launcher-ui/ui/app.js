@@ -99,7 +99,7 @@ const centerHub = document.getElementById("centerHub");
 centerHub.addEventListener("click", () => {
   const mode = String(state.activeWheel.center || "close").toLowerCase();
   if (mode === "back") {
-    if (!goBackWheel()) invoke("window_control", { action: "close" });
+    if (!goBackWheel()) invoke("window_control", { action: "close" }); else syncNavAfterBack();
   } else if (currentPageGames()[state.selected]) {
     launchSelected();
   } else {
@@ -142,16 +142,26 @@ document.getElementById("closeBtn").addEventListener("click", () => {
   window.RadialBridge.stopVideo();
   invoke("window_control", { action: "close" });
 });
+// Launcher pill always returns to the base hub wheel; action pills own .active while their wheel shows.
+function markActiveNav(predicate) {
+  document.querySelectorAll(".nav-tab").forEach((b) => { const on = predicate(b); b.classList.toggle("active", on); if (b.dataset.tab) b.setAttribute("aria-selected", on ? "true" : "false"); });
+}
+function returnToBaseWheel() {
+  while (state.wheelHistory.length && goBackWheel()) { /* unwind to hub */ }
+  if (state.autoCollections.length > 1 && state.collectionCursor !== 0) applyAutoCollection(0, setPage);
+}
+function syncNavAfterBack() { if (!state.wheelHistory.length) markActiveNav((b) => b.dataset.tab === "launcher"); }
+
 document.querySelectorAll(".nav-tab").forEach((button) => button.addEventListener("click", () => {
   if (button.dataset.navAction) return;
   sfx("click");
+  if (button.dataset.tab === "launcher") returnToBaseWheel();
   openTab(button.dataset.tab);
 }));
 document.querySelectorAll("[data-nav-action]").forEach((button) => button.addEventListener("click", () => {
-  sfx("click");
-  if (button.dataset.navAction === "collections") cycleCollection(1).catch(() => {});
-  else if (button.dataset.navAction === "wrapped") openWrapped();
-  else if (button.dataset.navAction === "timeline") openTimeline();
+  const action = button.dataset.navAction; markActiveNav((b) => b.dataset.navAction === action); sfx("click");
+  if (action === "collections") cycleCollection(1).catch(() => {});
+  else if (action === "wrapped" && !(state.activeWheel?.synthetic && state.activeWheel.name === "Gaming Wrapped")) openWrapped(); else if (action === "timeline") openTimeline();
 }));
 dom.wheelSvg().addEventListener("wheel", (event) => {
   event.preventDefault();
@@ -169,12 +179,10 @@ window.addEventListener("keydown", async (event) => {
   }
   if (event.target.matches("input,textarea,select")) return;
   if (event.key === "Escape") {
-    if (state.currentTab !== "launcher") openTab("launcher");
-    else if (goBackWheel()) return;
+    if (state.currentTab !== "launcher") { openTab("launcher"); returnToBaseWheel(); }
+    else if (goBackWheel()) syncNavAfterBack();
     else { sfx("exit"); window.RadialBridge.stopVideo(); invoke("window_control", { action: "close" }); }
-  } else if (event.key === "Backspace") {
-    if (goBackWheel()) event.preventDefault();
-  } else if (event.key.toLowerCase() === "q") cycleCollection(-1).catch(() => {});
+  } else if (event.key === "Backspace" && goBackWheel()) { event.preventDefault(); syncNavAfterBack(); } else if (event.key.toLowerCase() === "q") cycleCollection(-1).catch(() => {});
   else if (event.key.toLowerCase() === "e") cycleCollection(1).catch(() => {});
   else if (event.key.toLowerCase() === "v" && !event.repeat) {
     const phrases = [...state.games, ...state.wheelItems].flatMap((game) => [
@@ -204,8 +212,7 @@ window.addEventListener("keydown", async (event) => {
   }
   const keyNum = Number(event.key);
   if (keyNum >= 1 && keyNum <= 9 && keyNum - 1 < currentPageGames().length) {
-    state.selected = keyNum - 1;
-    state.hoveredIndex = null;
+    state.selected = keyNum - 1; state.hoveredIndex = null;
     renderWheel(wheelHandlers);
     launchSelected();
   }
@@ -257,8 +264,7 @@ async function initialize() {
     const [foundGames, cached, startupWheel] = await Promise.all([
       invoke("discover_games", {}), invoke("get_cached_media", {}), invoke("load_startup_wheel", {}).catch(() => null),
     ]);
-    state.libraryUpdatedAt = Date.now();
-    for (const game of foundGames || []) state.games.push(game);
+    state.libraryUpdatedAt = Date.now(); for (const game of foundGames || []) state.games.push(game);
     Object.assign(state.mediaCache, cached || {});
     state.activeWheel = !startupWheel?.items?.length
       ? { name: "Games", source: "", center: "gamble", items: state.games, isLibraryHub: true }

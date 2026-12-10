@@ -69,7 +69,7 @@ export function invoke(name, args) {
 }
 
 export function sfx(event) {
-  if (state.prefs.soundsEnabled === false || state.uiTheme.sounds === false) return;
+  if (state.prefs?.soundsEnabled === false || state.uiTheme?.sounds === false) return;
   invoke("play_sound", { event }).catch(() => {});
 }
 
