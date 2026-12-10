@@ -80,7 +80,11 @@ impl LauncherSettings {
         read_number(obj, "WheelVolume", &mut settings.wheel_volume);
         read_number(obj, "GameVolume", &mut settings.game_volume);
         read_number(obj, "NotificationVolume", &mut settings.notification_volume);
-        read_bool(obj, "StartupSoundEnabled", &mut settings.startup_sound_enabled);
+        read_bool(
+            obj,
+            "StartupSoundEnabled",
+            &mut settings.startup_sound_enabled,
+        );
         read_bool(obj, "SpinEnabled", &mut settings.spin_enabled);
         read_bool(obj, "AccentColors", &mut settings.accent_colors);
         read_bool(obj, "SlideArtwork", &mut settings.slide_artwork);
@@ -195,7 +199,10 @@ mod tests {
         assert!(!muted.sounds_audible());
         muted.save(&dir).unwrap();
         let raw = fs::read_to_string(dir.join("settings.json")).unwrap();
-        assert!(raw.contains("\"UnknownFutureKey\": 7"), "unknown keys are preserved: {raw}");
+        assert!(
+            raw.contains("\"UnknownFutureKey\": 7"),
+            "unknown keys are preserved: {raw}"
+        );
         assert!(raw.contains("\"WheelVolume\": 0.6"));
         let _ = fs::remove_dir_all(&dir);
     }
