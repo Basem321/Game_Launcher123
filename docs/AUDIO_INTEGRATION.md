@@ -1,10 +1,10 @@
-# Audio Integration — Sound Pack V2 (delivery report)
+# Audio Integration â€” Sound Pack V2 (delivery report)
 
-Date: 2026-12-09 · Supplied assets integrated from
+Date: 2026-12-09 Â· Supplied assets integrated from
 `RadialLauncher_SoundPack_v2.zip` (46 WAVs, 48 kHz/16-bit PCM, validated
 individually: RIFF header, sample rate, channels, non-truncated sizes) and
 `RadialLauncher_SoundGenerator_v2.py`. The generator, pack README, and asset
-origin notes live in `docs/audio/` for development only — they are **not**
+origin notes live in `docs/audio/` for development only â€” they are **not**
 bundled into the executable and nothing executes Python at runtime.
 
 ## 1. Final directory structure
@@ -30,70 +30,71 @@ docs/audio/         generator source + pack README + ASSET_ORIGIN (dev only)
 ```
 
 Assets are embedded into `launcher-ui.exe` via `include_bytes!`
-(`crates/launcher-ui/src/audio_assets.rs`) — identical resolution in dev and
+(`crates/launcher-ui/src/audio_assets.rs`) â€” identical resolution in dev and
 packaged builds, no working-directory or absolute-path assumptions, and the
 Inno installer ships them inside the single exe. No per-file renormalization
 is applied; the pack's category RMS targets are preserved.
 
-## 2. Asset manifest (measured from the integrated files)
+## 2. Asset manifest (regenerated from the integrated files)
+The following table was generated from the actual WAV binaries under
 
-| Asset | Duration | Size |
-|---|---|---|
-| `Game/game_exit.wav` | 0.39 s | 72.6 KB |
-| `Game/game_launch.wav` | 0.48 s | 90.6 KB |
-| `Game/game_launch_failed.wav` | 0.17 s | 16 KB |
-| `Game/game_launch_success.wav` | 0.27 s | 25 KB |
-| `Game/game_select.wav` | 0.15 s | 14.4 KB |
-| `GameGuard/guard_activate.wav` | 0.35 s | 32.7 KB |
-| `GameGuard/guard_deactivate.wav` | 0.27 s | 25.4 KB |
-| `GameGuard/guard_error.wav` | 0.25 s | 23.5 KB |
-| `GameGuard/guard_scan.wav` | 1.13 s | 106 KB |
-| `GameGuard/guard_success.wav` | 0.19 s | 18 KB |
-| `GameGuard/guard_warning.wav` | 0.22 s | 21.1 KB |
-| `Hover/button_hover.wav` | 0.07 s | 6.2 KB |
-| `Hover/game_hover.wav` | 0.08 s | 7.9 KB |
-| `Hover/menu_item_hover.wav` | 0.06 s | 5.3 KB |
-| `Hover/ui_hover.wav` | 0.06 s | 5.7 KB |
-| `Navigation/navigation_close.wav` | 0.17 s | 16 KB |
-| `Navigation/navigation_open.wav` | 0.19 s | 17.9 KB |
-| `Navigation/navigation_switch.wav` | 0.04 s | 3.8 KB |
-| `Navigation/panel_collapse.wav` | 0.2 s | 18.8 KB |
-| `Navigation/panel_expand.wav` | 0.22 s | 20.7 KB |
-| `Navigation/popup_close.wav` | 0.09 s | 8.5 KB |
-| `Navigation/popup_open.wav` | 0.1 s | 9.9 KB |
-| `Notifications/loading_complete.wav` | 0.17 s | 16.2 KB |
-| `Notifications/loading_start.wav` | 0.13 s | 12.2 KB |
-| `Notifications/notification_error.wav` | 0.18 s | 16.9 KB |
-| `Notifications/notification_info.wav` | 0.15 s | 14.4 KB |
-| `Notifications/notification_success.wav` | 0.19 s | 17.5 KB |
-| `Notifications/notification_update.wav` | 0.23 s | 21.7 KB |
-| `Notifications/notification_warning.wav` | 0.18 s | 17.2 KB |
-| `System/application_shutdown.wav` | 0.49 s | 91.5 KB |
-| `System/application_startup.wav` | 0.77 s | 144.2 KB |
-| `System/library_discovered.wav` | 0.23 s | 21.7 KB |
-| `System/library_refresh.wav` | 0.29 s | 27.2 KB |
-| `UI/button_click.wav` | 0.04 s | 3.6 KB |
-| `UI/button_confirm.wav` | 0.14 s | 12.9 KB |
-| `UI/button_disabled.wav` | 0.07 s | 6.6 KB |
-| `UI/settings_saved.wav` | 0.17 s | 15.7 KB |
-| `UI/slider_tick.wav` | 0.02 s | 1.7 KB |
-| `UI/toggle_off.wav` | 0.03 s | 2.9 KB |
-| `UI/toggle_on.wav` | 0.1 s | 9.9 KB |
-| `Wheel/wheel_fast_spin.wav` | 0.35 s | 65.1 KB |
-| `Wheel/wheel_sector_tick.wav` | 0.03 s | 2.9 KB |
-| `Wheel/wheel_selection_snap.wav` | 0.1 s | 9.6 KB |
-| `Wheel/wheel_spin_loop.wav` | 1.16 s | 216.6 KB |
-| `Wheel/wheel_spin_start.wav` | 0.26 s | 49.7 KB |
-| `Wheel/wheel_spin_stop.wav` | 0.19 s | 17.9 KB |
+| Asset | Event | Category | Kind | Usage | Format | Duration | Size |
+|---|---|---|---|---|---|---|---|
+| `Game/game_exit.wav` | game_exit | Game | one-shot | mapped | 48000 Hz/16-bit/2ch | 0.39 s | 72.6 KB |
+| `Game/game_launch.wav` | game_launch | Game | one-shot | mapped | 48000 Hz/16-bit/2ch | 0.48 s | 90.6 KB |
+| `Game/game_launch_failed.wav` | game_launch_failed | Game | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.17 s | 16 KB |
+| `Game/game_launch_success.wav` | game_launch_success | Game | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.27 s | 25 KB |
+| `Game/game_select.wav` | game_select | Game | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.15 s | 14.4 KB |
+| `GameGuard/guard_activate.wav` | guard_activate | GameGuard | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.35 s | 32.7 KB |
+| `GameGuard/guard_deactivate.wav` | guard_deactivate | GameGuard | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.27 s | 25.4 KB |
+| `GameGuard/guard_error.wav` | guard_error | GameGuard | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.25 s | 23.5 KB |
+| `GameGuard/guard_scan.wav` | guard_scan | GameGuard | loop | mapped | 48000 Hz/16-bit/1ch | 1.13 s | 106 KB |
+| `GameGuard/guard_success.wav` | guard_success | GameGuard | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.19 s | 18 KB |
+| `GameGuard/guard_warning.wav` | guard_warning | GameGuard | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.22 s | 21.1 KB |
+| `Hover/button_hover.wav` | button_hover | Hover | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.07 s | 6.2 KB |
+| `Hover/game_hover.wav` | game_hover | Hover | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.08 s | 7.9 KB |
+| `Hover/menu_item_hover.wav` | menu_item_hover | Hover | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.06 s | 5.3 KB |
+| `Hover/ui_hover.wav` | ui_hover | Hover | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.06 s | 5.7 KB |
+| `Navigation/navigation_close.wav` | navigation_close | Navigation | one-shot | intentionally unused | 48000 Hz/16-bit/1ch | 0.17 s | 16 KB |
+| `Navigation/navigation_open.wav` | navigation_open | Navigation | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.19 s | 17.9 KB |
+| `Navigation/navigation_switch.wav` | navigation_switch | Navigation | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.04 s | 3.8 KB |
+| `Navigation/panel_collapse.wav` | panel_collapse | Navigation | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.2 s | 18.8 KB |
+| `Navigation/panel_expand.wav` | panel_expand | Navigation | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.22 s | 20.7 KB |
+| `Navigation/popup_close.wav` | popup_close | Navigation | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.09 s | 8.5 KB |
+| `Navigation/popup_open.wav` | popup_open | Navigation | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.1 s | 9.9 KB |
+| `Notifications/loading_complete.wav` | loading_complete | Notifications | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.17 s | 16.2 KB |
+| `Notifications/loading_start.wav` | loading_start | Notifications | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.13 s | 12.2 KB |
+| `Notifications/notification_error.wav` | notification_error | Notifications | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.18 s | 16.9 KB |
+| `Notifications/notification_info.wav` | notification_info | Notifications | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.15 s | 14.4 KB |
+| `Notifications/notification_success.wav` | notification_success | Notifications | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.19 s | 17.5 KB |
+| `Notifications/notification_update.wav` | notification_update | Notifications | one-shot | intentionally unused | 48000 Hz/16-bit/1ch | 0.23 s | 21.7 KB |
+| `Notifications/notification_warning.wav` | notification_warning | Notifications | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.18 s | 17.2 KB |
+| `System/application_shutdown.wav` | application_shutdown | System | one-shot | mapped | 48000 Hz/16-bit/2ch | 0.49 s | 91.5 KB |
+| `System/application_startup.wav` | application_startup | System | one-shot | mapped | 48000 Hz/16-bit/2ch | 0.77 s | 144.2 KB |
+| `System/library_discovered.wav` | library_discovered | System | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.23 s | 21.7 KB |
+| `System/library_refresh.wav` | library_refresh | System | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.29 s | 27.2 KB |
+| `UI/button_click.wav` | button_click | UI | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.04 s | 3.6 KB |
+| `UI/button_confirm.wav` | button_confirm | UI | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.14 s | 12.9 KB |
+| `UI/button_disabled.wav` | button_disabled | UI | one-shot | intentionally unused | 48000 Hz/16-bit/1ch | 0.07 s | 6.6 KB |
+| `UI/settings_saved.wav` | settings_saved | UI | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.17 s | 15.7 KB |
+| `UI/slider_tick.wav` | slider_tick | UI | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.02 s | 1.7 KB |
+| `UI/toggle_off.wav` | toggle_off | UI | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.03 s | 2.9 KB |
+| `UI/toggle_on.wav` | toggle_on | UI | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.1 s | 9.9 KB |
+| `Wheel/wheel_fast_spin.wav` | wheel_fast_spin | Wheel | one-shot | mapped | 48000 Hz/16-bit/2ch | 0.35 s | 65.1 KB |
+| `Wheel/wheel_sector_tick.wav` | wheel_sector_tick | Wheel | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.03 s | 2.9 KB |
+| `Wheel/wheel_selection_snap.wav` | wheel_selection_snap | Wheel | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.1 s | 9.6 KB |
+| `Wheel/wheel_spin_loop.wav` | wheel_spin_loop | Wheel | loop | mapped | 48000 Hz/16-bit/2ch | 1.16 s | 216.6 KB |
+| `Wheel/wheel_spin_start.wav` | wheel_spin_start | Wheel | one-shot | mapped | 48000 Hz/16-bit/2ch | 0.26 s | 49.7 KB |
+| `Wheel/wheel_spin_stop.wav` | wheel_spin_stop | Wheel | one-shot | mapped | 48000 Hz/16-bit/1ch | 0.19 s | 17.9 KB |
 
 ## 3. Audio manager changes
 
 One centralized Rust manager (`crates/launcher-ui/src/audio.rs` +
-`audio_assets.rs`, rodio worker thread — no new dependencies, no duplicate
+`audio_assets.rs`, rodio worker thread â€” no new dependencies, no duplicate
 subsystem):
 
-- `resolve_packaged_sound(event) -> (file, SoundCategory)` — the single
-  event→asset map for all 46 sounds (loops included).
+- `resolve_packaged_sound(event) -> (file, SoundCategory)` â€” the single
+  eventâ†’asset map for all 46 sounds (loops included).
 - One-shot playback through the existing sink queue, now with category
   volumes and once-only failure diagnostics (`eprintln` per missing asset;
   missing audio never blocks or crashes the UI).
@@ -101,7 +102,7 @@ subsystem):
   per id (replacement on restart), `repeat_infinite()` on the seamless loop
   assets (no destructive fades applied to the files), `Sink::set_speed` for
   velocity tracking, and worker-side fade-out (~180 ms decay per 20 ms tick)
-  after which the sink is dropped — a loop cannot outlive its interaction.
+  after which the sink is dropped â€” a loop cannot outlive its interaction.
 - `play_event()` lets backend-only triggers (tray exit, playtime-tracked
   game exit) play through the same settings-gated path as JS events.
 - Concurrency: hover-class events and sector ticks share the 60 ms throttle;
@@ -124,10 +125,10 @@ keys preserved, values clamped 0..1, existing user values untouched):
 | Notification volume (guard/notifications/system) | `NotificationVolume` | 1.0 |
 | Startup sound on/off | `StartupSoundEnabled` | true |
 
-Effective volume = master × category, resolved at play time in Rust, so
+Effective volume = master Ã— category, resolved at play time in Rust, so
 slider changes apply immediately; persistence happens on the existing
 Settings Save (no per-pixel writes). Legacy `theme.json` per-event sound
-overrides still win for their event at the category volume (×0.6 legacy
+overrides still win for their event at the category volume (Ã—0.6 legacy
 headroom), and the theme master switch still gates everything.
 
 ## 5. Event-to-sound mapping (all real events)
@@ -136,9 +137,9 @@ headroom), and the theme master switch still gates everything.
 |---|---|
 | `wheel_spin_start` / `wheel_fast_spin` | Surprise-spin onset (`animateWheel`); fast variant when the computed spin duration < 1.8 s |
 | `wheel_spin_loop` | Named loop for the whole rotation; rate follows angular velocity (below) |
-| `wheel_sector_tick` | Each real sector boundary crossing while spinning (angle sampled through the same cubic-bezier easing as the CSS transition; ≥45 ms apart) |
+| `wheel_sector_tick` | Each real sector boundary crossing while spinning (angle sampled through the same cubic-bezier easing as the CSS transition; â‰¥45 ms apart) |
 | `wheel_spin_stop` | Loop faded out at spin end, then stop sound once |
-| `wheel_selection_snap` | Spin settle (replaces select feedback for spins — never stacked with `game_select`) |
+| `wheel_selection_snap` | Spin settle (replaces select feedback for spins â€” never stacked with `game_select`) |
 | `game_hover` | Pointer enters a *different* wheel slice (also the settings hover-sound select default); never on re-render, never commits |
 | `ui_hover` | Selectable sector-hover alternative (settings select only) |
 | `button_hover` | Delegated `pointerover` on nav pills/buttons (once per control enter) |
@@ -150,8 +151,8 @@ headroom), and the theme master switch still gates everything.
 | `game_exit` | Playtime tracker observes the launched process actually exit and records playtime |
 | `navigation_open` | Sub-wheel open and synthetic wheel entry (Wrapped/Timeline/Gamble) |
 | `navigation_close` | Reserved for back-navigation completion path (see note) |
-| `navigation_switch` | Guard tab ↔ Guard tab switches; collection cycling |
-| `panel_expand` / `panel_collapse` | Launcher → Guard panel, and back |
+| `navigation_switch` | Guard tab â†” Guard tab switches; collection cycling |
+| `panel_expand` / `panel_collapse` | Launcher â†’ Guard panel, and back |
 | `popup_open` / `popup_close` | Settings/Fix-Match modals and the item context menu (Save closes silently into `settings_saved`) |
 | `button_click` | Page-next press (other press sounds are owned by the destination transitions to avoid doubles) |
 | `button_confirm` | Stop Guard press |
@@ -171,7 +172,7 @@ headroom), and the theme master switch still gates everything.
 | `application_startup` | Successful preferences load during startup (settings-gated, non-blocking) |
 | `application_shutdown` | Window close buttons/Esc close path; tray Exit (best-effort, may truncate) |
 | `library_refresh` | Rescan started |
-| `library_discovered` | Rescan completed with ≥1 game |
+| `library_discovered` | Rescan completed with â‰¥1 game |
 
 Note on `navigation_close`: `goBackWheel` has no dedicated close sound today
 because back-navigation already ends at the hub whose owning pill takes
@@ -184,8 +185,8 @@ Rust for a future dedicated back transition.
 `animateWheel` (Surprise Me) starts one `wheel` loop and samples the CSS
 cubic-bezier(.12,.72,.18,1) progress per animation frame. Sector ticks fire
 when `floor(angle / sectorAngle)` changes (throttled 45 ms); loop speed is
-reported ≤ every 80 ms as `angularVelocity / 720°·s⁻¹` clamped 0.35–2.2
-(Rust clamps 0.25–2.5). At completion the loop fades (~180 ms), then
+reported â‰¤ every 80 ms as `angularVelocity / 720Â°Â·sâ»Â¹` clamped 0.35â€“2.2
+(Rust clamps 0.25â€“2.5). At completion the loop fades (~180 ms), then
 `wheel_spin_stop`, then the selection commits and `wheel_selection_snap`
 plays. Reduced-motion spins skip the loop entirely. Hover changes never
 touch the loop.
@@ -204,7 +205,7 @@ closing the app drops the worker with its sinks.
 | `ui/sounds/hover.wav`, `hover_1_soft_tick.wav`, `hover_2_glass_chime.wav`, `hover_3_star_whoosh.wav`, `hover_4_deep_pulse.wav` | **Removed** | Superseded by `Hover/*`; no remaining references (verified by repo grep) |
 | `ui/sounds/click.wav`, `click_launch.wav` | **Removed** | Superseded by `UI/button_click.wav` and `Game/game_launch.wav` |
 | Events `hover`, `hover_1..4`, `click`, `launch`, `open`, `dice`, `exit`, `spin_tick` | **Replaced** | JS call sites now emit V2 event names; Rust resolver no longer resolves legacy names (test asserts `hover.wav` does not resolve) |
-| `resolve_ui_sound_file` + per-file scale factors (1.35/0.65…) | **Replaced** | `resolve_packaged_sound` with category volumes; pack RMS targets preserved, no per-file renormalization |
+| `resolve_ui_sound_file` + per-file scale factors (1.35/0.65â€¦) | **Replaced** | `resolve_packaged_sound` with category volumes; pack RMS targets preserved, no per-file renormalization |
 | Settings hover select values `hover*` | **Updated** | New values (`game_hover` default etc.); stale `localStorage` values fall back to `game_hover` |
 | `LegacyUiTheme` per-event custom sound files | **Preserved** | User `theme.json` overrides still win per event; unrelated to bundled assets |
 | Trailer/video audio (`hero.html` iframe) | **Preserved untouched** | Actual media playback, not UI SFX |
@@ -215,34 +216,81 @@ only the negative test assertion and the V2 paths.
 
 ## 9. Build and test results (actually run)
 
-- Baseline before changes: `cargo test -p launcher-ui --release` — 23 passed.
-- After Rust integration: `cargo test -p launcher-ui --release` — **25 passed**
+- Baseline before changes: `cargo test -p launcher-ui --release` â€” 23 passed.
+- After Rust integration: `cargo test -p launcher-ui --release` â€” **25 passed**
   (new: all-46-events-resolve + category mapping + settings volume
   round-trip/clamp/mute tests).
-- `cargo fmt --all -- --check`, `tools/check-line-limits.ps1` — clean
+- `cargo fmt --all -- --check`, `tools/check-line-limits.ps1` â€” clean
   (`audio.rs` split when the asset map outgrew 300 lines).
-- Node `--check` on every modified JS module — OK.
+- Node `--check` on every modified JS module â€” OK.
 - Browser runtime spy test (plain-browser load with a recording bridge stub):
-  recorded sequence `panel_expand → navigation_switch →
-  audio_loop_start(guard_scan) → audio_loop_stop(fade) → popup_open →
-  slider_tick → popup_close → panel_collapse`, plus synthetic
+  recorded sequence `panel_expand â†’ navigation_switch â†’
+  audio_loop_start(guard_scan) â†’ audio_loop_stop(fade) â†’ popup_open â†’
+  slider_tick â†’ popup_close â†’ panel_collapse`, plus synthetic
   collections/wrapped pill activation. (A pre-fix run also exposed and led to
   fixes for a null-`uiTheme` `sfx()` crash and a MouseEvent-as-silent-flag
   bug in the modal close button.)
 - Root exe rebuilt and smoke-launched (alive after 5 s) with the new assets
   embedded.
 
-## 10. Blocked / unverified (غير مُتحقَّق)
+## 10. Blocked / unverified (ØºÙŠØ± Ù…ÙØªØ­Ù‚ÙŽÙ‘Ù‚)
 
 - **Actually hearing** each sound through a device (levels, loop seamlessness
-  in situ, speed tracking feel) — requires a live desktop run with speakers;
+  in situ, speed tracking feel) â€” requires a live desktop run with speakers;
   only invoke-level wiring was verified headlessly.
 - Full wheel-spin audio choreography with a populated library in the Tauri
-  window (sector-tick audibility during fast spins) — code path verified by
+  window (sector-tick audibility during fast spins) â€” code path verified by
   construction + spy recording of the guard loop; live spin unverified.
 - Tray-exit shutdown sound truncation (best-effort by design).
-- `button_disabled` and `notification_update` intentionally unwired (see §5);
-  `navigation_close` reserved (see §5 note).
+- `button_disabled` and `notification_update` intentionally unwired (see Â§5);
+  `navigation_close` reserved (see Â§5 note).
 - Setup.exe packaging with the new assets is unchanged in kind (assets ride
   inside the exe) but a clean-machine install remains unverified (Inno Setup
   absent on this machine), as before.
+
+## 11. Stabilization pass (2026-12-10, branch `fix/final-audio-ui-stabilization`)
+
+- **Centralized gating (Fix A):** one `effective_audio()` snapshot
+  (`SoundsEnabled && !Muted && LegacyUiTheme.sounds`) now gates
+  `play_sound`, `play_event` (backend triggers), and `start_loop` alike;
+  previously loops and backend sounds ignored the theme switch. Gate-matrix
+  unit test covers every combination.
+- **Live mute/volume (Fix B):** the worker keeps a `MixState` (audible,
+  master, per-category) and recomputes every loop's gain each tick.
+  `set_launcher_settings` pushes an `UpdateMix` after persisting, and every
+  `start_loop` refreshes it first — muting or zeroing volumes silences
+  running loops within one tick and also drops queued one-shots, without
+  destroying loop state; unmuting never restarts an ended loop (ended loops
+  are removed by their stop path). Fade multipliers are kept separate from
+  base/category volumes, so fades never overwrite the stored mix.
+- **Time-based fade + sequencing (Fix C):** fades are `Instant`-based
+  (`FADE_MS = 190`, linear multiplier tested at 0/50%/100%/overrun) instead
+  of the old per-iteration `*= 0.82`. New `audio_loop_fade_stop` command
+  resolves only when the worker confirms the sink is dropped; the wheel
+  sequence is now start → loop → ticks → awaited fade → `wheel_spin_stop`
+  → commit → `wheel_selection_snap`, with a spin-in-progress guard against
+  overlapping spin requests and reduced-motion skipping the loop entirely.
+- **Independent throttles (Fix D):** hover (60 ms), wheel sector ticks
+  (40 ms), and slider ticks (80 ms) have separate atomics; hover/slider can
+  no longer suppress sector ticks. JS keeps its 45 ms sector-crossing
+  dedupe against the same cubic-bezier angle the CSS transition renders.
+- **Legacy theme compatibility (Fix E):** `open_sound` now also serves
+  `navigation_open`; `dice_sound` also serves `wheel_spin_start` and
+  `wheel_fast_spin` (legacy `open`/`dice` names still resolve). Relative
+  paths resolve under `Game Groups`, absolute paths as-is, missing files
+  fall back to the packaged asset, all under the same gates/volumes.
+  Covered by unit tests with on-disk fixtures (absolute, relative, missing,
+  no-root).
+- **Cleanup:** `Robot_sounds/` (10 tracked robot WAVs, zero references in
+  code/build/manifests) removed; history untouched. The §2 manifest above
+  was regenerated from the actual binaries (path, event, category, kind,
+  usage, format, duration, size). `button_disabled`, `notification_update`,
+  and `navigation_close` remain intentionally unused for the reasons in §5.
+- **Results:** `cargo test --workspace --release` 276 passed (6 new tests:
+  gate matrix, zero-volume isolation, throttle independence, fade math,
+  effective-volume composition, legacy theme mapping);
+  `cargo clippy --workspace --all-targets -- -D warnings` clean;
+  `cargo fmt --all -- --check` clean; line limits PASS; Node syntax checks
+  OK; browser spy recording re-verified the
+  `panel_expand → guard_scan loop start/stop → panel_collapse → popup_open
+  → slider_tick → popup_close` sequence after the changes.

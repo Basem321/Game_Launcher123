@@ -206,3 +206,20 @@ base hub from the Launcher pill.
   columns shrink (`340px/430px` mins); slice-label stroke strengthened
   (3.4px) for legibility over artwork; game card max-height accounts for the
   status bar (`100vh - 168px`) so actions are never clipped behind it.
+
+## 11. Stabilization runtime QA (2026-12-10)
+
+- **Backdrop aspect gate:** the backdrop probe now rejects narrow images
+  (aspect < 1.3) and falls back to dark instead of stretching a cover into
+  the Hero role. `get_local_game_art` returns `Game Groups\Art\<label>.jpg`
+  whose semantics are not verifiably wide, so it is now subject to the same
+  gate; this machine has no such files (directory absent), so that path is
+  **NOT TESTED** with real samples.
+- **Tauri runtime:** release exe rebuilt and smoke-launched (alive after
+  5 s, then stopped); embedded icon re-verified. Interactive hover sweeps,
+  spin choreography, and multi-size layout checks inside the native window
+  remain **NOT TESTED** here (no GUI automation for the native window in
+  this environment); browser-bridge spy recordings verify the invoke-level
+  wiring only and are not claimed as runtime tests.
+- **Installer:** Inno Setup unavailable on this machine — `Setup.exe`
+  build/install remains **BLOCKED** (staging evidence only, as before).
