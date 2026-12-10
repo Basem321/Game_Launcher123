@@ -63,8 +63,8 @@ export function renderDetails(setPageFn) {
       .then((path) => {
         state.localArtCache[artKey] = path || "";
         if (displayedDetailsGame()?.UniqueId === game.UniqueId) {
-          renderWheel(setPageFn);
-          renderDetails(setPageFn);
+          renderWheel(state.wheelHandlers);
+          renderDetails(state.wheelHandlers?.setPage);
         }
       })
       .catch(() => { state.localArtCache[artKey] = ""; })
@@ -73,7 +73,7 @@ export function renderDetails(setPageFn) {
   const localHeroPath = media.LocalHeroPath || state.localArtCache[artKey] || "";
   // Backdrop shows only the wide Hero asset; compact covers stay in slices.
   setBackdrop(heroBackdropUrl(media, localHeroPath));
-  dom.metaEl().textContent = `${state.activeWheel.name || "Games"} Â· ${game.Source || "Local"} â€¢ ${state.visibleGames.length} games`;
+  dom.metaEl().textContent = `${state.activeWheel.name || "Games"} · ${game.Source || "Local"} • ${state.visibleGames.length} games`;
   const titleWords = String(game.Name || "Game").trim().split(/\s+/);
   if (titleWords.length > 1) {
     const finalWord = titleWords.pop();
@@ -81,9 +81,9 @@ export function renderDetails(setPageFn) {
   } else {
     dom.titleEl().textContent = titleWords[0] || "Game";
   }
-  const description = media.Description || game.Desc || media.Genre || game.Genre || "Resolving artwork and game detailsâ€¦";
+  const description = media.Description || game.Desc || media.Genre || game.Genre || "Resolving artwork and game details…";
   const playtime = formatPlaytime(game);
-  dom.descEl().textContent = playtime ? `${description} Â· ${playtime}` : description;
+  dom.descEl().textContent = playtime ? `${description} · ${playtime}` : description;
   const statsEl = document.getElementById("gameStats");
   const lastPlayed = lastPlayedTime(game);
   const stats = [];
@@ -108,9 +108,9 @@ export function renderDetails(setPageFn) {
       .catch(() => {});
   }
   requestMedia(game, false, {
-    setPage: setPageFn,
-    renderWheel: () => renderWheel(setPageFn),
-    renderDetails: () => renderDetails(setPageFn),
+    setPage: state.wheelHandlers?.setPage || setPageFn,
+    renderWheel: () => renderWheel(state.wheelHandlers),
+    renderDetails: () => renderDetails(state.wheelHandlers?.setPage || setPageFn),
   });
 }
 
@@ -129,6 +129,18 @@ export function renderWheel(handlers) {
   const step = 360 / count;
   const gap = count > 1 ? state.uiTheme._sliceGap || 2.5 : 0;
   const redraw = () => renderWheel(handlers);
+  // Single hover path for mouseenter + pointermove angle hit-test (immune to stale enter/leave after async redraws).
+  const applyHover = (i) => {
+    if (state.hoveredIndex === i) return;
+    const items = currentPageGames();
+    const game = items[i];
+    if (!game) return;
+    const prevParent = items[state.hoveredIndex ?? state.selected];
+    state.hoveredIndex = i; state.lastHovered = i; sfx(state.hoverSound);
+    if (prevParent !== game && (prevParent?.Franchise?.length || game?.Franchise?.length)) redraw();
+    else slicesEl.querySelectorAll(".slice-group").forEach((el, idx) => el.classList.toggle("active", idx === i));
+    renderDetails(handlers.setPage);
+  }; state.applyHover = applyHover;
 
   for (let i = 0; i < list.length; i++) {
     const game = list[i];
@@ -226,23 +238,7 @@ export function renderWheel(handlers) {
       group.appendChild(time);
     }
 
-    group.addEventListener("mouseenter", () => {
-      if (state.hoveredIndex !== i) {
-        const prevParent = list[state.hoveredIndex ?? state.selected];
-        state.hoveredIndex = i;
-        state.lastHovered = i;
-        sfx(state.hoverSound);
-        if (prevParent !== game && (prevParent?.Franchise?.length || game?.Franchise?.length)) {
-          // Franchise popouts belong to the displayed parent: rebuild once.
-          redraw();
-        } else {
-          slicesEl.querySelectorAll(".slice-group").forEach((el, idx) => {
-            el.classList.toggle("active", idx === i);
-          });
-        }
-        renderDetails(handlers.setPage);
-      }
-    });
+    group.addEventListener("mouseenter", () => applyHover(i));
     group.addEventListener("mouseleave", () => {
       if (state.hoveredIndex === i) {
         // Leaving the slice settles it as the committed selection (hover
@@ -272,6 +268,18 @@ export function renderWheel(handlers) {
       handlers.showItemMenu(game, event.clientX, event.clientY);
     });
     slicesEl.appendChild(group);
+  }
+  if (!wheelSvg.dataset.hoverPointerBound) {
+    wheelSvg.dataset.hoverPointerBound = "1";
+    wheelSvg.addEventListener("pointermove", (event) => {
+      const items = currentPageGames();
+      const rect = wheelSvg.getBoundingClientRect();
+      if (!items.length || !rect.width) return;
+      const dx = event.clientX - (rect.left + rect.width / 2); const dy = event.clientY - (rect.top + rect.height / 2);
+      if (dx * dx + dy * dy < 4) return;
+      const deg = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
+      state.applyHover?.(Math.min(items.length - 1, Math.floor(deg / (360 / items.length))));
+    });
   }
   if (!wheelSvg.dataset.hoverLeaveBound) {
     wheelSvg.dataset.hoverLeaveBound = "1";
