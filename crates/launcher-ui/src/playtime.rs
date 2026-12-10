@@ -58,11 +58,16 @@ pub fn track_launched_game(game_name: String, exe_path: String) {
             return;
         }
         if let Some(groups_dir) = dirs::document_dir().map(|p| p.join("Game Groups")) {
-            let _ = merge_playtime_file(
+            if merge_playtime_file(
                 &groups_dir.join("_playtime.json"),
                 &game_name,
                 elapsed_minutes,
-            );
+            )
+            .is_ok()
+            {
+                // Genuine exit event: the tracked launcher-started process ended.
+                let _ = crate::audio::play_event("game_exit");
+            }
         }
     });
 }

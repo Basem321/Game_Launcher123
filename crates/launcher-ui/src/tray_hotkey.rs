@@ -122,6 +122,8 @@ fn show_main_window() {
 }
 
 fn exit_with_clean_guard() {
+    // Best-effort shutdown sound; process exit may truncate it.
+    let _ = crate::audio::play_event("application_shutdown");
     if let Ok(Response::Status { active: true, .. }) = send_to_agent(Request::Status) {
         let _ = send_to_agent(Request::Off);
     }

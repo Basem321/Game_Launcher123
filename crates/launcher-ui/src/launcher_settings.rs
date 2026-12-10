@@ -8,6 +8,12 @@ use std::path::{Path, PathBuf};
 pub struct LauncherSettings {
     pub sounds_enabled: bool,
     pub sound_volume: f64,
+    pub muted: bool,
+    pub ui_volume: f64,
+    pub wheel_volume: f64,
+    pub game_volume: f64,
+    pub notification_volume: f64,
+    pub startup_sound_enabled: bool,
     pub spin_enabled: bool,
     pub accent_colors: bool,
     pub slide_artwork: bool,
@@ -20,6 +26,12 @@ impl Default for LauncherSettings {
         Self {
             sounds_enabled: true,
             sound_volume: 0.7,
+            muted: false,
+            ui_volume: 1.0,
+            wheel_volume: 1.0,
+            game_volume: 1.0,
+            notification_volume: 1.0,
+            startup_sound_enabled: true,
             spin_enabled: true,
             // Matches the established AccentColors default (and radial-core).
             accent_colors: true,
@@ -27,6 +39,24 @@ impl Default for LauncherSettings {
             game_guard_enabled: false,
             media_proxy_url: String::new(),
         }
+    }
+}
+
+impl LauncherSettings {
+    pub fn sounds_audible(&self) -> bool {
+        self.sounds_enabled && !self.muted
+    }
+
+    /// Master × category volume multiplier (0.0..=1.0), applied at play time
+    /// so slider changes take effect immediately without restart.
+    pub fn category_volume(&self, category: crate::audio::SoundCategory) -> f32 {
+        let category_volume = match category {
+            crate::audio::SoundCategory::Ui => self.ui_volume,
+            crate::audio::SoundCategory::Wheel => self.wheel_volume,
+            crate::audio::SoundCategory::Game => self.game_volume,
+            crate::audio::SoundCategory::Notification => self.notification_volume,
+        };
+        (self.sound_volume.clamp(0.0, 1.0) * category_volume.clamp(0.0, 1.0)) as f32
     }
 }
 
@@ -45,6 +75,12 @@ impl LauncherSettings {
         };
         read_bool(obj, "SoundsEnabled", &mut settings.sounds_enabled);
         read_number(obj, "SoundVolume", &mut settings.sound_volume);
+        read_bool(obj, "Muted", &mut settings.muted);
+        read_number(obj, "UiVolume", &mut settings.ui_volume);
+        read_number(obj, "WheelVolume", &mut settings.wheel_volume);
+        read_number(obj, "GameVolume", &mut settings.game_volume);
+        read_number(obj, "NotificationVolume", &mut settings.notification_volume);
+        read_bool(obj, "StartupSoundEnabled", &mut settings.startup_sound_enabled);
         read_bool(obj, "SpinEnabled", &mut settings.spin_enabled);
         read_bool(obj, "AccentColors", &mut settings.accent_colors);
         read_bool(obj, "SlideArtwork", &mut settings.slide_artwork);
@@ -53,6 +89,10 @@ impl LauncherSettings {
             settings.media_proxy_url = url.to_owned();
         }
         settings.sound_volume = settings.sound_volume.clamp(0.0, 1.0);
+        settings.ui_volume = settings.ui_volume.clamp(0.0, 1.0);
+        settings.wheel_volume = settings.wheel_volume.clamp(0.0, 1.0);
+        settings.game_volume = settings.game_volume.clamp(0.0, 1.0);
+        settings.notification_volume = settings.notification_volume.clamp(0.0, 1.0);
         settings
     }
 
@@ -70,6 +110,19 @@ impl LauncherSettings {
         obj.insert(
             "SoundVolume".into(),
             serde_json::json!(self.sound_volume.clamp(0.0, 1.0)),
+        );
+        obj.insert("Muted".into(), Value::Bool(self.muted));
+        for (key, value) in [
+            ("UiVolume", self.ui_volume),
+            ("WheelVolume", self.wheel_volume),
+            ("GameVolume", self.game_volume),
+            ("NotificationVolume", self.notification_volume),
+        ] {
+            obj.insert(key.into(), serde_json::json!(value.clamp(0.0, 1.0)));
+        }
+        obj.insert(
+            "StartupSoundEnabled".into(),
+            Value::Bool(self.startup_sound_enabled),
         );
         obj.insert("SpinEnabled".into(), Value::Bool(self.spin_enabled));
         obj.insert("AccentColors".into(), Value::Bool(self.accent_colors));
@@ -109,5 +162,41 @@ fn read_number(obj: &Map<String, Value>, key: &str, target: &mut f64) {
         .filter(|v| v.is_finite())
     {
         *target = value;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::SoundCategory;
+
+    #[test]
+    fn category_volumes_round_trip_and_multiply_master() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-ui/audio-settings");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("settings.json"),
+            r#"{"SoundsEnabled":true,"SoundVolume":0.5,"Muted":false,"UiVolume":0.8,"WheelVolume":0.6,"GameVolume":0.4,"NotificationVolume":2.0,"StartupSoundEnabled":false,"UnknownFutureKey":7}"#,
+        )
+        .unwrap();
+        let loaded = LauncherSettings::load(&dir);
+        assert!((loaded.category_volume(SoundCategory::Ui) - 0.4).abs() < 0.001);
+        assert!((loaded.category_volume(SoundCategory::Wheel) - 0.3).abs() < 0.001);
+        assert!((loaded.category_volume(SoundCategory::Game) - 0.2).abs() < 0.001);
+        // Out-of-range stored values clamp to 1.0.
+        assert!((loaded.category_volume(SoundCategory::Notification) - 0.5).abs() < 0.001);
+        assert!(!loaded.startup_sound_enabled);
+        assert!(loaded.sounds_audible());
+
+        let mut muted = loaded.clone();
+        muted.muted = true;
+        assert!(!muted.sounds_audible());
+        muted.save(&dir).unwrap();
+        let raw = fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(raw.contains("\"UnknownFutureKey\": 7"), "unknown keys are preserved: {raw}");
+        assert!(raw.contains("\"WheelVolume\": 0.6"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
