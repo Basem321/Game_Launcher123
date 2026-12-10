@@ -1,10 +1,10 @@
-# Audio Integration â€” Sound Pack V2 (delivery report)
+# Audio Integration — Sound Pack V2 (delivery report)
 
-Date: 2026-12-09 Â· Supplied assets integrated from
+Date: 2026-12-09 · Supplied assets integrated from
 `RadialLauncher_SoundPack_v2.zip` (46 WAVs, 48 kHz/16-bit PCM, validated
 individually: RIFF header, sample rate, channels, non-truncated sizes) and
 `RadialLauncher_SoundGenerator_v2.py`. The generator, pack README, and asset
-origin notes live in `docs/audio/` for development only â€” they are **not**
+origin notes live in `docs/audio/` for development only — they are **not**
 bundled into the executable and nothing executes Python at runtime.
 
 ## 1. Final directory structure
@@ -30,7 +30,7 @@ docs/audio/         generator source + pack README + ASSET_ORIGIN (dev only)
 ```
 
 Assets are embedded into `launcher-ui.exe` via `include_bytes!`
-(`crates/launcher-ui/src/audio_assets.rs`) â€” identical resolution in dev and
+(`crates/launcher-ui/src/audio_assets.rs`) — identical resolution in dev and
 packaged builds, no working-directory or absolute-path assumptions, and the
 Inno installer ships them inside the single exe. No per-file renormalization
 is applied; the pack's category RMS targets are preserved.
@@ -90,24 +90,29 @@ The following table was generated from the actual WAV binaries under
 ## 3. Audio manager changes
 
 One centralized Rust manager (`crates/launcher-ui/src/audio.rs` +
-`audio_assets.rs`, rodio worker thread â€” no new dependencies, no duplicate
+`audio_assets.rs`, rodio worker thread — no new dependencies, no duplicate
 subsystem):
 
-- `resolve_packaged_sound(event) -> (file, SoundCategory)` â€” the single
-  eventâ†’asset map for all 46 sounds (loops included).
+- `resolve_packaged_sound(event) -> (file, SoundCategory)` — the single
+  event→asset map for all 46 sounds (loops included).
 - One-shot playback through the existing sink queue, now with category
   volumes and once-only failure diagnostics (`eprintln` per missing asset;
   missing audio never blocks or crashes the UI).
 - Named loops (`audio_loop_start/stop/speed` commands): exactly one instance
   per id (replacement on restart), `repeat_infinite()` on the seamless loop
   assets (no destructive fades applied to the files), `Sink::set_speed` for
-  velocity tracking, and worker-side fade-out (~180 ms decay per 20 ms tick)
-  after which the sink is dropped â€” a loop cannot outlive its interaction.
+  velocity tracking, and worker-side fade-out over a fixed 190 ms
+  `Instant`-based window (`FADE_MS`) after which the sink is dropped — a loop
+  cannot outlive its interaction. Fade completion is reported back through
+  `audio_loop_fade_stop`, which resolves only on explicit worker
+  acknowledgement (timeout/disconnect are errors, never silent success).
 - `play_event()` lets backend-only triggers (tray exit, playtime-tracked
-  game exit) play through the same settings-gated path as JS events.
-- Concurrency: hover-class events and sector ticks share the 60 ms throttle;
-  notifications are one-shot and never stacked by loops; loops are mutually
-  exclusive per id.
+  game exit) play through the same effective-audio gate as JS events
+  (settings + mute + legacy theme switch).
+- Concurrency: hover sounds (60 ms), wheel sector ticks (40 ms), and slider
+  ticks (80 ms) throttle independently, so hover/slider activity can never
+  suppress a sector tick; notifications are one-shot and never stacked by
+  loops; loops are mutually exclusive per id.
 
 ## 4. Volume settings
 
@@ -125,10 +130,10 @@ keys preserved, values clamped 0..1, existing user values untouched):
 | Notification volume (guard/notifications/system) | `NotificationVolume` | 1.0 |
 | Startup sound on/off | `StartupSoundEnabled` | true |
 
-Effective volume = master Ã— category, resolved at play time in Rust, so
+Effective volume = master × category, resolved at play time in Rust, so
 slider changes apply immediately; persistence happens on the existing
 Settings Save (no per-pixel writes). Legacy `theme.json` per-event sound
-overrides still win for their event at the category volume (Ã—0.6 legacy
+overrides still win for their event at the category volume (×0.6 legacy
 headroom), and the theme master switch still gates everything.
 
 ## 5. Event-to-sound mapping (all real events)
@@ -137,9 +142,9 @@ headroom), and the theme master switch still gates everything.
 |---|---|
 | `wheel_spin_start` / `wheel_fast_spin` | Surprise-spin onset (`animateWheel`); fast variant when the computed spin duration < 1.8 s |
 | `wheel_spin_loop` | Named loop for the whole rotation; rate follows angular velocity (below) |
-| `wheel_sector_tick` | Each real sector boundary crossing while spinning (angle sampled through the same cubic-bezier easing as the CSS transition; â‰¥45 ms apart) |
-| `wheel_spin_stop` | Loop faded out at spin end, then stop sound once |
-| `wheel_selection_snap` | Spin settle (replaces select feedback for spins â€” never stacked with `game_select`) |
+| `wheel_sector_tick` | Each real sector boundary crossing while spinning (angle sampled through the same cubic-bezier easing as the CSS transition; ≥45 ms apart) |
+| `wheel_spin_stop` | After the worker-confirmed 190 ms loop fade completes (skipped if the acknowledgement fails) |
+| `wheel_selection_snap` | Spin settle (replaces select feedback for spins — never stacked with `game_select`) |
 | `game_hover` | Pointer enters a *different* wheel slice (also the settings hover-sound select default); never on re-render, never commits |
 | `ui_hover` | Selectable sector-hover alternative (settings select only) |
 | `button_hover` | Delegated `pointerover` on nav pills/buttons (once per control enter) |
@@ -151,14 +156,14 @@ headroom), and the theme master switch still gates everything.
 | `game_exit` | Playtime tracker observes the launched process actually exit and records playtime |
 | `navigation_open` | Sub-wheel open and synthetic wheel entry (Wrapped/Timeline/Gamble) |
 | `navigation_close` | Reserved for back-navigation completion path (see note) |
-| `navigation_switch` | Guard tab â†” Guard tab switches; collection cycling |
-| `panel_expand` / `panel_collapse` | Launcher â†’ Guard panel, and back |
+| `navigation_switch` | Guard tab ↔ Guard tab switches; collection cycling |
+| `panel_expand` / `panel_collapse` | Launcher → Guard panel, and back |
 | `popup_open` / `popup_close` | Settings/Fix-Match modals and the item context menu (Save closes silently into `settings_saved`) |
 | `button_click` | Page-next press (other press sounds are owned by the destination transitions to avoid doubles) |
 | `button_confirm` | Stop Guard press |
 | `button_disabled` | **Deliberately not wired**: disabled DOM buttons emit no click event to hook; asset kept mapped in Rust for completeness |
 | `toggle_on` / `toggle_off` | Settings modal checkbox changes (after the user flips them) |
-| `slider_tick` | Settings range/select `input` events (Rust-throttled 60 ms) |
+| `slider_tick` | Settings range/select `input` events (Rust-throttled 80 ms, independent of hover) |
 | `settings_saved` | Settings save completes successfully (only then) |
 | `guard_activate` / `guard_deactivate` | Status transitions observed by the Guard panel (first fetch only baselines; Stop button press plays deactivate on success) |
 | `guard_scan` (loop) | Exactly while a Guard dry-run invoke is in flight; faded stop in `finally` |
@@ -172,7 +177,7 @@ headroom), and the theme master switch still gates everything.
 | `application_startup` | Successful preferences load during startup (settings-gated, non-blocking) |
 | `application_shutdown` | Window close buttons/Esc close path; tray Exit (best-effort, may truncate) |
 | `library_refresh` | Rescan started |
-| `library_discovered` | Rescan completed with â‰¥1 game |
+| `library_discovered` | Rescan completed with ≥1 game |
 
 Note on `navigation_close`: `goBackWheel` has no dedicated close sound today
 because back-navigation already ends at the hub whose owning pill takes
@@ -185,11 +190,14 @@ Rust for a future dedicated back transition.
 `animateWheel` (Surprise Me) starts one `wheel` loop and samples the CSS
 cubic-bezier(.12,.72,.18,1) progress per animation frame. Sector ticks fire
 when `floor(angle / sectorAngle)` changes (throttled 45 ms); loop speed is
-reported â‰¤ every 80 ms as `angularVelocity / 720Â°Â·sâ»Â¹` clamped 0.35â€“2.2
-(Rust clamps 0.25â€“2.5). At completion the loop fades (~180 ms), then
-`wheel_spin_stop`, then the selection commits and `wheel_selection_snap`
-plays. Reduced-motion spins skip the loop entirely. Hover changes never
-touch the loop.
+reported ≤ every 80 ms as `angularVelocity / 720°·s⁻¹` clamped 0.35–2.2
+(Rust clamps 0.25–2.5). At completion the loop fades over 190 ms and the
+frontend awaits the worker's fade acknowledgement (`audio_loop_fade_stop`)
+before playing `wheel_spin_stop`; then the selection commits and
+`wheel_selection_snap` plays. If the acknowledgement fails, the stop sound
+is skipped, a best-effort immediate stop is issued, and the visual
+transition still completes. Reduced-motion spins skip the loop entirely.
+Hover changes never touch the loop.
 
 ## 7. Game Guard loop behavior
 
@@ -205,7 +213,7 @@ closing the app drops the worker with its sinks.
 | `ui/sounds/hover.wav`, `hover_1_soft_tick.wav`, `hover_2_glass_chime.wav`, `hover_3_star_whoosh.wav`, `hover_4_deep_pulse.wav` | **Removed** | Superseded by `Hover/*`; no remaining references (verified by repo grep) |
 | `ui/sounds/click.wav`, `click_launch.wav` | **Removed** | Superseded by `UI/button_click.wav` and `Game/game_launch.wav` |
 | Events `hover`, `hover_1..4`, `click`, `launch`, `open`, `dice`, `exit`, `spin_tick` | **Replaced** | JS call sites now emit V2 event names; Rust resolver no longer resolves legacy names (test asserts `hover.wav` does not resolve) |
-| `resolve_ui_sound_file` + per-file scale factors (1.35/0.65â€¦) | **Replaced** | `resolve_packaged_sound` with category volumes; pack RMS targets preserved, no per-file renormalization |
+| `resolve_ui_sound_file` + per-file scale factors (1.35/0.65…) | **Replaced** | `resolve_packaged_sound` with category volumes; pack RMS targets preserved, no per-file renormalization |
 | Settings hover select values `hover*` | **Updated** | New values (`game_hover` default etc.); stale `localStorage` values fall back to `game_hover` |
 | `LegacyUiTheme` per-event custom sound files | **Preserved** | User `theme.json` overrides still win per event; unrelated to bundled assets |
 | Trailer/video audio (`hero.html` iframe) | **Preserved untouched** | Actual media playback, not UI SFX |
@@ -216,34 +224,34 @@ only the negative test assertion and the V2 paths.
 
 ## 9. Build and test results (actually run)
 
-- Baseline before changes: `cargo test -p launcher-ui --release` â€” 23 passed.
-- After Rust integration: `cargo test -p launcher-ui --release` â€” **25 passed**
+- Baseline before changes: `cargo test -p launcher-ui --release` — 23 passed.
+- After Rust integration: `cargo test -p launcher-ui --release` — **25 passed**
   (new: all-46-events-resolve + category mapping + settings volume
   round-trip/clamp/mute tests).
-- `cargo fmt --all -- --check`, `tools/check-line-limits.ps1` â€” clean
+- `cargo fmt --all -- --check`, `tools/check-line-limits.ps1` — clean
   (`audio.rs` split when the asset map outgrew 300 lines).
-- Node `--check` on every modified JS module â€” OK.
+- Node `--check` on every modified JS module — OK.
 - Browser runtime spy test (plain-browser load with a recording bridge stub):
-  recorded sequence `panel_expand â†’ navigation_switch â†’
-  audio_loop_start(guard_scan) â†’ audio_loop_stop(fade) â†’ popup_open â†’
-  slider_tick â†’ popup_close â†’ panel_collapse`, plus synthetic
+  recorded sequence `panel_expand → navigation_switch →
+  audio_loop_start(guard_scan) → audio_loop_stop(fade) → popup_open →
+  slider_tick → popup_close → panel_collapse`, plus synthetic
   collections/wrapped pill activation. (A pre-fix run also exposed and led to
   fixes for a null-`uiTheme` `sfx()` crash and a MouseEvent-as-silent-flag
   bug in the modal close button.)
 - Root exe rebuilt and smoke-launched (alive after 5 s) with the new assets
   embedded.
 
-## 10. Blocked / unverified (ØºÙŠØ± Ù…ÙØªØ­Ù‚ÙŽÙ‘Ù‚)
+## 10. Blocked / unverified (غير مُتحقَّق)
 
 - **Actually hearing** each sound through a device (levels, loop seamlessness
-  in situ, speed tracking feel) â€” requires a live desktop run with speakers;
+  in situ, speed tracking feel) — requires a live desktop run with speakers;
   only invoke-level wiring was verified headlessly.
 - Full wheel-spin audio choreography with a populated library in the Tauri
-  window (sector-tick audibility during fast spins) â€” code path verified by
+  window (sector-tick audibility during fast spins) — code path verified by
   construction + spy recording of the guard loop; live spin unverified.
 - Tray-exit shutdown sound truncation (best-effort by design).
-- `button_disabled` and `notification_update` intentionally unwired (see Â§5);
-  `navigation_close` reserved (see Â§5 note).
+- `button_disabled` and `notification_update` intentionally unwired (see §5);
+  `navigation_close` reserved (see §5 note).
 - Setup.exe packaging with the new assets is unchanged in kind (assets ride
   inside the exe) but a clean-machine install remains unverified (Inno Setup
   absent on this machine), as before.
@@ -294,3 +302,32 @@ only the negative test assertion and the V2 paths.
   OK; browser spy recording re-verified the
   `panel_expand → guard_scan loop start/stop → panel_collapse → popup_open
   → slider_tick → popup_close` sequence after the changes.
+
+## 12. Fade acknowledgement hardening (2026-12-10)
+
+Review found two reliability gaps in the stop path, both fixed:
+
+- **Rust (`stop_loop_and_wait`)** previously discarded the acknowledgement
+  result (`let _ = recv_timeout(...)`) and returned `Ok` on timeout or
+  disconnect — a false success. It now goes through `await_fade_ack`:
+  explicit worker confirmation is the only `Ok`; timeout and channel
+  disconnection return descriptive errors. On either failure it issues a
+  best-effort immediate (non-fading) stop for the same loop id and still
+  returns the error — it never reports a stop the worker did not confirm.
+  A nonexistent loop is acknowledged immediately by the worker. The 190 ms
+  `Instant` fade is unchanged. Deterministic unit tests cover ack/timeout/
+  disconnect without an audio device.
+- **JavaScript:** `stopNamedLoopAndWait` no longer swallows errors with
+  `.catch(() => {})`, and the `animateWheel` completion now runs inside
+  `try/finally`: on fade failure it logs a diagnostic, issues the
+  best-effort immediate stop, skips `wheel_spin_stop` (never faking a
+  confirmed fade), and still commits the selection, renders the final
+  state, plays the snap, releases `spinInProgress`, and resolves the
+  animation promise. The successful sequence is unchanged.
+
+Validation for this pass: `cargo test --workspace --release` 277 passed
+(launcher-ui 32, including the new acknowledgement tests); clippy and fmt
+clean; Node syntax checks pass on the modified modules; browser spy
+recording re-verified the guard/nav/popup sequences after the changes.
+Native-window spin choreography and real-device listening remain
+NOT TESTED (see §10).
