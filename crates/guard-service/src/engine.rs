@@ -9,6 +9,7 @@ mod recovery;
 mod rollback;
 mod rollback_triggers;
 mod session;
+mod session_apply;
 mod session_stopped;
 mod status;
 pub(crate) use status::status_response_from_disk;

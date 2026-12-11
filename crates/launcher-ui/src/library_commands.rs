@@ -6,6 +6,14 @@ mod library_launch;
 mod library_wheel;
 #[path = "library_wheel_helpers.rs"]
 mod library_wheel_helpers;
+#[path = "trusted_launch.rs"]
+pub(crate) mod trusted_launch;
+#[path = "trusted_records.rs"]
+mod trusted_records;
+
+#[cfg(test)]
+#[path = "trusted_launch_tests.rs"]
+mod trusted_launch_tests;
 
 use crate::features::FeaturesConfig;
 use library_launch::{
@@ -168,10 +176,16 @@ pub(super) fn hide_game_sync(unique_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn open_game_location(launch_target: String, exe_path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || open_game_location_sync(launch_target, exe_path))
-        .await
-        .map_err(|err| err.to_string())?
+pub async fn open_game_location(
+    launch_target: String,
+    exe_path: String,
+    unique_id: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        open_game_location_sync(launch_target, exe_path, unique_id)
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]

@@ -1,4 +1,4 @@
-﻿use super::library_history::{record_group_launch, record_launch_history};
+use super::library_history::{record_group_launch, record_launch_history};
 use super::{data_dir, discover_games_sync};
 use crate::agent_bridge::send_to_agent;
 use crate::features::FeaturesConfig;
@@ -9,44 +9,36 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub(super) fn launch_game_sync(
-    launch_target: String,
-    launch_args: String,
-    exe_path: String,
-    working_dir: String,
+    _launch_target: String,
+    _launch_args: String,
+    _exe_path: String,
+    _working_dir: String,
     name: String,
     unique_id: String,
     steam_app_id: String,
 ) -> Result<(), String> {
-    let requested = if launch_target.trim().is_empty() {
-        exe_path.trim()
+    // BUG-087 (backend binding): the frontend-supplied target, args,
+    // exe path and working directory are untrusted and IGNORED. The
+    // launch is re-derived from a backend-owned trusted record
+    // matched by game id (see trusted_launch.rs); an arbitrary
+    // existing .exe path is not launchable, and a malicious working
+    // directory never reaches ShellExecute.
+    let record = lookup_trusted_record(&unique_id, &steam_app_id, &[]).ok_or_else(|| {
+        "This game is not a registered or discovered game; refusing to launch an arbitrary path"
+            .to_owned()
+    })?;
+    let resolved = super::trusted_launch::resolve_from_record(&record)?;
+    let display_name = if resolved.name.trim().is_empty() {
+        name.clone()
     } else {
-        launch_target.trim()
+        resolved.name.clone()
     };
-    let mut target = resolve_target(requested);
-    if !Path::new(&target).exists() && !is_shell_target(&target) {
-        let app_id = steam_app_id.trim();
-        if !app_id.is_empty() && app_id != "480" && app_id.parse::<u64>().is_ok_and(|id| id > 0) {
-            target = format!("steam://rungameid/{app_id}");
-        } else {
-            return Err(format!("Could not find a valid launch target for {name}"));
-        }
-    }
-    // BUG-087: backend-side validation â€” frontend input is untrusted.
-    // Files must be exe/lnk; URIs must match the store allowlist shapes.
-    if Path::new(&target).exists() {
-        crate::launch_target::validate_file_target(Path::new(&target))?;
-    } else {
-        crate::launch_target::validate_shell_target(&target)?;
-    }
+    let target = resolved.target.clone();
 
     let target_wide: Vec<u16> = target.encode_utf16().chain(Some(0)).collect();
-    let args_wide: Vec<u16> = launch_args.trim().encode_utf16().chain(Some(0)).collect();
-    let working_path = if working_dir.trim().is_empty() {
-        PathBuf::from(&exe_path).parent().map(Path::to_path_buf)
-    } else {
-        Some(PathBuf::from(working_dir.trim()))
-    };
-    let working_dir = working_path
+    let args_wide: Vec<u16> = resolved.args.encode_utf16().chain(Some(0)).collect();
+    let working_dir = resolved
+        .working_dir
         .as_deref()
         .and_then(Path::to_str)
         .map(|path| path.encode_utf16().chain(Some(0)).collect::<Vec<_>>());
@@ -68,19 +60,19 @@ pub(super) fn launch_game_sync(
     let shell_result = result.0 as isize;
     if shell_result <= 32 {
         return Err(format!(
-            "Failed to launch {name} (ShellExecute error {})",
+            "Failed to launch {display_name} (ShellExecute error {})",
             shell_result
         ));
     }
 
-    if !unique_id.trim().is_empty() {
-        record_launch_history(&unique_id);
+    if !resolved.unique_id.trim().is_empty() {
+        record_launch_history(&resolved.unique_id);
     }
-    record_group_launch(&name);
+    record_group_launch(&display_name);
 
-    let resolved_exe = resolve_guard_exe_path(&exe_path, &launch_target, &unique_id);
+    let resolved_exe = resolved.guard_exe.clone();
     if FeaturesConfig::load_from(&FeaturesConfig::default_path()).playtime_lastplayed {
-        crate::playtime::track_launched_game(name.clone(), resolved_exe.clone());
+        crate::playtime::track_launched_game(display_name.clone(), resolved_exe.clone());
     }
 
     let hint = PathBuf::from(resolved_exe.trim())
@@ -103,28 +95,49 @@ pub(super) fn launch_game_sync(
     Ok(())
 }
 
-pub(super) fn resolve_guard_exe_path(
-    exe_path: &str,
-    launch_target: &str,
+/// Resolve a trusted record by game id (Steam AppID fallback),
+/// then by exact recorded-path equality for legacy callers. On a
+/// persistent-store miss, run one fresh discovery pass — the
+/// providers (Steam/Epic/Ubisoft/GOG/Battle.net/… and the manual
+/// registry) are backend-owned trust anchors, so their output may
+/// bind a launch the caches have not caught up with yet.
+fn lookup_trusted_record(
     unique_id: &str,
-) -> String {
-    if !exe_path.trim().is_empty() {
-        return exe_path.trim().to_owned();
-    }
-    if launch_target.trim().to_ascii_lowercase().ends_with(".exe") {
-        return launch_target.trim().to_owned();
-    }
-    if !unique_id.trim().is_empty() {
-        if let Some(found) = discover_games_sync()
-            .into_iter()
-            .find(|g| g.unique_id.eq_ignore_ascii_case(unique_id.trim()))
-        {
-            if !found.exe_path.trim().is_empty() {
-                return found.exe_path;
+    steam_app_id: &str,
+    path_hints: &[&str],
+) -> Option<super::trusted_records::TrustedRecord> {
+    use super::trusted_launch::{find_record, find_record_by_path};
+    use super::trusted_records::{trusted_records, TrustedRecord};
+    fn search(
+        records: &[TrustedRecord],
+        unique_id: &str,
+        steam_app_id: &str,
+        path_hints: &[&str],
+    ) -> Option<TrustedRecord> {
+        if let Some(record) = find_record(records, unique_id, steam_app_id) {
+            return Some(record);
+        }
+        for hint in path_hints {
+            if let Some(record) = find_record_by_path(records, hint) {
+                return Some(record);
             }
         }
+        None
     }
-    String::new()
+    if let Some(record) = search(&trusted_records(), unique_id, steam_app_id, path_hints) {
+        return Some(record);
+    }
+    if unique_id.trim().is_empty()
+        && steam_app_id.trim().is_empty()
+        && path_hints.iter().all(|h| h.trim().is_empty())
+    {
+        return None;
+    }
+    let fresh: Vec<TrustedRecord> = discover_games_sync()
+        .iter()
+        .map(TrustedRecord::from_detected)
+        .collect();
+    search(&fresh, unique_id, steam_app_id, path_hints)
 }
 
 #[tauri::command]
@@ -132,24 +145,30 @@ pub(super) fn resolve_guard_exe_path(
 pub(super) fn open_game_location_sync(
     launch_target: String,
     exe_path: String,
+    unique_id: String,
 ) -> Result<(), String> {
-    let target = if exe_path.trim().is_empty() {
-        launch_target.trim()
+    // BUG-087/088 (backend binding): the location comes from the
+    // trusted record for this game id — frontend path strings may
+    // only *select* a record by exact recorded-path equality, never
+    // name an arbitrary file or folder to reveal.
+    let record =
+        lookup_trusted_record(&unique_id, "", &[exe_path.as_str(), launch_target.as_str()])
+            .ok_or_else(|| "That game is not in the registered library".to_owned())?;
+    let target = if !record.exe_path.trim().is_empty() {
+        record.exe_path.trim().to_owned()
     } else {
-        exe_path.trim()
+        record.launch_target.trim().to_owned()
     };
-    if target.is_empty() {
-        return Err("No file location is available".to_owned());
-    }
-    let path = PathBuf::from(target);
+    let path = if Path::new(&target).is_file() {
+        PathBuf::from(&target)
+    } else if !record.install_dir.trim().is_empty() && Path::new(record.install_dir.trim()).is_dir()
+    {
+        PathBuf::from(record.install_dir.trim())
+    } else {
+        PathBuf::from(&target)
+    };
     if !path.exists() {
         return Err("The game file or folder no longer exists".to_owned());
-    }
-    // BUG-088: only game exe/lnk files or paths inside discovered game
-    // install roots may be opened â€” never arbitrary directories.
-    let roots = crate::launch_target::library_install_roots();
-    if !crate::launch_target::open_location_allowed(&path, &roots) {
-        return Err("That location is not inside a known game folder".to_owned());
     }
     let mut explorer = Command::new(crate::launch_target::explorer_exe_path());
     if path.is_file() {
@@ -203,14 +222,6 @@ pub(super) fn get_local_game_art_sync(label: String) -> Option<String> {
         .join("Art")
         .join(format!("{safe}.jpg"));
     path.is_file().then(|| path.to_string_lossy().into_owned())
-}
-
-pub(super) fn resolve_target(requested: &str) -> String {
-    let path = PathBuf::from(requested);
-    if !path.is_dir() {
-        return requested.to_owned();
-    }
-    find_executable(&path).unwrap_or_else(|| requested.to_owned())
 }
 
 pub(super) fn find_executable(dir: &Path) -> Option<String> {

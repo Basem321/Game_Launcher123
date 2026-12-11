@@ -1,10 +1,13 @@
 // Thin adapter preserving the established hero.html message contract on Tauri 2.
 (function () {
   // BUG-104: the app no longer relies on the global Tauri object
-  // (`withGlobalTauri: false`). The internal invoke/convertFileSrc are
-  // still capability-gated by Tauri for the "main" window, and the
-  // bridge additionally enforces an explicit command allowlist so a
-  // script in any other context cannot reach arbitrary commands.
+  // (`withGlobalTauri: false`). The security boundary is backend-side:
+  // build.rs declares AppManifest::commands and the main-window
+  // capability grants only those commands, so Tauri's runtime ACL
+  // rejects any other invoke — including direct
+  // __TAURI_INTERNALS__.invoke calls that bypass this adapter. The
+  // allowlist below is only a convenience mirror of that list
+  // (command_manifest.rs); it is not the enforcement mechanism.
   const internals = window.__TAURI_INTERNALS__;
   const invoke =
     internals?.invoke ||

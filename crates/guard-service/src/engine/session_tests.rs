@@ -1,4 +1,4 @@
-use super::{apply_with_immediate_rollback, ApplyFailure};
+use crate::engine::apply_guard::{apply_with_immediate_rollback, ApplyFailure};
 use std::cell::Cell;
 
 #[test]

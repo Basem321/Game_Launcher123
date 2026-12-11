@@ -1,10 +1,14 @@
-﻿//! Backend validation of frontend-supplied launch/open targets
-//! (BUG-087/088). The frontend is treated as untrusted: a target is
-//! executable only when it is (a) an existing `.exe`/`.lnk` file, or
-//! (b) a launch URI in the explicit store-scheme allowlist matching
-//! what the discovery providers themselves emit.
+﻿//! Backend validation of launch-target shapes (BUG-087/088/104).
+//!
+//! Shape validation alone is NOT the launch boundary anymore: a
+//! launch may only proceed when `trusted_launch::resolve_from_record`
+//! binds the request to a backend-owned game record. These helpers
+//! remain as the second line of defense applied to the *record's*
+//! own target — file targets must be real `.exe`/`.lnk` files inside
+//! the recorded game folder, and URI targets must match the explicit
+//! store-scheme allowlist the discovery providers themselves emit.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Store URL prefixes the providers emit (discovery providers:
 /// steam, epic, uplay, origin, goggalaxy, battlenet, shell AppsFolder).
@@ -71,7 +75,7 @@ pub(super) fn validate_shell_target(target: &str) -> Result<(), String> {
             Ok(())
         };
     }
-    // Remaining store schemes: require the provider shape `scheme://â€¦`
+    // Remaining store schemes: require the provider shape `scheme://…`
     // with a non-empty authority/path and no traversal segments.
     const SCHEME_PREFIXES: &[&str] = &[
         "com.epicgames.launcher://",
@@ -90,7 +94,7 @@ pub(super) fn validate_shell_target(target: &str) -> Result<(), String> {
 }
 
 /// File targets must be real executable/shortcut files. Script and
-/// installer-adjacent extensions (.bat/.cmd/.msc/.ps1/â€¦) are refused:
+/// installer-adjacent extensions (.bat/.cmd/.msc/.ps1/…) are refused:
 /// folder wheels surface user-chosen shortcuts, but a script file is
 /// never a legitimate game entry the providers produce.
 pub(super) fn validate_file_target(path: &std::path::Path) -> Result<(), String> {
@@ -107,71 +111,6 @@ pub(super) fn validate_file_target(path: &std::path::Path) -> Result<(), String>
     } else {
         Err(format!("unsupported launch file type '.{ext}'"))
     }
-}
-
-/// "Open in Explorer" is allowed for game executable/shortcut files
-/// anywhere (the user picked them from their library), or for any path
-/// inside a discovered game's install directory â€” but never for an
-/// arbitrary directory outside those roots (BUG-088).
-pub(super) fn open_location_allowed(
-    path: &std::path::Path,
-    install_roots: &[std::path::PathBuf],
-) -> bool {
-    let Ok(canonical) = path.canonicalize() else {
-        return false;
-    };
-    if canonical.is_file() {
-        let ext = canonical
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if ext == "exe" || ext == "lnk" {
-            return true;
-        }
-    }
-    install_roots.iter().any(|root| {
-        root.canonicalize()
-            .map(|root| canonical.starts_with(&root))
-            .unwrap_or(false)
-    })
-}
-
-/// Install roots from the on-disk library cache (library.json v2),
-/// used to confine "Open File Location" (BUG-088).
-pub(super) fn library_install_roots() -> Vec<PathBuf> {
-    let path = crate::launcher_settings::data_dir().join("library.json");
-    let Some(raw) = std::fs::read_to_string(&path).ok() else {
-        return Vec::new();
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return Vec::new();
-    };
-    let games = value
-        .get("games")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut roots = Vec::new();
-    for game in &games {
-        let get = |key: &str| {
-            game.as_object()
-                .and_then(|obj| obj.get(key))
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        };
-        if let Some(dir) = get("InstallDir").or_else(|| get("install_dir")) {
-            if !dir.trim().is_empty() {
-                roots.push(PathBuf::from(dir));
-            }
-        }
-        if let Some(exe) = get("ExePath").or_else(|| get("exe_path")) {
-            if let Some(parent) = Path::new(&exe).parent() {
-                roots.push(parent.to_path_buf());
-            }
-        }
-    }
-    roots
 }
 
 /// Absolute Explorer path avoids PATH hijacking of a bare `explorer.exe`.

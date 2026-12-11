@@ -18,6 +18,20 @@ fn get_game_icon_sync(path: &str) -> Option<String> {
     if path.is_empty() {
         return None;
     }
+    // BUG-087-class confinement: an icon path may only read inside
+    // backend-trusted roots (record install/exe folders, the app
+    // data dir, Documents\Game Groups). Compromised frontend JS
+    // cannot exfiltrate arbitrary image files or probe arbitrary
+    // executables' icons.
+    let allowed = Path::new(path).canonicalize().is_ok_and(|canonical| {
+        crate::library_commands::trusted_launch::path_within_roots(
+            &canonical,
+            &crate::library_commands::trusted_launch::trusted_roots_cached(),
+        )
+    });
+    if !allowed {
+        return None;
+    }
     let key = path.to_lowercase();
     let cache = ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(icons) = cache.lock() {

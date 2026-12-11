@@ -2,6 +2,7 @@
 
 mod agent_bridge;
 mod audio;
+mod command_manifest;
 mod features;
 mod guard_commands;
 mod icon_commands;
@@ -19,6 +20,10 @@ mod sound_commands;
 mod tray_hotkey;
 mod ui_commands;
 mod voice_commands;
+
+#[cfg(test)]
+#[path = "command_manifest_tests.rs"]
+mod command_manifest_tests;
 
 use agent_bridge::SingleInstanceGuard;
 use features::FeaturesConfig;

@@ -32,8 +32,31 @@ pub async fn guard_stop() -> Result<Response, String> {
     run_blocking(|| send_to_agent(Request::Off)).await
 }
 
+/// Guard exe hints are process *names* the agent matches against
+/// observed offenders, never paths: reduce any frontend-supplied
+/// string to a bare `.exe` basename (BUG-104 sweep — the frontend
+/// otherwise chooses which process the Guard engages).
+fn exe_basename(raw: &str) -> Result<String, String> {
+    let name = Path::new(raw.trim())
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .trim();
+    if name.is_empty()
+        || name.len() > 255
+        || name
+            .chars()
+            .any(|c| c.is_control() || "\\/:*?\"<>|".contains(c))
+        || !name.to_ascii_lowercase().ends_with(".exe")
+    {
+        return Err("executable hint must be a plain .exe file name".to_owned());
+    }
+    Ok(name.to_owned())
+}
+
 #[tauri::command]
 pub async fn guard_start(exe_hint: String, profile: String) -> Result<Response, String> {
+    let exe_hint = exe_basename(&exe_hint)?;
     run_blocking(move || send_to_agent(Request::GameStarted { exe_hint, profile })).await
 }
 
@@ -48,6 +71,7 @@ pub async fn guard_restore_offender(id: String) -> Result<Response, String> {
 #[tauri::command]
 pub async fn guard_protect_app(exe: String) -> Result<Response, String> {
     ensure_guard_controls(guard_controls_enabled())?;
+    let exe = exe_basename(&exe)?;
     run_blocking(move || send_to_agent(Request::ProtectApp { exe })).await
 }
 
@@ -112,8 +136,24 @@ fn save_guard_profile_to(path: &Path, profile: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ensure_guard_controls, load_guard_profile_from, save_guard_profile_to};
+    use super::{
+        ensure_guard_controls, exe_basename, load_guard_profile_from, save_guard_profile_to,
+    };
     use std::path::PathBuf;
+
+    #[test]
+    fn exe_hint_is_reduced_to_a_plain_exe_basename() {
+        assert_eq!(exe_basename("Game.exe").unwrap(), "Game.exe");
+        assert_eq!(
+            exe_basename(r"C:\Games\Sub\Game.EXE").unwrap(),
+            "Game.EXE",
+            "directory components are stripped, never trusted"
+        );
+        assert!(exe_basename("").is_err());
+        assert!(exe_basename("not-an-exe.dll").is_err());
+        assert!(exe_basename("..\\evil").is_err());
+        assert!(exe_basename("bad\0.exe").is_err());
+    }
 
     #[test]
     fn adaptive_controls_require_the_feature_flag() {

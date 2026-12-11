@@ -234,6 +234,7 @@ export function showItemMenu(game, x, y, callbacks) {
     ["Fix Match…", () => openFixMatchModal(game)],
     ["Open File Location", () => invoke("open_game_location", {
       launchTarget: game.LaunchTarget || "", exePath: game.ExePath || "",
+      uniqueId: game.UniqueId || "",
     })],
     ["Hide Game", async () => {
       await invoke("hide_game", { uniqueId: game.UniqueId });
