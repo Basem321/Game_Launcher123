@@ -73,6 +73,9 @@ pub async fn get_guard_profile() -> Result<String, String> {
 
 #[tauri::command]
 pub async fn set_guard_profile(profile: String) -> Result<String, String> {
+    // BUG-091: writing the Guard profile is a mutation like the other
+    // gated controls; read-only status/dry-run/metrics stay available.
+    ensure_guard_controls(guard_controls_enabled())?;
     run_blocking(move || save_guard_profile_to(&data_dir().join("guard.json"), &profile)).await
 }
 

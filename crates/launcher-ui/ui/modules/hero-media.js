@@ -1,5 +1,5 @@
 import { displayedDetailsGame, dom, invoke, state } from "./state.js";
-import { toMediaUrl } from "./theme.js";
+import { escapeHtml, toMediaUrl } from "./theme.js";
 import { refreshAutoCollections } from "./collections.js";
 
 export function mediaFor(game) {
@@ -102,7 +102,7 @@ export function updateHero(game, media) {
     heroFallback.textContent = "";
     heroFallback.style.display = "none";
   } else if (icon) {
-    heroFallback.innerHTML = `<img src="${icon.replace(/"/g, "&quot;")}" alt="" style="width:64px;height:64px;object-fit:contain;border-radius:14px;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))" />`;
+    heroFallback.innerHTML = `<img src="${escapeHtml(icon)}" alt="" style="width:64px;height:64px;object-fit:contain;border-radius:14px;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))" />`;
     heroFallback.style.display = "grid";
   } else {
     heroFallback.textContent = "No game artwork available";

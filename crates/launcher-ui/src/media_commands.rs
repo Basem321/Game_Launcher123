@@ -1,3 +1,5 @@
+#[path = "media_credentials.rs"]
+mod media_credentials;
 #[path = "media_dpapi.rs"]
 mod media_dpapi;
 #[path = "media_legacy_keys.rs"]
@@ -6,7 +8,7 @@ mod media_legacy_keys;
 mod media_resolve;
 #[path = "media_search.rs"]
 mod media_search;
-use media_resolve::load_media_credentials;
+use media_credentials::load_media_credentials;
 use media_resolve::{resolve_media_for_game, save_game_override_sync, set_media_credentials_sync};
 use media_search::{search_media_matches_sync, search_steam_matches_sync};
 
@@ -21,6 +23,10 @@ use std::collections::HashMap;
 pub struct MediaCredentialStatus {
     igdb_credentials_configured: bool,
     steam_grid_db_key_configured: bool,
+    /// BUG-089: a stored DPAPI secret exists but cannot be decrypted
+    /// under the current Windows user — surfaced explicitly, not hidden.
+    igdb_secret_unprotect_failed: bool,
+    steam_grid_db_secret_unprotect_failed: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -64,10 +70,13 @@ pub async fn get_cached_media() -> Result<HashMap<String, serde_json::Value>, St
 pub async fn get_media_credential_status() -> Result<MediaCredentialStatus, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let credentials = load_media_credentials();
+        let (igdb_failed, sgdb_failed) = media_credentials::dpapi_unprotect_failures();
         MediaCredentialStatus {
             igdb_credentials_configured: !credentials.igdb_client_id.trim().is_empty()
                 && !credentials.igdb_client_secret.trim().is_empty(),
             steam_grid_db_key_configured: !credentials.steam_grid_db_api_key.trim().is_empty(),
+            igdb_secret_unprotect_failed: igdb_failed,
+            steam_grid_db_secret_unprotect_failed: sgdb_failed,
         }
     })
     .await

@@ -79,7 +79,7 @@ impl ServiceConfig {
 
 /// Loads `config.json`, retaining read/parse diagnostics when defaults are used.
 pub fn load_config_with_warnings(paths: &GuardPaths) -> (ServiceConfig, Vec<String>) {
-    let (config, mut warnings): (ServiceConfig, Vec<String>) =
+    let (mut config, mut warnings): (ServiceConfig, Vec<String>) =
         match fs::read_to_string(&paths.config_file) {
             Ok(raw) => match serde_json::from_str(&raw) {
                 Ok(config) => (config, Vec::new()),
@@ -128,7 +128,35 @@ pub fn load_config_with_warnings(paths: &GuardPaths) -> (ServiceConfig, Vec<Stri
             "game_ping_target ignored: not an IPv4 address",
         ));
     }
+    // BUG-012: an explicitly empty/root `install_dir` would make the
+    // client-exe prefix check match every path (`/` prefix). The serde
+    // default only fires when the field is absent, so validate content.
+    if !is_usable_install_dir(&config.install_dir) {
+        warnings.push(format!(
+            "install_dir {:?} is empty or a filesystem root; using default install directory",
+            config.install_dir
+        ));
+        config.install_dir = default_install_dir();
+    }
     (config, warnings)
+}
+
+/// An install dir must name a directory below a drive/UNC root, never
+/// the root itself (prefix-matching the root admits every client exe).
+fn is_usable_install_dir(raw: &str) -> bool {
+    let normalized = raw
+        .trim()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    if normalized.is_empty() {
+        return false;
+    }
+    // Drive root ("c:") or bare "/" are not usable install directories.
+    if normalized == "/" || normalized.len() == 2 && normalized.ends_with(':') {
+        return false;
+    }
+    true
 }
 
 /// Loads `catalog.json`, reporting when the built-in catalog replaces it.

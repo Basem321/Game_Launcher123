@@ -1,4 +1,4 @@
-use super::library_history::{record_group_launch, record_launch_history};
+﻿use super::library_history::{record_group_launch, record_launch_history};
 use super::{data_dir, discover_games_sync};
 use crate::agent_bridge::send_to_agent;
 use crate::features::FeaturesConfig;
@@ -30,6 +30,13 @@ pub(super) fn launch_game_sync(
         } else {
             return Err(format!("Could not find a valid launch target for {name}"));
         }
+    }
+    // BUG-087: backend-side validation â€” frontend input is untrusted.
+    // Files must be exe/lnk; URIs must match the store allowlist shapes.
+    if Path::new(&target).exists() {
+        crate::launch_target::validate_file_target(Path::new(&target))?;
+    } else {
+        crate::launch_target::validate_shell_target(&target)?;
     }
 
     let target_wide: Vec<u16> = target.encode_utf16().chain(Some(0)).collect();
@@ -138,7 +145,13 @@ pub(super) fn open_game_location_sync(
     if !path.exists() {
         return Err("The game file or folder no longer exists".to_owned());
     }
-    let mut explorer = Command::new("explorer.exe");
+    // BUG-088: only game exe/lnk files or paths inside discovered game
+    // install roots may be opened â€” never arbitrary directories.
+    let roots = crate::launch_target::library_install_roots();
+    if !crate::launch_target::open_location_allowed(&path, &roots) {
+        return Err("That location is not inside a known game folder".to_owned());
+    }
+    let mut explorer = Command::new(crate::launch_target::explorer_exe_path());
     if path.is_file() {
         explorer.arg(format!("/select,{}", path.display()));
     } else {
@@ -264,20 +277,4 @@ pub(super) fn find_executable(dir: &Path) -> Option<String> {
     None
 }
 
-pub(super) fn is_shell_target(target: &str) -> bool {
-    let value = target.to_ascii_lowercase();
-    [
-        "steam:",
-        "com.epicgames.launcher:",
-        "uplay:",
-        "battlenet:",
-        "origin:",
-        "goggalaxy:",
-        "shell:appsfolder",
-        "http://",
-        "https://",
-    ]
-    .iter()
-    .any(|prefix| value.starts_with(prefix))
-        || value.contains("://")
-}
+pub(super) use crate::launch_target::is_shell_target;

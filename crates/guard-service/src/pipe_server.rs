@@ -1,8 +1,7 @@
-//! Named Pipe server with SDDL SID DACL, overlapped stop wakeup, and client path validation.
+﻿//! Named Pipe server with SDDL SID DACL, overlapped stop wakeup, and client path validation.
 
 use crate::engine::{status_response_from_disk, GuardEngine};
 use crate::paths::log_msg;
-use radial_core::guard::ProtectedList;
 use radial_ipc::pipe_server::{
     build_user_pipe_sddl, run_overlapped_accept_loop, OverlappedPipeStream,
 };
@@ -12,13 +11,11 @@ use radial_ipc::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use windows::core::PWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Pipes::GetNamedPipeClientProcessId;
 use windows::Win32::System::Threading::{
-    OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 const PIPE_IO_TIMEOUT_MS: u32 = 10_000;
@@ -95,7 +92,7 @@ fn handle_client(
         return;
     };
 
-    if let Err(reason) = verify_client_exe(client_pid, &install_dir) {
+    if let Err(reason) = crate::client_verify::verify_client_exe(client_pid, &install_dir) {
         log_msg(
             &log_path,
             &format!("Rejected IPC client PID {client_pid}: {reason}"),
@@ -190,37 +187,6 @@ fn handle_client(
         if write_frame(&mut stream, &resp).is_err() {
             break;
         }
-    }
-}
-
-fn verify_client_exe(pid: u32, install_dir: &str) -> Result<(), String> {
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-        .map_err(|e| format!("cannot inspect client PID {pid}: {e}"))?;
-    let mut buf = vec![0u16; 1024];
-    let mut len = buf.len() as u32;
-    let ok = unsafe {
-        QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-    };
-    unsafe {
-        let _ = CloseHandle(handle);
-    }
-    ok.map_err(|e| format!("QueryFullProcessImageNameW failed: {e}"))?;
-
-    let client_path =
-        ProtectedList::normalize_path(&String::from_utf16_lossy(&buf[..len as usize]));
-    let mut allowed_dir = ProtectedList::normalize_path(install_dir);
-    if !allowed_dir.ends_with('/') {
-        allowed_dir.push('/');
-    }
-    if client_path.starts_with(&allowed_dir) {
-        Ok(())
-    } else {
-        Err("client executable is outside installed RadialGuard directory".into())
     }
 }
 

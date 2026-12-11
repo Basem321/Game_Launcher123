@@ -602,7 +602,7 @@
       try {
         ytIframe.contentWindow.postMessage(JSON.stringify({
           event: 'command', func: func, args: args || [], id: 1, channel: 'widget'
-        }), '*');
+        }), 'https://www.youtube-nocookie.com');
       } catch { }
     }
 
@@ -864,7 +864,9 @@
     // ------------------------------------------------------------------
     window.addEventListener('message', (event) => {
       const origin = event.origin || '';
-      if (!origin.includes('youtube.com') && !origin.includes('youtube-nocookie.com')) return;
+      let host = '';
+      try { host = new URL(origin).hostname; } catch { return; }
+      if (host !== 'www.youtube.com' && host !== 'youtube.com' && host !== 'www.youtube-nocookie.com') return;
       let data = event.data;
       if (typeof data === 'string') {
         try { data = JSON.parse(data); } catch { return; }
@@ -911,7 +913,7 @@
       ytHandshake = setInterval(() => {
         if (ytIframe && ytIframe.contentWindow) {
           try {
-            ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+            ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), 'https://www.youtube-nocookie.com');
           } catch { }
         }
       }, 500);
@@ -956,12 +958,14 @@
 
     function insertYouTubePlayer(videoId) {
       clearYouTubePlayer();
-      if (!videoId) { tryNextYouTubeVideo(); return; }
+      // BUG-108: only canonical 11-char YouTube IDs reach the embed URL.
+      if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(String(videoId).trim())) { tryNextYouTubeVideo(); return; }
+      videoId = String(videoId).trim();
       ytIframe = document.createElement('iframe');
       ytIframe.id = 'ytPlayer';
       // autoplay + mute (trailers start muted); controls=0 -> our own bar drives playback,
       // enablejsapi lets us seek / set volume / observe state over postMessage.
-      ytIframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+      ytIframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
       ytIframe.allow = 'autoplay; encrypted-media; fullscreen';
       ytIframe.setAttribute('allowfullscreen', 'true');
       ytIframe.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;border:0;border-radius:16px;z-index:4;';
@@ -1048,7 +1052,7 @@
           const s = String(idOrUrl).trim();
           if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
           const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/);
-          return m ? m[1] : s;
+          return m ? m[1] : '';
         }
 
         const isYouTube = currentVideoIds.length > 0 && String(currentVideoType).trim() === 'youtube';

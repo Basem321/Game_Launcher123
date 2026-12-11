@@ -201,7 +201,7 @@ function renderGuardTelemetryHtml(m) {
   const diag = m.diagnosis ? `<p><strong>Diagnosis:</strong> ${escapeHtml(m.diagnosis)}</p>` : "";
   const sugg = m.suggestion ? `<p><strong>Suggestion:</strong> ${escapeHtml(m.suggestion)}</p>` : "";
   const rows = (m.per_process_bps || []).slice(0, 12).map((p) =>
-    `<tr><td>${escapeHtml(p.exe)}</td><td>${p.pid}</td><td>${(p.rx_bps / 1000).toFixed(1)} kbps</td><td>${(p.tx_bps / 1000).toFixed(1)} kbps</td></tr>`
+    `<tr><td>${escapeHtml(p.exe)}</td><td>${Number.isFinite(Number(p.pid)) ? Math.trunc(Number(p.pid)) : ""}</td><td>${(Number(p.rx_bps || 0) / 1000).toFixed(1)} kbps</td><td>${(Number(p.tx_bps || 0) / 1000).toFixed(1)} kbps</td></tr>`
   ).join("");
   const table = rows ? `<table><thead><tr><th>Process</th><th>PID</th><th>RX</th><th>TX</th></tr></thead><tbody>${rows}</tbody></table>` : "<p>No active traffic samples.</p>";
   return `${diag}${sugg}${table}`;

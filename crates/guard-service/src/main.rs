@@ -3,6 +3,7 @@
 mod actuators;
 mod adaptive;
 mod agent_context;
+mod client_verify;
 mod config;
 mod engine;
 mod event_hub;

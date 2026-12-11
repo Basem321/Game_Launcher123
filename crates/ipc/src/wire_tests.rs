@@ -72,6 +72,21 @@ fn older_status_payloads_default_to_no_warnings() {
 }
 
 #[test]
+fn sddl_builder_rejects_malformed_sids() {
+    use crate::pipe_server::{build_user_pipe_sddl, is_valid_sid};
+    assert!(is_valid_sid("S-1-5-21-100-200-300-1001"));
+    assert!(is_valid_sid("S-1-5-18"));
+    assert!(!is_valid_sid("S-1-5-21-100)(A;;GA;;;SY"));
+    assert!(!is_valid_sid("CONTOSO\\user"));
+    assert!(!is_valid_sid(""));
+    assert!(!is_valid_sid("S-1-5-"));
+    // Malformed SID falls back to SYSTEM/Admins only: no user ACE.
+    let sddl = build_user_pipe_sddl(Some("S-1-5-21-1)(A;;GA;;;WD"));
+    assert!(!sddl.contains("WD"), "{sddl}");
+    assert!(sddl.contains("(A;;GA;;;SY)"));
+}
+
+#[test]
 fn protect_and_restore_requests_are_whitelisted_and_validated() {
     assert!(Request::ProtectApp {
         exe: "sync.exe".into()

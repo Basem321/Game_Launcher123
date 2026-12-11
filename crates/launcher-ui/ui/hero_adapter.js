@@ -1,6 +1,33 @@
 // Thin adapter preserving the established hero.html message contract on Tauri 2.
 (function () {
-  const invoke = window.__TAURI__?.core?.invoke;
+  // BUG-104: the app no longer relies on the global Tauri object
+  // (`withGlobalTauri: false`). The internal invoke/convertFileSrc are
+  // still capability-gated by Tauri for the "main" window, and the
+  // bridge additionally enforces an explicit command allowlist so a
+  // script in any other context cannot reach arbitrary commands.
+  const internals = window.__TAURI_INTERNALS__;
+  const invoke =
+    internals?.invoke ||
+    window.__TAURI__?.core?.invoke ||
+    null;
+  const ALLOWED_COMMANDS = new Set([
+    "get_features", "set_features", "get_launcher_settings",
+    "set_launcher_settings", "get_ui_theme", "get_accent_for_game",
+    "search_games", "get_theme_override", "export_settings",
+    "import_settings", "poll_gamepad", "discover_games",
+    "load_startup_wheel", "load_sub_wheel", "launch_game",
+    "get_pinned_ids", "toggle_pin", "hide_game", "open_game_location",
+    "get_play_history", "get_imported_playtime", "get_local_game_art",
+    "get_game_icon", "get_cached_media", "get_media_credential_status",
+    "test_media_connections", "set_media_credentials",
+    "search_steam_matches", "search_media_matches", "resolve_game_media",
+    "rescan_game_media", "save_game_override", "play_sound",
+    "audio_loop_start", "audio_loop_stop", "audio_loop_fade_stop",
+    "audio_loop_speed", "window_control", "spin_wheel", "guard_status",
+    "guard_dry_run", "guard_metrics", "guard_stop", "guard_start",
+    "guard_restore_offender", "guard_protect_app", "get_guard_profile",
+    "set_guard_profile", "start_voice_recognition", "stop_voice_recognition",
+  ]);
 
   let pendingHeroPayload = null;
 
@@ -27,7 +54,11 @@
 
   window.RadialBridge = {
     convertFileSrc(path) {
-      return window.__TAURI__?.core?.convertFileSrc?.(path) || path;
+      return (
+        internals?.convertFileSrc?.(path) ||
+        window.__TAURI__?.core?.convertFileSrc?.(path) ||
+        path
+      );
     },
     updateHero(payload) {
       pendingHeroPayload = payload;
@@ -44,6 +75,9 @@
     },
     async invoke(cmd, args) {
       if (!invoke) return null;
+      if (!ALLOWED_COMMANDS.has(cmd)) {
+        throw new Error(`command not allowed through RadialBridge: ${cmd}`);
+      }
       return invoke(cmd, args || {});
     }
   };

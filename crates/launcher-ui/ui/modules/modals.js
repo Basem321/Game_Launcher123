@@ -3,6 +3,13 @@ import { applyWheelStyle, escapeHtml } from "./theme.js";
 import { refreshAutoCollections, sortedGames } from "./collections.js";
 import { requestMedia } from "./hero-media.js";
 
+/// BUG-107: preference values interpolated into HTML must be numeric
+/// (coerced + clamped) and escaped — never raw backend strings.
+function clamp01(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
+}
+
 function featureCheck(key, label) {
   return `<label class="settings-row">${label}<input type="checkbox" data-feature="${key}" ${state.features[key] ? "checked" : ""}></label>`;
 }
@@ -15,11 +22,11 @@ export function openSettingsModal() {
     <div class="settings-section">Audio</div>
     <label class="settings-row">Sound effects <input type="checkbox" id="optSound" ${state.prefs.soundsEnabled ? "checked" : ""}></label>
     <label class="settings-row">Mute all sounds <input type="checkbox" id="optMute" ${state.prefs.muted ? "checked" : ""}></label>
-    <label class="settings-row">Master volume <input type="range" id="optVolume" min="0" max="1" step="0.05" value="${state.prefs.soundVolume ?? 0.7}"></label>
-    <label class="settings-row">Interface volume <input type="range" id="optUiVolume" min="0" max="1" step="0.05" value="${state.prefs.uiVolume ?? 1}"></label>
-    <label class="settings-row">Wheel volume <input type="range" id="optWheelVolume" min="0" max="1" step="0.05" value="${state.prefs.wheelVolume ?? 1}"></label>
-    <label class="settings-row">Game volume <input type="range" id="optGameVolume" min="0" max="1" step="0.05" value="${state.prefs.gameVolume ?? 1}"></label>
-    <label class="settings-row">Notification volume <input type="range" id="optNotificationVolume" min="0" max="1" step="0.05" value="${state.prefs.notificationVolume ?? 1}"></label>
+    <label class="settings-row">Master volume <input type="range" id="optVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.soundVolume, 0.7))}"></label>
+    <label class="settings-row">Interface volume <input type="range" id="optUiVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.uiVolume, 1))}"></label>
+    <label class="settings-row">Wheel volume <input type="range" id="optWheelVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.wheelVolume, 1))}"></label>
+    <label class="settings-row">Game volume <input type="range" id="optGameVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.gameVolume, 1))}"></label>
+    <label class="settings-row">Notification volume <input type="range" id="optNotificationVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.notificationVolume, 1))}"></label>
     <label class="settings-row">Startup sound <input type="checkbox" id="optStartup" ${state.prefs.startupSoundEnabled !== false ? "checked" : ""}></label>
     <label class="settings-row">Game hover sound <select id="optHover" style="background:#191d26;color:#fff;padding:5px;border-radius:6px;">
       <option value="game_hover" ${state.hoverSound === "game_hover" ? "selected" : ""}>Game sector</option>

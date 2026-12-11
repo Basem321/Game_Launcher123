@@ -1,4 +1,4 @@
-use super::media_dpapi::{protect_dpapi, unprotect_dpapi};
+﻿use super::media_dpapi::protect_dpapi;
 use crate::launcher_settings::{data_dir, LauncherSettings};
 use radial_media::cache::MediaPaths;
 use radial_media::models::UreqTransport;
@@ -73,6 +73,11 @@ pub(super) fn set_media_credentials_sync(
 
         Ok(())
     })?;
+    // BUG-089: clearing in settings must also clear the legacy plaintext
+    // store, otherwise the load fallback resurrects the revoked key.
+    if clear_igdb || clear_sgdb {
+        super::media_credentials::clear_legacy_keys(clear_igdb, clear_sgdb)?;
+    }
     Ok(())
 }
 
@@ -176,7 +181,7 @@ pub(super) fn create_media_resolver<'a>(
     transport: &'a UreqTransport,
 ) -> MediaResolver<'a> {
     let settings = LauncherSettings::load(&data_dir());
-    let mut credentials = load_media_credentials();
+    let mut credentials = super::media_credentials::load_media_credentials();
     credentials.media_proxy_url = normalize_proxy_url(&settings.media_proxy_url);
     MediaResolver::load(
         MediaPaths::from_dir(data_dir()),
@@ -185,76 +190,6 @@ pub(super) fn create_media_resolver<'a>(
         transport,
         &media_sleep,
     )
-}
-
-pub(super) fn load_media_credentials() -> radial_media::models::MediaCredentials {
-    let mut credentials = radial_media::default_credentials();
-    let path = data_dir().join("settings.json");
-    let Some(object) = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|value| value.as_object().cloned())
-    else {
-        return credentials;
-    };
-
-    if let Some(id) = object
-        .get("IgdbClientId")
-        .and_then(serde_json::Value::as_str)
-    {
-        if !id.trim().is_empty() {
-            credentials.igdb_client_id = id.trim().to_owned();
-        }
-    }
-    if let Some(secret) = object
-        .get("IgdbClientSecretEncrypted")
-        .and_then(serde_json::Value::as_str)
-        .and_then(unprotect_dpapi)
-        .or_else(|| {
-            object
-                .get("IgdbClientSecret")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-    {
-        credentials.igdb_client_secret = secret;
-    }
-    if let Some(key) = object
-        .get("SteamGridDbApiKeyEncrypted")
-        .and_then(serde_json::Value::as_str)
-        .and_then(unprotect_dpapi)
-        .or_else(|| {
-            object
-                .get("SteamGridDbApiKey")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-    {
-        credentials.steam_grid_db_api_key = key;
-    }
-
-    // Legacy plaintext `keys.json` migration (read-only): the former launcher
-    // folded this file into DPAPI-protected `settings.json`. Only fill
-    // credentials that are still empty so saved settings always win.
-    if credentials.igdb_client_id.is_empty()
-        || credentials.igdb_client_secret.is_empty()
-        || credentials.steam_grid_db_api_key.is_empty()
-    {
-        if let Ok(raw) = std::fs::read_to_string(data_dir().join("keys.json")) {
-            let legacy = super::media_legacy_keys::parse_legacy_keys(&raw);
-            if credentials.igdb_client_id.is_empty() {
-                credentials.igdb_client_id = legacy.igdb_client_id.unwrap_or_default();
-            }
-            if credentials.igdb_client_secret.is_empty() {
-                credentials.igdb_client_secret = legacy.igdb_client_secret.unwrap_or_default();
-            }
-            if credentials.steam_grid_db_api_key.is_empty() {
-                credentials.steam_grid_db_api_key =
-                    legacy.steam_grid_db_api_key.unwrap_or_default();
-            }
-        }
-    }
-    credentials
 }
 
 pub(super) fn media_sleep(millis: i64) {

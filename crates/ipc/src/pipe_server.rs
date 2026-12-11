@@ -38,11 +38,9 @@ pub use crate::pipe_stream::OverlappedPipeStream;
 const WAIT_OBJECT_1: u32 = WAIT_OBJECT_0.0 + 1;
 const CREATE_RETRY_DELAY_MS: u32 = 1_000;
 
-/// Explicit access mask: `FILE_READ_DATA (0x1) | FILE_WRITE_DATA (0x2) | FILE_READ_ATTRIBUTES (0x80) | FILE_WRITE_ATTRIBUTES (0x100) | READ_CONTROL (0x20000) | SYNCHRONIZE (0x100000)`.
-/// Deliberately omits `FILE_APPEND_DATA` (`0x4`, which grants `FILE_CREATE_PIPE_INSTANCE` on pipes),
-/// `WRITE_DAC` (`0x40000`), and `WRITE_OWNER` (`0x80000`).
+/// Explicit access mask (read/write/attrs/control/sync) deliberately omitting
+/// `FILE_APPEND_DATA` (pipe-create), `WRITE_DAC`, and `WRITE_OWNER`.
 const PIPE_USER_ACCESS_MASK: &str = "0x00120183";
-
 pub fn to_wide(value: &str) -> Vec<u16> {
     OsStr::new(value)
         .encode_wide()
@@ -50,11 +48,25 @@ pub fn to_wide(value: &str) -> Vec<u16> {
         .collect()
 }
 
-/// Builds a Named Pipe SDDL granting full access to SYSTEM/Admins and explicit
-/// read/write/synchronize (without `FILE_APPEND_DATA`, `WRITE_DAC`, or `WRITE_OWNER`) to `user_sid`.
+/// Strict SID shape check (BUG-038): `S-1-<authority>(-<rid>)*`, decimal only.
+pub fn is_valid_sid(sid: &str) -> bool {
+    let sid = sid.trim();
+    let mut parts = sid.split('-');
+    if parts.next() != Some("S") || parts.next() != Some("1") {
+        return false;
+    }
+    let rest: Vec<&str> = parts.collect();
+    rest.len() >= 2
+        && sid.len() <= 128
+        && rest
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 15 && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// SDDL: SYSTEM/Admins full; `user_sid` explicit read/write/sync (no pipe-create/DAC/owner).
 pub fn build_user_pipe_sddl(user_sid: Option<&str>) -> String {
     match user_sid {
-        Some(sid) if !sid.trim().is_empty() => format!(
+        Some(sid) if is_valid_sid(sid) => format!(
             "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;{PIPE_USER_ACCESS_MASK};;;{})",
             sid.trim()
         ),

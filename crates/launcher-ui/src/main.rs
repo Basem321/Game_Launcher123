@@ -6,6 +6,7 @@ mod features;
 mod guard_commands;
 mod icon_commands;
 mod json_store;
+mod launch_target;
 mod launcher_settings;
 mod legacy_theme;
 mod library_commands;
