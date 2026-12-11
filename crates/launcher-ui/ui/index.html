@@ -19,8 +19,8 @@
       <img class="brand-icon" src="./brand-icon.png" alt="" draggable="false" />
       <span class="brand-word" aria-hidden="true"><span class="brand-line-top">RADIAL</span><span class="brand-line-bottom">LAUNCHER</span></span>
     </a>
-    <nav class="nav-pills" role="tablist" aria-label="Launcher sections">
-      <button class="nav-tab active" data-tab="launcher" role="tab" aria-selected="true">
+    <nav class="nav-pills" aria-label="Launcher sections">
+            <button class="nav-tab active" id="tabbtn-launcher" data-tab="launcher" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14.5 9.2 7h5.6l4.2 7.5-2.2 4H7.2zM9 15l2-2 2 2-2 2zM15.8 10.7h.1" /></svg>
         <span>Launcher</span>
       </button>
@@ -32,15 +32,15 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2" /></svg>
         <span>Gaming Wrapped</span>
       </button>
-      <button class="nav-tab" data-tab="guard" role="tab" aria-selected="false">
+      <button class="nav-tab" id="tabbtn-guard" data-tab="guard">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 7 3v5.5c0 4.3-2.8 7.8-7 9.5-4.2-1.7-7-5.2-7-9.5V6zM9 12l2 2 4-4" /></svg>
         <span>Guard Settings</span>
       </button>
-      <button class="nav-tab" data-tab="dryrun" role="tab" aria-selected="false">
+      <button class="nav-tab" id="tabbtn-dryrun" data-tab="dryrun">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M6 16V9m6 7V5m6 11v-4M4 7l3-3 3 3" /></svg>
         <span>Dry-Run Dialog</span>
       </button>
-      <button class="nav-tab" data-tab="telemetry" role="tab" aria-selected="false">
+      <button class="nav-tab" id="tabbtn-telemetry" data-tab="telemetry">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9h4v10zm6 0V4h4v15zm6 0v-7h4v7z" /></svg>
         <span>Telemetry</span>
       </button>
@@ -111,7 +111,7 @@
         </div>
       </div>
 
-      <div id="tab-panel" class="tools-panel" style="display:none;">
+      <div id="tab-panel" class="tools-panel" aria-label="Guard tools" style="display:none;">
         <div class="panel-heading">
           <div>
             <div class="badge"><span class="badge-dot"></span><span id="panelEyebrow">SYSTEM TOOLS</span></div>

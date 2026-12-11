@@ -92,6 +92,10 @@ export function setBackdrop(value) {
 export function updateHero(game, media) {
   const heroFallback = dom.heroFallback();
   if (!game) {
+    // BUG-113: clear the previous game's fallback icon too.
+    heroFallback.textContent = "";
+    heroFallback.innerHTML = "";
+    heroFallback.style.display = "none";
     window.RadialBridge.stopVideo();
     return;
   }
@@ -110,6 +114,8 @@ export function updateHero(game, media) {
   }
   window.RadialBridge.updateHero({
     title: game.Name || "Game",
+    // BUG-113: hero reads data.accent — actually send the live accent var.
+    accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
     genre: media.Genre || "",
     desc: media.Description || "",
     posterUrl: toMediaUrl(image),

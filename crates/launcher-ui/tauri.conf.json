@@ -27,7 +27,7 @@
           "$APPDATA/RadialLauncher/Cache/**"
         ]
       },
-      "csp": "default-src 'self' asset:; script-src 'self' 'sha256-EURVm2dy/qTIKTn5MKa5Bd03cZ258aLcLO9DFcXpcTg='; style-src 'self' 'sha256-wrUImzDYi4uRYv7PTnlkT+1QW/TaaDqQRd1Sge/8TRc=' 'unsafe-inline'; img-src 'self' https: data: blob: asset: http://asset.localhost; media-src 'self' https: blob: asset: http://asset.localhost; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; connect-src 'self' https:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';"
+      "csp": "default-src 'self' asset:; script-src 'self' 'sha256-kM4G23RulGLGyGEw8BuL8wo3KLoTvuak5HibRe3ZWrc='; style-src 'self' 'sha256-EDiwh4q254vLWqty04ASS2+sifQerYSz6PaK5GHLBiY=' 'unsafe-inline'; img-src 'self' https: data: blob: asset: http://asset.localhost; media-src 'self' https: blob: asset: http://asset.localhost; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; connect-src 'self' https:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';"
     }
   }
 }

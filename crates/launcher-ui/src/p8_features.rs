@@ -26,7 +26,9 @@ pub fn contrast_safe_accent(candidate_hex: &str, enabled: bool) -> String {
 
 fn parse_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
     let clean = hex.trim().trim_start_matches('#');
-    if clean.len() != 6 {
+    // BUG-102: byte-length + ASCII gate BEFORE byte-index slicing, so
+    // a 6-byte multibyte string cannot panic mid-char.
+    if clean.len() != 6 || !clean.is_ascii() {
         return None;
     }
     let r = u8::from_str_radix(&clean[0..2], 16).ok()?;
@@ -59,6 +61,9 @@ pub fn filter_games_by_query<'a>(
     query: &str,
     enabled: bool,
 ) -> Vec<&'a DetectedGame> {
+    // Baseline semantics (pinned by tests + PARITY): with the search
+    // feature off, the command is a pass-through — the JS entry point
+    // is what the flag gates. Kept intentionally (BUG-102 disposition).
     if !enabled || query.trim().is_empty() {
         return games.iter().collect();
     }

@@ -239,7 +239,10 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 4px;
+      /* BUG-122: >=40px touch target (18px icon + padding). */
+      min-width: 40px;
+      min-height: 40px;
+      padding: 11px;
       opacity: 0.85;
       transition: opacity 0.15s ease, transform 0.15s ease;
     }
@@ -258,7 +261,10 @@
     /* Progress bar: click + hold-and-drag scrubbing (YouTube-like) */
     .progress-wrap {
       flex: 1;
+      /* BUG-122: 6px visual track centred in a >=26px hit area. */
       height: 6px;
+      padding: 10px 0;
+      background-clip: content-box;
       background: rgba(255, 255, 255, 0.25);
       border-radius: 3px;
       position: relative;
@@ -327,6 +333,8 @@
       position: relative;
       width: 64px;
       height: 6px;
+      padding: 10px 0;
+      background-clip: content-box;
       background: rgba(255, 255, 255, 0.25);
       border-radius: 3px;
       cursor: pointer;
@@ -382,6 +390,14 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
+    /* BUG-124: honor reduced-motion in the hero too (shell already does). */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
   </style>
   <script src="hls.min.js"></script>
 </head>
@@ -406,7 +422,7 @@
       <img id="posterImg" class="poster-img" src="" alt="" />
       <video id="videoPlayer" playsinline preload="metadata" muted></video>
 
-      <div class="play-overlay-btn" id="playOverlayBtn" title="Play/Pause">
+      <div class="play-overlay-btn" id="playOverlayBtn" title="Play/Pause" role="button" tabindex="0" aria-label="Play or pause">
         <svg id="ovPlayIcon" class="ov-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
         <svg id="ovPauseIcon" style="display:none;" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
       </div>
@@ -417,7 +433,7 @@
           <svg id="pauseIcon" style="display:none;" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
         </button>
 
-        <div class="progress-wrap" id="progressWrap">
+        <div class="progress-wrap" id="progressWrap" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div class="progress-hover" id="progressHover"></div>
           <div class="progress-bar" id="progressBar"></div>
           <div class="progress-thumb" id="progressThumb"></div>
@@ -430,7 +446,7 @@
           <svg id="volumeIcon" style="display:none;" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
         </button>
 
-        <div class="volume-wrap" id="volumeWrap" title="Volume">
+        <div class="volume-wrap" id="volumeWrap" title="Volume" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70">
           <div class="volume-fill" id="volumeFill"></div>
           <div class="volume-thumb" id="volumeThumb"></div>
         </div>
@@ -522,11 +538,17 @@
              (currentVideoIds.length > 0 || !!currentVideoUrl);
     }
 
-    // Notify the WPF host (wheel sounds are muted while the trailer is fullscreen)
+    // Notify the host shell (wheel sounds are muted while the trailer
+    // is fullscreen). BUG-111: the legacy chrome.webview channel does
+    // not exist under Tauri — post to the parent window instead; the
+    // adapter verifies event.source is this frame before acting.
     function postToHost(msg) {
       try {
-        if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage)
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage(msg, location.origin);
+        } else if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
           window.chrome.webview.postMessage(msg);
+        }
       } catch { }
     }
 
@@ -572,6 +594,7 @@
     }
 
     function renderVolumeUI() {
+      volumeWrap.setAttribute('aria-valuenow', String(Math.round(volume * 100)));
       const pct = volume * 100;
       volumeFill.style.width = pct + '%';
       volumeThumb.style.left = pct + '%';
@@ -682,6 +705,7 @@
     }
 
     function updateScrubVisual(pos) {
+      progressWrap.setAttribute('aria-valuenow', String(Math.round(clamp01(pos) * 100)));
       const pct = pos * 100;
       progressBar.style.width = pct + '%';
       progressThumb.style.left = pct + '%';
@@ -730,6 +754,18 @@
     progressWrap.addEventListener('lostpointercapture', () => { if (scrubbing) endScrub(null); });
     progressWrap.addEventListener('pointerleave', () => { if (!scrubbing) setProgressHoverUI(null); });
 
+    // BUG-123: keyboard seeking (arrows ±5s) mirrors pointer scrubbing.
+    progressWrap.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      const dur = usingYouTube() ? ytDuration : (video.duration || 0);
+      if (!dur || !isFinite(dur) || dur <= 0) return;
+      const cur = usingYouTube() ? ytCurrentTime : (video.currentTime || 0);
+      const delta = e.key === 'ArrowRight' ? 5 : -5;
+      applySeek(clamp01((cur + delta) / dur));
+      showControls();
+    });
+
     // ------------------------------------------------------------------
     // Volume slider (drag)
     // ------------------------------------------------------------------
@@ -765,6 +801,19 @@
     volumeWrap.addEventListener('pointercancel', endVolumeDrag);
     volumeWrap.addEventListener('lostpointercapture', () => { if (volDragging) endVolumeDrag(null); });
 
+    // BUG-123: keyboard volume (arrows ±5%).
+    volumeWrap.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        setVolume(clamp01(volume + 0.05), true);
+        showControls();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setVolume(clamp01(volume - 0.05), true);
+        showControls();
+      }
+    });
+
     // ------------------------------------------------------------------
     // Controls wiring
     // ------------------------------------------------------------------
@@ -784,6 +833,9 @@
 
     playPauseBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
     playOverlayBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
+    playOverlayBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); togglePlay(); }
+    });
 
     // Click anywhere on the video/poster toggles playback (YouTube behaviour)
     playerContainer.addEventListener('click', () => togglePlay());
@@ -1002,6 +1054,12 @@
 
       // Card entrance animation
       heroCard.classList.remove('visible');
+      // BUG-112: a new hero supersedes any in-flight scrub/seek state.
+      scrubbing = false;
+      volDragging = false;
+      pendingSeek = null;
+      clearTimeout(seekTimer);
+      seekTimer = null;
       heroUpdateTimer = setTimeout(() => {
         const accent = (data.accent && String(data.accent).trim()) || '#f33156';
         document.documentElement.style.setProperty('--accent', accent);
@@ -1168,6 +1226,16 @@
     };
 
     window.stopVideo = function() {
+      // BUG-112: an explicit stop is terminal — cancel any pending
+      // deferred updateHero/seek work so stopped media cannot resurrect,
+      // and reset scrub/volume drag state left by an interrupted drag.
+      clearTimeout(heroUpdateTimer);
+      heroUpdateTimer = null;
+      clearTimeout(seekTimer);
+      seekTimer = null;
+      pendingSeek = null;
+      scrubbing = false;
+      volDragging = false;
       if (document.fullscreenElement) {
         document.exitFullscreen().catch(() => { });
       }

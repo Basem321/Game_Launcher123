@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 
 pub(crate) const FADE_MS: u64 = 190;
 
+/// BUG-094: hard caps so a misbehaving frontend cannot grow loops/sinks.
+const MAX_ACTIVE_LOOPS: usize = 16;
+const MAX_ACTIVE_SINKS: usize = 32;
+
 pub(crate) type DoneSender = mpsc::SyncSender<()>;
 
 pub(crate) enum AudioMessage {
@@ -108,13 +112,20 @@ pub(crate) fn spawn_worker(
                 let mut finished_ids: Vec<String> = Vec::new();
                 match receiver.recv_timeout(Duration::from_millis(20)) {
                     Ok(AudioMessage::Play { data, volume }) => {
-                        if mix.audible {
-                            if let Ok(sink) = Sink::try_new(&handle) {
-                                if let Ok(source) = Decoder::new(BufReader::new(Cursor::new(data)))
-                                {
-                                    sink.set_volume(volume);
-                                    sink.append(source);
-                                    active_sinks.push(sink);
+                        if mix.audible && active_sinks.len() < MAX_ACTIVE_SINKS {
+                            match Sink::try_new(&handle) {
+                                Ok(sink) => match Decoder::new(BufReader::new(Cursor::new(data))) {
+                                    Ok(source) => {
+                                        sink.set_volume(volume);
+                                        sink.append(source);
+                                        active_sinks.push(sink);
+                                    }
+                                    Err(error) => {
+                                        eprintln!("radial-audio: sound decode failed: {error}")
+                                    }
+                                },
+                                Err(error) => {
+                                    eprintln!("radial-audio: output sink unavailable: {error}")
                                 }
                             }
                         }
@@ -127,12 +138,23 @@ pub(crate) fn spawn_worker(
                                 completed.push(done);
                             }
                         }
+                        let replacing = loops.contains_key(&id);
                         loops.remove(&id);
-                        if let Ok(sink) = Sink::try_new(&handle) {
-                            if let Ok(source) = Decoder::new(BufReader::new(Cursor::new(data))) {
-                                sink.set_volume(effective_volume(1.0, &mix, category, 1.0));
-                                sink.append(source.repeat_infinite());
-                                loops.insert(id, LoopState { sink, category });
+                        if replacing || loops.len() < MAX_ACTIVE_LOOPS {
+                            match Sink::try_new(&handle) {
+                                Ok(sink) => match Decoder::new(BufReader::new(Cursor::new(data))) {
+                                    Ok(source) => {
+                                        sink.set_volume(effective_volume(1.0, &mix, category, 1.0));
+                                        sink.append(source.repeat_infinite());
+                                        loops.insert(id, LoopState { sink, category });
+                                    }
+                                    Err(error) => {
+                                        eprintln!("radial-audio: loop decode failed: {error}")
+                                    }
+                                },
+                                Err(error) => {
+                                    eprintln!("radial-audio: loop sink unavailable: {error}")
+                                }
                             }
                         }
                     }
@@ -145,8 +167,15 @@ pub(crate) fn spawn_worker(
                             }
                         } else if let Some(existing) = fading.get_mut(&id) {
                             // Already fading: keep the original start time so
-                            // duration stays honest; latest waiter wins.
-                            existing.done = done.or(existing.done.take());
+                            // duration stays honest. BUG-095: complete the
+                            // superseded waiter instead of dropping it
+                            // (its awaiter timed out spuriously + double-stop).
+                            if done.is_some() {
+                                if let Some(old) = existing.done.take() {
+                                    completed.push(old);
+                                }
+                                existing.done = done;
+                            }
                         } else {
                             fading.insert(
                                 id,

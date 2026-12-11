@@ -10,6 +10,33 @@ function clamp01(value, fallback) {
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
 }
 
+/// BUG-123: modal focus management — move focus in on open, trap Tab
+/// inside the overlay, restore it on close.
+let modalReturnFocus = null;
+function focusModalFirst() {
+  modalReturnFocus = document.activeElement;
+  const first = dom.modalOverlay().querySelector("button, input, select, [tabindex]");
+  first?.focus();
+}
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab") return;
+  const overlay = dom.modalOverlay();
+  if (!overlay || overlay.style.display === "none") return;
+  const focusables = [...overlay.querySelectorAll("button, input, select, [tabindex]")].filter(
+    (el) => !el.disabled && el.offsetParent !== null,
+  );
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+
 function featureCheck(key, label) {
   return `<label class="settings-row">${label}<input type="checkbox" data-feature="${key}" ${state.features[key] ? "checked" : ""}></label>`;
 }
@@ -67,6 +94,7 @@ export function openSettingsModal() {
     ${featureCheck("settings_export_import", "Settings export and import")}
     ${state.features.settings_export_import ? `<div class="settings-row"><button class="sec-btn" data-settings-action="export">Export settings</button><button class="sec-btn" data-settings-action="import">Import settings</button></div>` : ""}`;
   dom.modalOverlay().style.display = "grid";
+  focusModalFirst();
 }
 
 export function openFixMatchModal(game) {
@@ -87,6 +115,7 @@ export function openFixMatchModal(game) {
     <label>Selected match ID<input id="fixMatchId" type="text" inputmode="numeric" value="${escapeHtml(game.SteamAppId || "")}" placeholder="Choose a search result or enter an ID"></label>
     <p style="color:var(--text-muted)">Steam App ID 480 is blocked. IGDB and SteamGridDB searches need saved credentials. Matches are saved in the shared override file.</p>`;
   dom.modalOverlay().style.display = "grid";
+  focusModalFirst();
   // Match the established dialog behavior: run the initial Steam search as soon as it opens.
   requestAnimationFrame(() => document.querySelector("[data-fix-search]")?.click());
 }
@@ -95,6 +124,10 @@ export function closeModal(silent = false) {
   if (!silent) sfx("popup_close");
   dom.modalOverlay().style.display = "none";
   state.modalMode = null;
+  if (modalReturnFocus && typeof modalReturnFocus.focus === "function") {
+    modalReturnFocus.focus();
+  }
+  modalReturnFocus = null;
 }
 
 export async function saveModal(callbacks) {
@@ -134,6 +167,12 @@ export async function saveModal(callbacks) {
       await invoke("set_features", { features: nextFeatures });
       state.prefs = nextPrefs;
       state.features = nextFeatures;
+      // BUG-114: stop the 120ms gamepad wakeups entirely when disabled
+      // instead of polling-and-early-returning forever.
+      if (!state.features.xinput && state.gamepadTimer) {
+        clearInterval(state.gamepadTimer);
+        state.gamepadTimer = null;
+      }
       state.themeOverride = state.features.themes_json
         ? await invoke("get_theme_override", {}).catch(() => null)
         : null;
@@ -214,6 +253,7 @@ export function showItemMenu(game, x, y, callbacks) {
   for (const [label, action] of actions) {
     const button = document.createElement("button");
     button.type = "button";
+    button.setAttribute("role", "menuitem"); // BUG-124 semantics
     button.textContent = label;
     button.addEventListener("click", async () => {
       menuEl.style.display = "none";

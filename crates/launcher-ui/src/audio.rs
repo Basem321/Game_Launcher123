@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+﻿use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::sync::{mpsc, Mutex, OnceLock};
@@ -14,7 +14,8 @@ pub use packaged_assets::{resolve_packaged_sound, SoundCategory};
 
 type AudioSender = mpsc::Sender<AudioMessage>;
 
-static AUDIO_QUEUE: OnceLock<Result<AudioSender, String>> = OnceLock::new();
+#[path = "audio_queue.rs"]
+mod audio_queue;
 static LOGGED_FAILURES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 /// The one effective-audio decision shared by every playback path (one-shot
@@ -152,7 +153,7 @@ fn await_fade_ack(done_receiver: mpsc::Receiver<()>, timeout: Duration) -> Resul
 }
 
 /// Fades the named loop out over `FADE_MS` and blocks (on a blocking thread)
-/// until the worker confirms the sink was dropped — so follow-up sounds
+/// until the worker confirms the sink was dropped Ã¢â‚¬â€ so follow-up sounds
 /// (e.g. `wheel_spin_stop`) are sequenced after the fade, never over it.
 /// On timeout/disconnect it makes a best-effort immediate stop request and
 /// returns the acknowledgement error instead of claiming success. A loop
@@ -192,25 +193,10 @@ fn queue_sound(bytes: Vec<u8>, volume: f32) -> Result<(), String> {
 }
 
 fn send(message: AudioMessage) -> Result<(), String> {
-    let queue = audio_sender()?;
+    let queue = audio_queue::audio_sender()?;
     queue
         .send(message)
         .map_err(|error| format!("audio output is unavailable: {error}"))
-}
-
-fn audio_sender() -> Result<AudioSender, String> {
-    let queue = AUDIO_QUEUE.get_or_init(|| {
-        let (sender, receiver) = mpsc::channel::<AudioMessage>();
-        let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
-        let initial_mix = mix_from(&effective_audio());
-        audio_worker::spawn_worker(receiver, ready_sender, initial_mix);
-        match ready_receiver.recv() {
-            Ok(true) => Ok(sender),
-            Ok(false) => Err("audio output device is unavailable".to_owned()),
-            Err(error) => Err(format!("audio worker failed to initialize: {error}")),
-        }
-    });
-    queue.as_ref().map_err(Clone::clone).cloned()
 }
 
 fn log_failure_once(message: &str) {

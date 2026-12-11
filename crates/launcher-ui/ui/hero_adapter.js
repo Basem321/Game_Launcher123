@@ -30,6 +30,9 @@
   ]);
 
   let pendingHeroPayload = null;
+  // BUG-113: an explicit stop suppresses redelivery of the last
+  // payload on a later frame load (stale hero resurrection).
+  let heroStopped = false;
 
   function deliverHero(payload) {
     if (typeof window.updateHero === "function") {
@@ -47,7 +50,7 @@
     const frame = document.getElementById("heroFrame");
     if (frame) {
       frame.addEventListener("load", () => {
-        if (pendingHeroPayload) deliverHero(pendingHeroPayload);
+        if (pendingHeroPayload && !heroStopped) deliverHero(pendingHeroPayload);
       });
     }
   });
@@ -61,10 +64,13 @@
       );
     },
     updateHero(payload) {
+      heroStopped = false;
       pendingHeroPayload = payload;
       deliverHero(payload);
     },
     stopVideo() {
+      heroStopped = true;
+      pendingHeroPayload = null;
       if (typeof window.stopVideo === "function") {
         window.stopVideo();
       }
@@ -83,6 +89,10 @@
   };
 
   window.addEventListener("message", (event) => {
+    // BUG-111-equivalent hardening: only the hero frame may drive the
+    // fullscreen class (any other window posting messages is ignored).
+    const frame = document.getElementById("heroFrame");
+    if (!frame || event.source !== frame.contentWindow) return;
     const data = event.data;
     if (data && data.type === "fullscreen" && typeof data.value === "boolean") {
       document.body.classList.toggle("video-fullscreen", data.value);

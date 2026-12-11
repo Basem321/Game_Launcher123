@@ -65,7 +65,36 @@ export const dom = {
 };
 
 export function invoke(name, args) {
-  return window.RadialBridge.invoke(name, args || {});
+  // BUG-120: a missing bridge rejects asynchronously with a clear
+  // error instead of throwing synchronously at arbitrary callsites.
+  const bridge = window.RadialBridge;
+  if (!bridge || typeof bridge.invoke !== "function") {
+    return Promise.reject(new Error("RadialBridge is unavailable"));
+  }
+  return bridge.invoke(name, args || {});
+}
+
+/// BUG-121: FIFO caps for session caches — libraries can hold
+/// thousands of games and the caches previously grew for the whole
+/// process lifetime (entries are re-derivable on demand).
+const CACHE_CAP = 300;
+function trimObjectCache(cache) {
+  const keys = Object.keys(cache);
+  if (keys.length <= CACHE_CAP) return;
+  for (const key of keys.slice(0, keys.length - CACHE_CAP)) {
+    delete cache[key];
+  }
+}
+export function trimSessionCaches() {
+  trimObjectCache(state.mediaCache);
+  trimObjectCache(state.iconCache);
+  trimObjectCache(state.localArtCache);
+  while (state.preloadedHeroes.size > CACHE_CAP) {
+    state.preloadedHeroes.delete(state.preloadedHeroes.values().next().value);
+  }
+  while (state.wheelHistory.length > 50) {
+    state.wheelHistory.shift();
+  }
 }
 
 export function sfx(event) {

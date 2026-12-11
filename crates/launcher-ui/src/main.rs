@@ -23,6 +23,25 @@ mod voice_commands;
 use agent_bridge::SingleInstanceGuard;
 use features::FeaturesConfig;
 
+/// BUG-098: visible explanation when single-instance refusal stops a
+/// duplicate launch (previously the process vanished with no trace).
+fn show_already_running_message() {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+    let text: Vec<u16> = "Radial Launcher is already running."
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            windows::core::PCWSTR(text.as_ptr()),
+            w!("Radial Launcher"),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) = shell_cli::handle_early_flags(&args) {
@@ -49,6 +68,8 @@ fn main() {
     let _single_instance = if features.tray_single_instance {
         let guard = SingleInstanceGuard::try_acquire();
         if guard.is_none() {
+            // BUG-098: never exit silently on a duplicate launch.
+            show_already_running_message();
             return;
         }
         guard

@@ -53,6 +53,12 @@ export function renderFranchisePopouts(list, handlers) {
     } else {
       requestChildIcon(child, redraw);
     }
+    // BUG-122/123: invisible 40px hit area + keyboard operability.
+    const hit = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    hit.setAttribute("r", "20");
+    hit.setAttribute("fill", "rgba(0,0,0,0)");
+    hit.setAttribute("pointer-events", "all");
+    group.appendChild(hit);
     const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
     circle.setAttribute("r", "9");
     circle.setAttribute("class", state.hoveredFranchise?.parent === parent && state.hoveredFranchise.child === child
@@ -78,6 +84,25 @@ export function renderFranchisePopouts(list, handlers) {
         state.hoveredFranchise = null;
         redraw();
         renderDetails(handlers.setPage);
+      }
+    });
+    group.setAttribute("tabindex", "0");
+    group.setAttribute("role", "button");
+    group.setAttribute(
+      "aria-label",
+      `Launch ${child.Name || child.Label || "franchise game"}`,
+    );
+    group.addEventListener("focus", () => {
+      if (state.hoveredFranchise?.child !== child) {
+        state.hoveredFranchise = { parent, child };
+        redraw();
+        renderDetails(handlers.setPage);
+      }
+    });
+    group.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        handlers.launchGame(child);
       }
     });
     group.addEventListener("click", () => handlers.launchGame(child));
