@@ -7,7 +7,7 @@ pub(crate) fn close_owned_launcher_ui() {
     let Some(cell) = OWNED_LAUNCHER_UI.get() else {
         return;
     };
-    let mut guard = cell.lock().unwrap();
+    let mut guard = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(mut child) = guard.take() else {
         return;
     };
@@ -41,7 +41,10 @@ pub(super) fn open_launcher() {
                         let cell = OWNED_LAUNCHER_UI.get_or_init(|| std::sync::Mutex::new(None));
                         // BUG-042: close a previously owned UI instead of
                         // dropping its Child handle (orphaning it).
-                        let previous = cell.lock().unwrap().replace(child);
+                        let previous = cell
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .replace(child);
                         if let Some(mut old) = previous {
                             let _ = old.kill();
                             let _ = old.wait();

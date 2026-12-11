@@ -14,17 +14,15 @@ impl TitleSanity {
             "game", "bin", "win64", "win32", "x64", "x86", "release", "build", "dist", "launcher",
             "player", "client", "shipping", "demo", "test", "data", "app",
         ];
-        !value
-            .split(' ')
-            .filter(|word| !word.is_empty())
-            .any(|word| {
-                GENERIC.contains(
-                    &word
-                        .trim_matches(['.', '_', '-'])
-                        .to_ascii_lowercase()
-                        .as_str(),
-                )
-            })
+        // BUG-052: a name is generic only when EVERY whitespace token
+        // is generic ("game", "win64"). Legitimate titles containing a
+        // generic word among real words stay sane; tab-separated
+        // compounds are tokenized the same as space-separated ones.
+        let tokens: Vec<String> = value
+            .split_whitespace()
+            .map(|word| word.trim_matches(['.', '_', '-']).to_ascii_lowercase())
+            .collect();
+        !(tokens.is_empty() || tokens.iter().all(|word| GENERIC.contains(&word.as_str())))
     }
 
     pub fn first_sane<'a>(
@@ -90,6 +88,16 @@ mod tests {
     struct Case {
         input: Option<String>,
         expected: bool,
+    }
+
+    #[test]
+    fn generic_word_among_real_words_is_sane() {
+        // BUG-052: only ALL-generic names are rejected.
+        assert!(TitleSanity::is_sane_name(Some("Game of the Year Edition")));
+        assert!(TitleSanity::is_sane_name(Some("Data Wing")));
+        assert!(!TitleSanity::is_sane_name(Some("game")));
+        assert!(!TitleSanity::is_sane_name(Some("Win64 Shipping")));
+        assert!(!TitleSanity::is_sane_name(Some("game\twin64")));
     }
 
     #[test]

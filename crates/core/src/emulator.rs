@@ -41,8 +41,15 @@ impl EmulatorDetector {
     }
 
     pub fn is_trusted_app_id(app_id: Option<&str>) -> bool {
+        // BUG-049: one numeric definition shared with read_app_id —
+        // digits only, compared numerically (so "0480" is the blocked
+        // 480), positive, and within i32 range like normalize_app_id.
         app_id.map(str::trim).is_some_and(|value| {
-            !value.is_empty() && value != "480" && value.parse::<u64>().is_ok_and(|id| id > 0)
+            !value.is_empty()
+                && value.bytes().all(|b| b.is_ascii_digit())
+                && value
+                    .parse::<u64>()
+                    .is_ok_and(|id| id > 0 && id != 480 && id <= i32::MAX as u64)
         })
     }
 }
@@ -92,5 +99,17 @@ mod tests {
                 case.file
             );
         }
+    }
+
+    #[test]
+    fn trusted_app_id_is_numeric_and_canonical() {
+        // BUG-049: "0480" is the blocked 480; "+123" is not canonical.
+        assert!(!EmulatorDetector::is_trusted_app_id(Some("480")));
+        assert!(!EmulatorDetector::is_trusted_app_id(Some("0480")));
+        assert!(!EmulatorDetector::is_trusted_app_id(Some("+123")));
+        assert!(!EmulatorDetector::is_trusted_app_id(Some("9999999999")));
+        assert!(!EmulatorDetector::is_trusted_app_id(Some("0")));
+        assert!(EmulatorDetector::is_trusted_app_id(Some("440")));
+        assert!(EmulatorDetector::is_trusted_app_id(Some(" 570 ")));
     }
 }

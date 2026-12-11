@@ -1,4 +1,5 @@
 use super::*;
+use crate::scorer::{DetectionSignals, START_DEBOUNCE, STOP_DEBOUNCE};
 
 #[test]
 fn browser_video_fullscreen_plus_d3d_does_not_trigger() {
@@ -144,5 +145,55 @@ fn event_driven_debounce_waits_for_start_and_stop_deadlines() {
     assert_eq!(
         db.advance(stopped_at + STOP_DEBOUNCE),
         DebounceAction::Deactivate { pid: 77 }
+    );
+}
+
+#[test]
+fn pid_reuse_with_different_exe_restarts_start_debounce() {
+    // BUG-026: same PID, different exe must not inherit confirmation.
+    let t0 = Instant::now();
+    let mut db = GameDebounce::new();
+    db.observe(Some((42, "game.exe".into())), t0);
+    db.observe(Some((42, "other.exe".into())), t0 + Duration::from_secs(4));
+    // Original debounce would fire at t0+8s; identity restart moves it.
+    assert_eq!(
+        db.advance(t0 + START_DEBOUNCE),
+        DebounceAction::None,
+        "reused PID must re-confirm for a full start debounce"
+    );
+    assert_eq!(
+        db.advance(t0 + Duration::from_secs(4) + START_DEBOUNCE),
+        DebounceAction::Activate {
+            pid: 42,
+            exe: "other.exe".into()
+        }
+    );
+}
+
+#[test]
+fn identity_change_while_active_swaps_via_deactivate_then_activate() {
+    // BUG-026: no silent PID swap; old identity deactivates first.
+    let t0 = Instant::now();
+    let mut db = GameDebounce::new();
+    db.observe(Some((1, "old.exe".into())), t0);
+    assert_eq!(
+        db.advance(t0 + START_DEBOUNCE),
+        DebounceAction::Activate {
+            pid: 1,
+            exe: "old.exe".into()
+        }
+    );
+    let swap_at = t0 + START_DEBOUNCE + Duration::from_secs(1);
+    db.observe(Some((2, "new.exe".into())), swap_at);
+    assert_eq!(
+        db.advance(swap_at + STOP_DEBOUNCE),
+        DebounceAction::Deactivate { pid: 1 }
+    );
+    assert_eq!(
+        db.advance(swap_at + STOP_DEBOUNCE + START_DEBOUNCE),
+        DebounceAction::Activate {
+            pid: 2,
+            exe: "new.exe".into()
+        }
     );
 }

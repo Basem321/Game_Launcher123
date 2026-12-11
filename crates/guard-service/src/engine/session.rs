@@ -78,6 +78,27 @@ impl GuardEngine {
 
         let mut notes = plan.warnings;
         for action in plan.actions {
+            // BUG-006: also honor a manual Off that arrived while this
+            // GameStarted waited for the engine lock — check BEFORE the
+            // first actuator, not only between actions.
+            if self
+                .manual_off_requested
+                .swap(false, std::sync::atomic::Ordering::AcqRel)
+            {
+                self.active_journal = Some(journal);
+                let errors = self.rollback_active();
+                *self.active_game_exe.lock().unwrap() = None;
+                return if errors.is_empty() {
+                    Response::Ack {
+                        message: "Guard activation cancelled by Off; changes rolled back".into(),
+                    }
+                } else {
+                    Response::Error {
+                        code: "PARTIAL_ROLLBACK".into(),
+                        msg: errors.join("; "),
+                    }
+                };
+            }
             match action {
                 PlannedAction::DisableService { name } => match services::inspect_service(&name) {
                     Ok(snap) => {

@@ -87,16 +87,28 @@ pub(super) fn is_gone_process_error(error: &windows::core::Error) -> bool {
 }
 
 fn load_nt_functions() -> Result<(NtSuspendFn, NtResumeFn), String> {
-    unsafe {
-        let ntdll = LoadLibraryW(w!("ntdll.dll"))
-            .map_err(|e| format!("LoadLibraryW(ntdll.dll) failed: {e}"))?;
-        let s_ptr = GetProcAddress(ntdll, s!("NtSuspendProcess"))
-            .ok_or_else(|| String::from("GetProcAddress(NtSuspendProcess) missing"))?;
-        let r_ptr = GetProcAddress(ntdll, s!("NtResumeProcess"))
-            .ok_or_else(|| String::from("GetProcAddress(NtResumeProcess) missing"))?;
-        Ok((
-            std::mem::transmute::<unsafe extern "system" fn() -> isize, NtSuspendFn>(s_ptr),
-            std::mem::transmute::<unsafe extern "system" fn() -> isize, NtResumeFn>(r_ptr),
-        ))
-    }
+    // BUG-017: resolve once per process. The previous per-call
+    // LoadLibraryW leaked a module reference on every suspend/resume.
+    // Safety: ntdll is a pinned system DLL; the pointers are process-
+    // lifetime `unsafe extern "system"` fns with the NTSTATUS ABI.
+    static CACHE: std::sync::OnceLock<Result<(usize, usize), String>> = std::sync::OnceLock::new();
+    let cached = CACHE.get_or_init(|| unsafe {
+        let ntdll = LoadLibraryW(w!("ntdll.dll"));
+        let ntdll = match ntdll {
+            Ok(handle) => handle,
+            Err(e) => return Err(format!("LoadLibraryW(ntdll.dll) failed: {e}")),
+        };
+        let s_ptr = GetProcAddress(ntdll, s!("NtSuspendProcess"));
+        let r_ptr = GetProcAddress(ntdll, s!("NtResumeProcess"));
+        match (s_ptr, r_ptr) {
+            (Some(s), Some(r)) => Ok((s as usize, r as usize)),
+            _ => Err("GetProcAddress(NtSuspendProcess/NtResumeProcess) missing".into()),
+        }
+    });
+    cached.clone().map(|(s, r)| unsafe {
+        (
+            std::mem::transmute::<usize, NtSuspendFn>(s),
+            std::mem::transmute::<usize, NtResumeFn>(r),
+        )
+    })
 }

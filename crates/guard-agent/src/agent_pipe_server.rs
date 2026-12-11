@@ -1,4 +1,4 @@
-//! Local user-session pipe: launcher clients go through the agent, which alone calls the service.
+﻿//! Local user-session pipe: launcher clients go through the agent, which alone calls the service.
 
 use crate::detector::AgentStatus;
 use crate::pipe_client::send_request;
@@ -22,14 +22,25 @@ const PIPE_IO_TIMEOUT_MS: u32 = 5_000;
 
 pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
+        // BUG-045: startup failures are recorded in the visible agent
+        // status instead of vanishing silently.
+        let note_failure = |msg: &str| {
+            eprintln!("guard-agent pipe server: {msg}");
+            if let Ok(mut state) = status.lock() {
+                state.last_note = Some(format!("Agent pipe unavailable: {msg}"));
+            }
+        };
         let Ok(user_sid) = current_user_sid() else {
+            note_failure("cannot determine current user SID");
             return;
         };
         let sddl = build_user_pipe_sddl(Some(&user_sid));
         let Ok(stop_event) = (unsafe { CreateEventW(None, true, false, None) }) else {
+            note_failure("cannot create stop event");
             return;
         };
         let Ok(pipe_event) = (unsafe { CreateEventW(None, true, false, None) }) else {
+            note_failure("cannot create pipe event");
             unsafe {
                 let _ = CloseHandle(stop_event);
             }
@@ -48,15 +59,17 @@ pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::
         });
 
         let mut first_instance = true;
+        let mut clients: Vec<thread::JoinHandle<()>> = Vec::new();
         while !stop.load(Ordering::Relaxed) {
             if unsafe { WaitForSingleObject(stop_event, 0) }.0 == WAIT_OBJECT_0.0 {
                 break;
             }
+            clients.retain(|client| !client.is_finished());
             let pipe = match create_overlapped_pipe(
                 AGENT_PIPE_NAME,
                 &sddl,
                 first_instance,
-                1,
+                16,
                 MAX_FRAME_BYTES as u32,
             ) {
                 Ok(pipe) => pipe,
@@ -69,14 +82,30 @@ pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::
             };
             first_instance = false;
             if connect_overlapped(pipe, pipe_event, stop_event) {
-                handle_client(pipe, &status, stop_event);
+                // BUG-018: one thread per client so a trickling/slow
+                // client cannot wedge the whole agent pipe. The thread
+                // owns and closes its pipe handle (RAII-ish by hand).
+                let client_status = Arc::clone(&status);
+                let pipe_raw = pipe.0 as usize;
+                let stop_raw = stop_event.0 as usize;
+                clients.push(thread::spawn(move || {
+                    let pipe_h = HANDLE(pipe_raw as *mut std::ffi::c_void);
+                    let stop_h = HANDLE(stop_raw as *mut std::ffi::c_void);
+                    handle_client(pipe_h, &client_status, stop_h);
+                    unsafe {
+                        let _ = DisconnectNamedPipe(pipe_h);
+                        let _ = CloseHandle(pipe_h);
+                    }
+                }));
+            } else {
                 unsafe {
                     let _ = DisconnectNamedPipe(pipe);
+                    let _ = CloseHandle(pipe);
                 }
             }
-            unsafe {
-                let _ = CloseHandle(pipe);
-            }
+        }
+        for client in clients {
+            let _ = client.join();
         }
 
         stop.store(true, Ordering::Relaxed);
@@ -109,11 +138,14 @@ fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>, stop_event: HAN
             Ok(()) => {
                 let request =
                     enforce_configured_profile(envelope.kind, &configured_profile(status));
-                if matches!(request, Request::GameStarted { .. }) {
-                    crate::tray::close_owned_launcher_ui();
-                }
+                let is_game_started = matches!(request, Request::GameStarted { .. });
                 match send_request(request) {
                     Ok(response) => {
+                        // BUG-045: close the UI only after the service
+                        // accepted the activation â€” never on a rejection.
+                        if is_game_started && matches!(response, Response::Ack { .. }) {
+                            crate::tray::close_owned_launcher_ui();
+                        }
                         refresh_agent_status(status, &response);
                         response
                     }
@@ -227,57 +259,5 @@ fn refresh_agent_status(status: &Arc<Mutex<AgentStatus>>, response: &Response) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{enforce_configured_profile, is_client_allowed};
-    use radial_ipc::Request;
-
-    #[test]
-    fn agent_relays_only_user_facing_requests() {
-        assert!(is_client_allowed(&Request::Status));
-        assert!(is_client_allowed(&Request::GetMetrics));
-        assert!(is_client_allowed(&Request::Off));
-        assert!(is_client_allowed(&Request::DryRun {
-            profile: "balanced".into()
-        }));
-        assert!(is_client_allowed(&Request::GameStarted {
-            exe_hint: "game.exe".into(),
-            profile: "balanced".into()
-        }));
-        assert!(is_client_allowed(&Request::ProtectApp {
-            exe: "sync.exe".into()
-        }));
-        assert!(is_client_allowed(&Request::RestoreOffender {
-            id: "adaptive-1".into()
-        }));
-
-        assert!(!is_client_allowed(&Request::Recover));
-        assert!(!is_client_allowed(&Request::RecoverForceClear));
-        assert!(!is_client_allowed(&Request::AddUserProtected {
-            exe: "game.exe".into()
-        }));
-        assert!(!is_client_allowed(&Request::AddUserThrottle {
-            exe: "game.exe".into(),
-            kbps: 64
-        }));
-        assert!(!is_client_allowed(&Request::AgentHeartbeat));
-        assert!(!is_client_allowed(&Request::SessionContext {
-            active_audio_pids: vec![120],
-            foreground_pid: Some(9988)
-        }));
-    }
-
-    #[test]
-    fn launcher_profile_is_overridden_by_the_agent_configuration() {
-        let request = Request::GameStarted {
-            exe_hint: "game.exe".into(),
-            profile: "balanced".into(),
-        };
-        assert_eq!(
-            enforce_configured_profile(request, "aggressive"),
-            Request::GameStarted {
-                exe_hint: "game.exe".into(),
-                profile: "aggressive".into(),
-            }
-        );
-    }
-}
+#[path = "agent_pipe_server_tests.rs"]
+mod tests;

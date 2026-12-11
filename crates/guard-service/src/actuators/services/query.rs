@@ -28,8 +28,12 @@ impl Drop for ScmGuard {
 }
 
 /// Queries active dependent service names for each candidate service in `names`.
-pub fn query_active_dependents(names: &[String]) -> BTreeMap<String, Vec<String>> {
+/// Returns `(dependents, enumeration_errors)` — per-service failures are
+/// reported so the planner can fail closed (BUG-009) instead of treating
+/// "unknown" as "none".
+pub fn query_active_dependents(names: &[String]) -> (BTreeMap<String, Vec<String>>, Vec<String>) {
     let mut out = BTreeMap::new();
+    let mut errors = Vec::new();
     let names: Vec<&String> = names.iter().filter(|name| !is_policy_only(name)).collect();
     let Ok(scm) = (unsafe {
         OpenSCManagerW(
@@ -38,7 +42,9 @@ pub fn query_active_dependents(names: &[String]) -> BTreeMap<String, Vec<String>
             SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE,
         )
     }) else {
-        return out;
+        // Whole-manager failure: every candidate is unknown.
+        errors.extend(names.iter().map(|n| (*n).clone()));
+        return (out, errors);
     };
     let _scm = ScmGuard(scm);
     for name in names {
@@ -46,49 +52,81 @@ pub fn query_active_dependents(names: &[String]) -> BTreeMap<String, Vec<String>
         let Ok(svc) =
             (unsafe { OpenServiceW(scm, PCWSTR(name_w.as_ptr()), SERVICE_ENUMERATE_DEPENDENTS) })
         else {
+            errors.push(name.clone());
             continue;
         };
         let _svc = ScmGuard(svc);
-        let deps = enum_active_dependents_handle(svc);
-        if !deps.is_empty() {
-            out.insert(
-                radial_core::guard::ProtectedList::normalize_name(name),
-                deps,
-            );
+        match enum_active_dependents_handle(svc) {
+            Ok(deps) => {
+                if !deps.is_empty() {
+                    out.insert(
+                        radial_core::guard::ProtectedList::normalize_name(name),
+                        deps,
+                    );
+                }
+            }
+            Err(_) => errors.push(name.clone()),
         }
     }
-    out
+    (out, errors)
 }
 
-fn enum_active_dependents_handle(svc: SC_HANDLE) -> Vec<String> {
+fn enum_active_dependents_handle(svc: SC_HANDLE) -> Result<Vec<String>, String> {
+    // Sizing call: with a zero buffer this normally fails with
+    // ERROR_MORE_DATA and reports the needed size; success with
+    // needed==0/count==0 simply means no dependents.
     let mut needed: u32 = 0;
     let mut count: u32 = 0;
-    let _ =
+    let sizing =
         unsafe { EnumDependentServicesW(svc, SERVICE_ACTIVE, None, 0, &mut needed, &mut count) };
+    if sizing.is_ok() && needed == 0 {
+        return Ok(Vec::new());
+    }
     if needed == 0 {
-        return Vec::new();
+        return Err("EnumDependentServicesW sizing failed".into());
     }
-    let mut buf = vec![0u8; needed as usize];
-    let ok = unsafe {
-        EnumDependentServicesW(
-            svc,
-            SERVICE_ACTIVE,
-            Some(buf.as_mut_ptr() as *mut ENUM_SERVICE_STATUSW),
-            needed,
-            &mut needed,
-            &mut count,
-        )
-    };
-    if ok.is_err() || count == 0 {
-        return Vec::new();
+    // Fetch, retrying once if the dependent set grew between calls
+    // (the buffer-size race that previously masqueraded as "none").
+    for _attempt in 0..2 {
+        let mut buf = vec![0u8; needed as usize];
+        let mut fetch_needed = needed;
+        let mut fetch_count = 0u32;
+        let ok = unsafe {
+            EnumDependentServicesW(
+                svc,
+                SERVICE_ACTIVE,
+                Some(buf.as_mut_ptr() as *mut ENUM_SERVICE_STATUSW),
+                needed,
+                &mut fetch_needed,
+                &mut fetch_count,
+            )
+        };
+        match ok {
+            Ok(()) => {
+                if fetch_count == 0 {
+                    return Ok(Vec::new());
+                }
+                let slice = unsafe {
+                    std::slice::from_raw_parts(
+                        buf.as_ptr() as *const ENUM_SERVICE_STATUSW,
+                        fetch_count as usize,
+                    )
+                };
+                return Ok(slice
+                    .iter()
+                    .filter_map(|e| wide_ptr_to_string(e.lpServiceName))
+                    .collect());
+            }
+            Err(error) => {
+                if fetch_needed > needed {
+                    needed = fetch_needed;
+                    continue;
+                }
+                return Err(format!("EnumDependentServicesW failed: {error}"));
+            }
+        }
     }
-    let slice = unsafe {
-        std::slice::from_raw_parts(buf.as_ptr() as *const ENUM_SERVICE_STATUSW, count as usize)
-    };
-    slice
-        .iter()
-        .filter_map(|e| wide_ptr_to_string(e.lpServiceName))
-        .collect()
+    Err("EnumDependentServicesW dependent set kept growing".into())
 }
 
 fn wide_ptr_to_string(ptr: PWSTR) -> Option<String> {
@@ -119,7 +157,8 @@ pub fn inspect_service(name: &str) -> Result<ServiceSnapshot, String> {
     .map_err(|e| format!("OpenServiceW({name}) failed: {e}"))?;
     let _svc = ScmGuard(svc);
 
-    let active_dependents = enum_active_dependents_handle(svc);
+    // BUG-009: enumeration failure is an inspection error, never "none".
+    let active_dependents = enum_active_dependents_handle(svc)?;
     let original_start = query_start_kind(svc)?;
     let status = query_status(svc)?;
     Ok(ServiceSnapshot {

@@ -61,7 +61,11 @@ impl TelemetrySession {
                     let pid: u32 = parser
                         .try_parse::<u32>("PID")
                         .unwrap_or_else(|_| record.process_id());
-                    let mut map = byte_map_cb.lock().unwrap();
+                    // BUG-016: never panic inside an ETW callback (release
+                    // uses panic=abort); recover from a poisoned lock.
+                    let mut map = byte_map_cb
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
                     let entry = map.entry(pid).or_default();
                     match transport {
                         Transport::TcpRx => {

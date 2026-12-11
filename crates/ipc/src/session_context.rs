@@ -42,7 +42,12 @@ pub fn sanitize_pids(pids: &[u32]) -> Vec<u32> {
 ///
 /// Only `AudioSessionStateActive` counts, matching the service-side probe, so a
 /// paused player is not treated as a live call.
-pub fn active_audio_pids() -> Vec<u32> {
+///
+/// Returns `None` when the probe itself failed (COM init/enumeration
+/// errors) — BUG-027: a failed probe must never be reported as a
+/// genuine "no active audio" empty report. `Some(vec![])` means the
+/// enumeration succeeded and found no active sessions.
+pub fn active_audio_pids() -> Option<Vec<u32>> {
     struct ComGuard;
     impl Drop for ComGuard {
         fn drop(&mut self) {
@@ -51,28 +56,28 @@ pub fn active_audio_pids() -> Vec<u32> {
     }
     unsafe {
         if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
-            return Vec::new();
+            return None;
         }
     }
     let _com = ComGuard;
     let Ok(enumerator): Result<IMMDeviceEnumerator, _> =
         (unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) })
     else {
-        return Vec::new();
+        return None;
     };
     let Ok(device) = (unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }) else {
-        return Vec::new();
+        return None;
     };
     let Ok(manager): Result<IAudioSessionManager2, _> =
         (unsafe { device.Activate(CLSCTX_ALL, None) })
     else {
-        return Vec::new();
+        return None;
     };
     let Ok(sessions) = (unsafe { manager.GetSessionEnumerator() }) else {
-        return Vec::new();
+        return None;
     };
     let Ok(count) = (unsafe { sessions.GetCount() }) else {
-        return Vec::new();
+        return None;
     };
     let mut pids = Vec::new();
     for index in 0..count {
@@ -88,7 +93,7 @@ pub fn active_audio_pids() -> Vec<u32> {
             }
         }
     }
-    sanitize_pids(&pids)
+    Some(sanitize_pids(&pids))
 }
 
 /// PID that owns the foreground window in this session, if any.

@@ -210,7 +210,8 @@ impl GuardEngine {
                 svc_names.push(e.target.clone());
             }
         }
-        let service_dependents = services::query_active_dependents(&svc_names);
+        let (service_dependents, service_dependent_errors) =
+            services::query_active_dependents(&svc_names);
         let (game_pid, game_exe, game_tree_pids) = match game {
             Some((pid, exe)) => (
                 pid,
@@ -237,6 +238,7 @@ impl GuardEngine {
                 user_protected: self.profiles.user_protected.clone(),
             },
             service_dependents,
+            service_dependent_errors,
         }
     }
 }

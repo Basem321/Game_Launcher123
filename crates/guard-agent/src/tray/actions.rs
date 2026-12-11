@@ -6,8 +6,21 @@ use radial_ipc::{Request, Response};
 use windows::Win32::Foundation::HWND;
 
 pub(super) fn show_dry_run(hwnd: HWND) {
-    let profile = with_tray_state(|(_, profile): &TrayCtx| profile.clone())
-        .unwrap_or_else(|| String::from("balanced"));
+    // BUG-041: read the CURRENT profile from live status, not the
+    // startup-captured TrayCtx string (status refreshes update it).
+    let profile = with_tray_state(|(st, fallback): &TrayCtx| {
+        let current = st
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .profile
+            .clone();
+        if current.trim().is_empty() {
+            fallback.clone()
+        } else {
+            current
+        }
+    })
+    .unwrap_or_else(|| String::from("balanced"));
     match send_request(Request::DryRun { profile }) {
         Ok(Response::DryRunReport {
             would_touch,

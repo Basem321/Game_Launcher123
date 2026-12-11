@@ -20,7 +20,7 @@ use windows::Win32::Storage::FileSystem::{
     FILE_READ_DATA, FILE_SHARE_NONE, FILE_WRITE_DATA, OPEN_EXISTING, SYNCHRONIZE,
 };
 use windows::Win32::System::Pipes::WaitNamedPipeW;
-use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject, INFINITE};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 const PIPE_IO_TIMEOUT_MS: u32 = 5_000;
@@ -74,8 +74,17 @@ impl ServicePipe {
             };
             match open {
                 Ok(handle) => {
-                    let event = unsafe { CreateEventW(None, true, false, None) }
-                        .map_err(|e| format!("CreateEventW failed: {e}"))?;
+                    // BUG-022: close the pipe handle if event creation
+                    // fails — the previous `?` leaked it on every retry.
+                    let event = match unsafe { CreateEventW(None, true, false, None) } {
+                        Ok(event) => event,
+                        Err(e) => {
+                            unsafe {
+                                let _ = CloseHandle(handle);
+                            }
+                            return Err(format!("CreateEventW failed: {e}"));
+                        }
+                    };
                     return Ok(Self { handle, event });
                 }
                 Err(e) if e.code() == ERROR_PIPE_BUSY.into() && Instant::now() < deadline => {
@@ -149,8 +158,10 @@ impl ServicePipe {
         unsafe {
             let _ = CancelIoEx(self.handle, Some(overlapped));
         }
+        // BUG-019: completion must be observed before the caller's
+        // stack OVERLAPPED/buffers are released (see ipc pipe_stream).
         unsafe {
-            let _ = WaitForSingleObject(self.event, 5_000);
+            let _ = WaitForSingleObject(self.event, INFINITE);
         }
         Err(io::Error::new(
             io::ErrorKind::TimedOut,

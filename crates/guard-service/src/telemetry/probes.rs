@@ -1,24 +1,16 @@
-//! Windows network/audio probes used only while a game session is active:
-//! gateway/interface state, ICMP RTT, foreground PID, and audio owners.
-//! Diagnostics only: no DNS changes and no adapter resets.
+//! Windows network probes used only while a game session is active:
+//! gateway/interface state and ICMP RTT. Diagnostics only: no DNS
+//! changes and no adapter resets. Foreground/audio signals are NOT
+//! probed here (session-0 cannot see them; see BUG-010 note below).
 
 use crate::actuators::power;
 use std::ffi::c_void;
-use windows::core::Interface;
 use windows::Win32::Foundation::HANDLE;
-use windows::Win32::Media::Audio::{
-    eConsole, eRender, AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2,
-    IMMDeviceEnumerator, MMDeviceEnumerator,
-};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST,
     GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
 };
 use windows::Win32::Networking::WinSock::SOCKADDR_IN;
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
-};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 const AF_INET_FAMILY: u16 = 2;
 const IF_TYPE_TUNNEL: u32 = 131;
@@ -191,70 +183,10 @@ pub fn icmp_ping_ms(ipv4: [u8; 4]) -> Option<f64> {
     (reply.Status == 0).then(|| f64::from(reply.RoundTripTime))
 }
 
-/// PID that owns the foreground window, if any.
-pub fn foreground_pid() -> Option<u32> {
-    let window = unsafe { GetForegroundWindow() };
-    if window.0.is_null() {
-        return None;
-    }
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
-    (pid != 0).then_some(pid)
-}
-
-/// PIDs with an active render audio session (system sounds PID 0 is ignored).
-pub fn audio_pids() -> Vec<u32> {
-    struct ComGuard;
-    impl Drop for ComGuard {
-        fn drop(&mut self) {
-            unsafe { CoUninitialize() }
-        }
-    }
-    unsafe {
-        if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
-            return Vec::new();
-        }
-    }
-    let _com = ComGuard;
-    let Ok(enumerator): Result<IMMDeviceEnumerator, _> =
-        (unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) })
-    else {
-        return Vec::new();
-    };
-    let Ok(device) = (unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }) else {
-        return Vec::new();
-    };
-    let Ok(manager): Result<IAudioSessionManager2, _> =
-        (unsafe { device.Activate(CLSCTX_ALL, None) })
-    else {
-        return Vec::new();
-    };
-    let Ok(sessions) = (unsafe { manager.GetSessionEnumerator() }) else {
-        return Vec::new();
-    };
-    let Ok(count) = (unsafe { sessions.GetCount() }) else {
-        return Vec::new();
-    };
-    let mut pids = Vec::new();
-    for index in 0..count {
-        let Ok(control) = (unsafe { sessions.GetSession(index) }) else {
-            continue;
-        };
-        let Ok(control) = control.cast::<IAudioSessionControl2>() else {
-            continue;
-        };
-        let active =
-            unsafe { control.GetState() }.is_ok_and(|state| state == AudioSessionStateActive);
-        if active {
-            if let Ok(pid) = unsafe { control.GetProcessId() } {
-                if pid != 0 {
-                    pids.push(pid);
-                }
-            }
-        }
-    }
-    pids
-}
+// Session-0 foreground/audio probing was removed (BUG-010): a
+// LocalSystem service cannot see the interactive session, so those
+// signals now come only from the verified guard-agent SessionContext
+// report; absence is modeled as "unknown", never as "none".
 
 #[cfg(test)]
 mod tests {

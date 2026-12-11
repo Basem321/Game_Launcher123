@@ -10,7 +10,7 @@ use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
 use windows::Win32::System::Variant::{VARIANT, VT_BSTR};
 use windows::Win32::System::Wmi::{
     IWbemContext, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_CREATE_OR_UPDATE,
-    WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE, WBEM_INFINITE,
+    WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE,
 };
 
 struct ComGuard;
@@ -127,10 +127,19 @@ pub fn remove_throttle(policy_name: &str) -> Result<(), String> {
 
     let mut objs = [const { None }; 8];
     let mut returned = 0u32;
+    // BUG-007: bounded waits instead of WBEM_INFINITE — a stalled WMI
+    // provider must surface as a retryable error, not hang rollback
+    // (and the whole engine) forever. WBEM_S_TIMEDOUT is 0x0004_0004.
+    const WBEM_S_TIMEDOUT: i32 = 0x0004_0004;
+    let mut waited_ms = 0u32;
     loop {
         unsafe {
-            let hr = enumerator.Next(WBEM_INFINITE, &mut objs, &mut returned);
+            let hr = enumerator.Next(5_000, &mut objs, &mut returned);
             if hr.is_err() {
+                if hr.0 == WBEM_S_TIMEDOUT && waited_ms < 30_000 {
+                    waited_ms += 5_000;
+                    continue;
+                }
                 return Err(format!("WMI enumerator Next failed: {hr:?}"));
             }
             if returned == 0 {

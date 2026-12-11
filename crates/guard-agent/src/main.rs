@@ -7,6 +7,7 @@ mod library;
 mod nt_path;
 mod pipe_client;
 mod scorer;
+mod scorer_debounce;
 mod session_report;
 mod tray;
 
@@ -19,15 +20,28 @@ use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS
 use windows::Win32::System::Threading::CreateMutexW;
 
 fn main() {
-    let mutex = unsafe { CreateMutexW(None, false, w!("Local\\RadialGuardAgentMutex")) };
-    if let Ok(h) = mutex {
-        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-            unsafe {
-                let _ = CloseHandle(h);
+    // BUG-021: fail closed — a mutex that cannot be created must not
+    // silently allow a second agent. The handle is also kept alive for
+    // the whole process (it was previously dropped at the end of the
+    // `if let`, releasing the mutex immediately).
+    let _mutex_guard =
+        match unsafe { CreateMutexW(None, false, w!("Local\\RadialGuardAgentMutex")) } {
+            Ok(handle) => {
+                if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+                    unsafe {
+                        let _ = CloseHandle(handle);
+                    }
+                    return;
+                }
+                handle
             }
-            return;
-        }
-    }
+            Err(error) => {
+                eprintln!(
+                    "guard-agent: CreateMutexW failed ({error}); refusing to run a duplicate agent"
+                );
+                return;
+            }
+        };
 
     let profile = user_prefs_path()
         .map(|p| load_user_prefs(&p))

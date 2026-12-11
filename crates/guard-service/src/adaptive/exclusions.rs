@@ -211,6 +211,15 @@ pub fn evaluate(
             tcp_only: true,
         });
     }
+    if !signals.session_context_known {
+        // BUG-010: foreground/audio state is unknown (stale/missing agent
+        // report) — the candidate may be throttled but never suspended.
+        return Ok(Permission {
+            throttle: true,
+            suspend: false,
+            tcp_only: false,
+        });
+    }
     if matches_prefix(&stem, SECURITY_TOOL_PREFIXES) {
         return Err(ExclusionReason::SecurityTool);
     }

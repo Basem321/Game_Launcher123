@@ -34,12 +34,12 @@ pub(crate) fn report_due(last: Option<&Context>, current: &Context, since: Durat
     }
 }
 
-/// Reads the session context for one report.
-pub(crate) fn collect() -> Context {
-    (
-        session_context::active_audio_pids(),
-        session_context::foreground_pid(),
-    )
+/// Reads the session context for one report. `None` when the audio
+/// probe itself failed (BUG-027): callers must skip this tick instead
+/// of reporting a fabricated "no audio" change to the service.
+pub(crate) fn collect() -> Option<Context> {
+    let audio = session_context::active_audio_pids()?;
+    Some((audio, session_context::foreground_pid()))
 }
 
 /// Reads the service's authoritative session state.
@@ -61,10 +61,19 @@ pub fn spawn(stop: Arc<AtomicBool>) -> JoinHandle<()> {
         let mut sent_at = Instant::now();
         let mut active = false;
         let mut next_probe = Instant::now();
+        // BUG-027: bound how long a stale "active" belief may persist
+        // when the status probe keeps failing (service unreachable).
+        let mut probe_clean_since: Option<Instant> = None;
         while !stop.load(Ordering::Relaxed) {
             if Instant::now() >= next_probe {
                 if let Some(seen) = session_active() {
                     active = seen;
+                    probe_clean_since = None;
+                } else {
+                    let since = *probe_clean_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() > Duration::from_secs(30) {
+                        active = false;
+                    }
                 }
                 next_probe = Instant::now() + if active { ACTIVE_PROBE } else { IDLE_PROBE };
             }
@@ -78,7 +87,13 @@ pub fn spawn(stop: Arc<AtomicBool>) -> JoinHandle<()> {
                 sleep_interruptible(&stop, IDLE_TICK);
                 continue;
             }
-            let current = collect();
+            // BUG-027: a failed audio probe skips this tick entirely —
+            // the service keeps its last fresh report (5 s expiry)
+            // rather than receiving a fabricated empty one.
+            let Some(current) = collect() else {
+                sleep_interruptible(&stop, TICK);
+                continue;
+            };
             if report_due(last_sent.as_ref(), &current, sent_at.elapsed()) {
                 let request = Request::SessionContext {
                     active_audio_pids: current.0.clone(),

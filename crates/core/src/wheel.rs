@@ -44,6 +44,14 @@ impl WheelGeometry {
         dead_zone: f64,
         outer_radius: f64,
     ) -> i32 {
+        // BUG-050: non-finite geometry is "no hit", never slice 0 via a
+        // NaN comparison + saturating float-to-int cast.
+        if ![px, py, cx, cy, dead_zone, outer_radius]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return -1;
+        }
         let dx = px - cx;
         let dy = py - cy;
         let dist = (dx * dx + dy * dy).sqrt();
@@ -53,10 +61,13 @@ impl WheelGeometry {
         let a = dy.atan2(dx) * 180.0 / PI;
         let slice_span = 360.0 / f64::from(count);
         let mut rel = (a + 90.0 + slice_span * 0.5) % 360.0;
+        if !rel.is_finite() {
+            return -1;
+        }
         if rel < 0.0 {
             rel += 360.0;
         }
-        ((rel / slice_span) as i32) % count
+        ((rel / slice_span) as i32).rem_euclid(count)
     }
 
     pub fn fan_span(child_count: i32) -> f64 {
@@ -65,6 +76,9 @@ impl WheelGeometry {
     }
 
     pub fn fan_child_angle(parent_angle: f64, fan: f64, m: i32, j: i32) -> f64 {
+        if m <= 0 || !parent_angle.is_finite() || !fan.is_finite() {
+            return parent_angle;
+        }
         parent_angle - fan * 0.5 + ((f64::from(j) + 0.5) * fan / f64::from(m))
     }
 
@@ -147,6 +161,13 @@ impl SpinPlanner {
     pub const DEFAULT_FULL_REVOLUTIONS: usize = 2;
 
     pub fn plan_spin(slice_count: usize, target_slice: usize, total_duration: f64) -> SpinPlan {
+        // BUG-050: sanitize duration (NaN/negative/huge) once for every
+        // branch, and use saturating hop arithmetic.
+        let total_duration = if total_duration.is_finite() && total_duration >= 0.0 {
+            total_duration.min(60.0)
+        } else {
+            Self::DEFAULT_DURATION_SECONDS
+        };
         if slice_count == 0 {
             return SpinPlan {
                 target_slice: 0,
@@ -166,9 +187,12 @@ impl SpinPlanner {
             };
         }
         let target = target_slice % slice_count;
-        let mut total_hops = (Self::DEFAULT_FULL_REVOLUTIONS * slice_count) + target + 1;
-        if total_hops < slice_count * 2 {
-            total_hops += slice_count;
+        let mut total_hops = Self::DEFAULT_FULL_REVOLUTIONS
+            .saturating_mul(slice_count)
+            .saturating_add(target)
+            .saturating_add(1);
+        if total_hops < slice_count.saturating_mul(2) {
+            total_hops = total_hops.saturating_add(slice_count);
         }
         let mut raw_weights = Vec::with_capacity(total_hops);
         let mut weight_sum = 0.0;
@@ -209,25 +233,32 @@ impl GameSorter {
         FP: Fn(&str) -> bool,
         FL: Fn(&str) -> Option<i64>,
     {
-        let mut out = items.to_vec();
-        out.sort_by(|a, b| {
-            let ka = a.unique_id.as_deref().or(a.label.as_deref()).unwrap_or("");
-            let kb = b.unique_id.as_deref().or(b.label.as_deref()).unwrap_or("");
-            is_pinned(kb)
-                .cmp(&is_pinned(ka))
-                .then_with(|| {
-                    last_played_ts(kb)
-                        .unwrap_or(i64::MIN)
-                        .cmp(&last_played_ts(ka).unwrap_or(i64::MIN))
-                })
-                .then_with(|| {
-                    a.label
-                        .as_deref()
-                        .unwrap_or("")
-                        .to_lowercase()
-                        .cmp(&b.label.as_deref().unwrap_or("").to_lowercase())
-                })
+        // BUG-050: snapshot closure results once per item. Calling
+        // impure/expensive closures inside the comparator can make
+        // comparisons inconsistent (and is O(n log n) closure calls).
+        let keys: Vec<(bool, i64, String)> = items
+            .iter()
+            .map(|item| {
+                let key = item
+                    .unique_id
+                    .as_deref()
+                    .or(item.label.as_deref())
+                    .unwrap_or("");
+                (
+                    is_pinned(key),
+                    last_played_ts(key).unwrap_or(i64::MIN),
+                    item.label.as_deref().unwrap_or("").to_lowercase(),
+                )
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by(|&a, &b| {
+            keys[b]
+                .0
+                .cmp(&keys[a].0)
+                .then_with(|| keys[b].1.cmp(&keys[a].1))
+                .then_with(|| keys[a].2.cmp(&keys[b].2))
         });
-        out
+        order.into_iter().map(|i| items[i].clone()).collect()
     }
 }

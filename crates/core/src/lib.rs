@@ -2,6 +2,7 @@
 //! No Windows API, registry, or UI framework dependencies are allowed in this crate.
 
 pub mod emulator;
+pub mod group_config;
 pub mod guard;
 pub mod models;
 pub mod naming;

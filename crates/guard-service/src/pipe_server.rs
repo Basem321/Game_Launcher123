@@ -111,8 +111,12 @@ fn handle_client(
         let env = match read_request_frame(&mut stream) {
             Ok(env) => env,
             Err(error) => {
+                // BUG-011: an idle-timeout close is quiet — writing a
+                // spurious BAD_REQUEST frame to a healthy-but-idle
+                // persistent client (and then dropping it) was wrong.
                 if error.kind() != std::io::ErrorKind::UnexpectedEof
                     && error.kind() != std::io::ErrorKind::Interrupted
+                    && error.kind() != std::io::ErrorKind::TimedOut
                 {
                     let _ = write_frame(
                         &mut stream,

@@ -61,7 +61,7 @@ impl SessionSignals {
 }
 
 /// Full per-tick input to the controller.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SessionSignals {
     pub gateway_ms: Option<f64>,
     pub internet_ms: Option<f64>,
@@ -81,6 +81,35 @@ pub struct SessionSignals {
     pub session_started_unix_ms: u64,
     pub protected: ProtectedContext,
     pub processes: Vec<ProcessSample>,
+    /// BUG-010: false when no fresh agent report exists, meaning
+    /// foreground/audio flags are UNKNOWN (not "absent"). Exclusions
+    /// then allow throttling but never suspension. Defaults to true so
+    /// hand-built signals keep their previous meaning; the sampler sets
+    /// it explicitly from report freshness every tick.
+    pub session_context_known: bool,
+}
+
+impl Default for SessionSignals {
+    fn default() -> Self {
+        Self {
+            gateway_ms: None,
+            internet_ms: None,
+            game_ms: None,
+            internet_median_ms: None,
+            gateway_median_ms: None,
+            tunnel_detected: false,
+            route_changed: false,
+            dns_present: false,
+            on_ac_power: false,
+            active_interface: None,
+            game_exe: None,
+            launcher_exe: None,
+            session_started_unix_ms: 0,
+            protected: ProtectedContext::default(),
+            processes: Vec::new(),
+            session_context_known: true,
+        }
+    }
 }
 
 /// Fixed-size rolling window used for medians (last N samples).

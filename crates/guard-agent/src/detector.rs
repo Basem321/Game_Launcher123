@@ -3,6 +3,7 @@
 mod events;
 mod foreground;
 mod runner;
+mod runner_actions;
 mod scoring;
 
 pub use runner::DetectorTask;

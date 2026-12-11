@@ -2,6 +2,7 @@
 
 mod actions;
 mod launcher;
+mod menu;
 mod rollback;
 
 pub(crate) use launcher::close_owned_launcher_ui;
@@ -56,10 +57,14 @@ fn with_tray_state<R>(f: impl FnOnce(&TrayCtx) -> R) -> Option<R> {
 pub fn run_tray(status: Arc<Mutex<AgentStatus>>, profile: String) -> Result<(), String> {
     unsafe {
         let cell = TRAY_STATE.get_or_init(|| Mutex::new(None));
-        *cell.lock().unwrap() = Some((status, profile));
+        *cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((status, profile));
         rollback::refresh_status_from_service();
-        let pending_at_start =
-            with_tray_state(|(st, _)| st.lock().unwrap().rollback_pending).unwrap_or(false);
+        let pending_at_start = with_tray_state(|(st, _)| {
+            st.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .rollback_pending
+        })
+        .unwrap_or(false);
         let hinst: HINSTANCE = GetModuleHandleW(None)
             .map_err(|e| format!("GetModuleHandleW failed: {e}"))?
             .into();
@@ -129,7 +134,7 @@ pub fn run_tray(status: Arc<Mutex<AgentStatus>>, profile: String) -> Result<(), 
         let _ = KillTimer(Some(hwnd), TIMER_STATUS_ICON);
         let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
         if let Some(cell) = TRAY_STATE.get() {
-            *cell.lock().unwrap() = None;
+            *cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         }
     }
     Ok(())
@@ -144,7 +149,7 @@ unsafe extern "system" fn wnd_proc(
     match msg {
         WM_TRAY => {
             if lparam.0 as u32 == WM_RBUTTONUP {
-                show_context_menu(hwnd);
+                menu::show_context_menu(hwnd);
             }
             LRESULT(0)
         }
@@ -156,15 +161,37 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_COMMAND => {
             match wparam.0 & 0xFFFF {
-                CMD_ENABLE => toggle_guard(hwnd, true),
-                CMD_DISABLE => toggle_guard(hwnd, false),
-                CMD_DRY_RUN => actions::show_dry_run(hwnd),
-                CMD_TELEMETRY => actions::show_telemetry(hwnd),
-                CMD_RECOVER => rollback::retry_recovery(hwnd),
+                // BUG-040: pipe round-trips run off the tray UI thread
+                // so the message pump stays responsive; each action is
+                // a bounded one-shot thread.
+                CMD_ENABLE => {
+                    let raw = hwnd.0 as usize;
+                    std::thread::spawn(move || toggle_guard(HWND(raw as *mut _), true));
+                }
+                CMD_DISABLE => {
+                    let raw = hwnd.0 as usize;
+                    std::thread::spawn(move || toggle_guard(HWND(raw as *mut _), false));
+                }
+                CMD_DRY_RUN => {
+                    let raw = hwnd.0 as usize;
+                    std::thread::spawn(move || actions::show_dry_run(HWND(raw as *mut _)));
+                }
+                CMD_TELEMETRY => {
+                    let raw = hwnd.0 as usize;
+                    std::thread::spawn(move || actions::show_telemetry(HWND(raw as *mut _)));
+                }
+                CMD_RECOVER => {
+                    let raw = hwnd.0 as usize;
+                    std::thread::spawn(move || rollback::retry_recovery(HWND(raw as *mut _)));
+                }
                 CMD_OPEN_LAUNCHER => open_launcher(),
                 CMD_EXIT => {
-                    let active =
-                        with_tray_state(|(st, _)| st.lock().unwrap().active).unwrap_or(false);
+                    let active = with_tray_state(|(st, _)| {
+                        st.lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .active
+                    })
+                    .unwrap_or(false);
                     if active {
                         let _ = send_request(Request::Off);
                     }
@@ -175,8 +202,12 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_TIMER => {
-            let pending =
-                with_tray_state(|(st, _)| st.lock().unwrap().rollback_pending).unwrap_or(false);
+            let pending = with_tray_state(|(st, _)| {
+                st.lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .rollback_pending
+            })
+            .unwrap_or(false);
             rollback::update_tray_icon(hwnd, pending);
             LRESULT(0)
         }
@@ -188,69 +219,21 @@ unsafe extern "system" fn wnd_proc(
     }
 }
 
-unsafe fn show_context_menu(hwnd: HWND) {
-    let Ok(menu) = CreatePopupMenu() else { return };
-    rollback::refresh_status_from_service();
-    let (active, game_exe, rollback_pending) = with_tray_state(|(st, _)| {
-        let g = st.lock().unwrap();
-        (g.active, g.game_exe.clone(), g.rollback_pending)
-    })
-    .unwrap_or((false, None, false));
-    rollback::update_tray_icon(hwnd, rollback_pending);
-
-    let label = if rollback_pending {
-        String::from("Radial Guard: ROLLBACK PENDING — recovery required")
-    } else if active {
-        format!(
-            "Radial Guard: ACTIVE ({})",
-            game_exe.unwrap_or_else(|| "manual".into())
-        )
-    } else {
-        String::from("Radial Guard: Idle")
-    };
-    let label_w = to_wide(&label);
-    let _ = AppendMenuW(
-        menu,
-        MF_STRING | MF_GRAYED,
-        CMD_STATUS,
-        PCWSTR(label_w.as_ptr()),
-    );
-    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-    if rollback_pending {
-        let _ = AppendMenuW(menu, MF_STRING, CMD_RECOVER, w!("Retry rollback"));
-    } else if active {
-        let _ = AppendMenuW(menu, MF_STRING, CMD_DISABLE, w!("Disable Guard"));
-    } else {
-        let _ = AppendMenuW(menu, MF_STRING, CMD_ENABLE, w!("Enable Guard (Balanced)"));
-    }
-    let _ = AppendMenuW(menu, MF_STRING, CMD_DRY_RUN, w!("Dry-Run Preview..."));
-    let _ = AppendMenuW(menu, MF_STRING, CMD_TELEMETRY, w!("Network Telemetry..."));
-    let _ = AppendMenuW(
-        menu,
-        MF_STRING,
-        CMD_OPEN_LAUNCHER,
-        w!("Open Radial Launcher (Ctrl+Alt+R)"),
-    );
-    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-    let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, w!("Exit Agent"));
-
-    let mut pt = POINT::default();
-    let _ = GetCursorPos(&mut pt);
-    let _ = SetForegroundWindow(hwnd);
-    let _ = TrackPopupMenu(
-        menu,
-        TPM_LEFTALIGN | TPM_BOTTOMALIGN,
-        pt.x,
-        pt.y,
-        None,
-        hwnd,
-        None,
-    );
-    let _ = DestroyMenu(menu);
-}
-
 fn toggle_guard(hwnd: HWND, enable: bool) {
-    let profile = with_tray_state(|(_, p)| p.clone()).unwrap_or_else(|| String::from("balanced"));
+    // BUG-041: live status profile wins over the startup capture.
+    let profile = with_tray_state(|(st, fallback)| {
+        let current = st
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .profile
+            .clone();
+        if current.trim().is_empty() {
+            fallback.clone()
+        } else {
+            current
+        }
+    })
+    .unwrap_or_else(|| String::from("balanced"));
     let req = if enable {
         Request::GameStarted {
             exe_hint: String::from("manual-tray.exe"),
@@ -262,7 +245,7 @@ fn toggle_guard(hwnd: HWND, enable: bool) {
     match send_request(req) {
         Ok(Response::Ack { message }) => {
             with_tray_state(|(st, _)| {
-                let mut g = st.lock().unwrap();
+                let mut g = st.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 g.active = enable;
                 g.game_exe = enable.then(|| String::from("manual-tray.exe"));
                 g.last_note = Some(message);

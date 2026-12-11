@@ -53,11 +53,92 @@ pub(super) fn update_processes(processes: &mut HashMap<u32, ProcessInfo>, event:
     }
 }
 
+/// Precomputed indexes for anti-cheat relation checks (BUG-048):
+/// built once per evaluation instead of rescanning all processes
+/// (and walking parent chains) for every candidate.
+struct RelationIndex {
+    anti_cheat_dirs: std::collections::HashSet<String>,
+    children: HashMap<u32, Vec<u32>>,
+}
+
+impl RelationIndex {
+    fn build(processes: &HashMap<u32, ProcessInfo>) -> Self {
+        let mut anti_cheat_dirs = std::collections::HashSet::new();
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (pid, process) in processes {
+            if is_anti_cheat(&process.exe_name) {
+                if let Some(dir) = parent_dir(&process.image_path) {
+                    anti_cheat_dirs.insert(dir);
+                }
+            }
+            children.entry(process.parent_pid).or_default().push(*pid);
+        }
+        Self {
+            anti_cheat_dirs,
+            children,
+        }
+    }
+
+    fn anti_cheat_related(
+        &self,
+        candidate_pid: u32,
+        processes: &HashMap<u32, ProcessInfo>,
+    ) -> bool {
+        let Some(candidate) = processes.get(&candidate_pid) else {
+            return false;
+        };
+        if parent_dir(&candidate.image_path).is_some_and(|dir| self.anti_cheat_dirs.contains(&dir))
+        {
+            return true;
+        }
+        // Ancestors of the candidate (bounded walk, max 32).
+        let mut ancestor_pid = candidate.parent_pid;
+        for _ in 0..32 {
+            if ancestor_pid == 0 || ancestor_pid == candidate_pid {
+                break;
+            }
+            match processes.get(&ancestor_pid) {
+                Some(parent) => {
+                    if is_anti_cheat(&parent.exe_name) {
+                        return true;
+                    }
+                    ancestor_pid = parent.parent_pid;
+                }
+                None => break,
+            }
+        }
+        // Descendants via the children index (visited-bounded).
+        let mut stack: Vec<u32> = self
+            .children
+            .get(&candidate_pid)
+            .cloned()
+            .unwrap_or_default();
+        let mut visited = std::collections::HashSet::new();
+        while let Some(pid) = stack.pop() {
+            if !visited.insert(pid) {
+                continue;
+            }
+            if processes
+                .get(&pid)
+                .is_some_and(|p| is_anti_cheat(&p.exe_name))
+            {
+                return true;
+            }
+            if let Some(kids) = self.children.get(&pid) {
+                stack.extend(kids.iter().copied());
+            }
+        }
+        false
+    }
+}
+
 pub(super) fn best_candidate(
     processes: &HashMap<u32, ProcessInfo>,
     known: &KnownGames,
     foreground: Option<(u32, bool)>,
 ) -> Option<(u32, String)> {
+    let relations = RelationIndex::build(processes);
+    let mut graphics_checks = 0usize;
     let mut best: Option<(u32, String, u32)> = None;
     for (pid, process) in processes {
         if *pid <= 4 {
@@ -75,7 +156,7 @@ pub(super) fn best_candidate(
         let mut signals = DetectionSignals {
             in_discovered_library: known
                 .is_discovered_exe(&process.exe_name, Some(&process.image_path)),
-            anti_cheat_active: anti_cheat_related(*pid, processes),
+            anti_cheat_active: relations.anti_cheat_related(*pid, processes),
             fullscreen_d3d: foreground == Some((*pid, true)),
             graphics_dll_loaded: false,
             user_manual_exe: known.is_manual_exe(&process.exe_name),
@@ -85,9 +166,12 @@ pub(super) fn best_candidate(
         if base_score < threshold {
             // Graphics DLL inspection via Toolhelp is opt-in (disabled by default)
             // because it opens a snapshot on the candidate process.
-            if !known.check_graphics_dll || base_score + 1 < threshold {
+            // BUG-048: cap Toolhelp module snapshots per evaluation so a
+            // process-creation flood cannot stall the detector.
+            if !known.check_graphics_dll || base_score + 1 < threshold || graphics_checks >= 8 {
                 continue;
             }
+            graphics_checks += 1;
             signals.graphics_dll_loaded = graphics_dll_loaded(*pid);
         }
         let score = signals.score();
@@ -104,22 +188,6 @@ pub(super) fn best_candidate(
     best.map(|(pid, exe, _)| (pid, exe))
 }
 
-/// Binds an anti-cheat process to the candidate through the same install
-/// folder or the parent/child process tree shared by the kernel events.
-fn anti_cheat_related(candidate_pid: u32, processes: &HashMap<u32, ProcessInfo>) -> bool {
-    let Some(candidate) = processes.get(&candidate_pid) else {
-        return false;
-    };
-    let candidate_dir = parent_dir(&candidate.image_path);
-    processes.iter().any(|(pid, process)| {
-        *pid != candidate_pid
-            && is_anti_cheat(&process.exe_name)
-            && ((candidate_dir.is_some() && candidate_dir == parent_dir(&process.image_path))
-                || is_ancestor(*pid, candidate_pid, processes)
-                || is_ancestor(candidate_pid, *pid, processes))
-    })
-}
-
 fn parent_dir(path: &str) -> Option<String> {
     if path.trim().is_empty() {
         return None;
@@ -127,25 +195,6 @@ fn parent_dir(path: &str) -> Option<String> {
     let normalized = ProtectedList::normalize_path(path);
     let (dir, _) = normalized.rsplit_once('/')?;
     (!dir.is_empty()).then(|| dir.to_owned())
-}
-
-fn is_ancestor(ancestor: u32, descendant: u32, processes: &HashMap<u32, ProcessInfo>) -> bool {
-    let mut current = descendant;
-    // Bounded walk so a corrupt/malformed parent chain cannot loop forever.
-    for _ in 0..32 {
-        let Some(process) = processes.get(&current) else {
-            return false;
-        };
-        let parent = process.parent_pid;
-        if parent == 0 || parent == current {
-            return false;
-        }
-        if parent == ancestor {
-            return true;
-        }
-        current = parent;
-    }
-    false
 }
 
 pub(super) fn foreground_state() -> Option<(u32, bool)> {

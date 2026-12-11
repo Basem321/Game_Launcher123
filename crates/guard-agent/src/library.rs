@@ -9,6 +9,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[path = "library_load.rs"]
+mod load_impl;
+use load_impl::read_capped;
+pub use load_impl::{is_game_guard_enabled, is_tauri_launcher_enabled};
+
 pub const DEFAULT_DETECT_DELAY: Duration = START_DEBOUNCE;
 pub const DEFAULT_RESTORE_DELAY: Duration = STOP_DEBOUNCE;
 
@@ -30,13 +35,6 @@ struct LibraryV2Wrapper {
     schema: u32,
     #[serde(default)]
     games: Vec<DetectedGameEntry>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct LauncherGuardToggle {
-    #[serde(default)]
-    game_guard_enabled: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -79,35 +77,29 @@ impl Default for KnownGames {
 
 impl KnownGames {
     /// Loads `%APPDATA%\RadialLauncher\library.json` and `guard.json` without mutating them.
-    pub fn load_default() -> Self {
-        let Some(dir) = launcher_data_dir() else {
-            return Self::default();
-        };
-        let mut out = Self::from_library_file(&dir.join("library.json"));
-        let prefs = load_user_prefs(&dir.join("guard.json"));
-        out.activation_threshold = prefs.activation_threshold.max(1);
-        out.check_graphics_dll = prefs.check_graphics_dll;
-        for exe in prefs.manual_exes {
-            let norm = ProtectedList::normalize_name(&exe);
-            if !norm.is_empty() {
-                out.manual_exes.insert(norm);
-            }
-        }
-        out
-    }
-
     pub fn from_library_file(path: &Path) -> Self {
-        let Ok(raw) = fs::read_to_string(path) else {
+        let Some(raw) = read_capped(path) else {
             return Self::default();
         };
         Self::from_library_json(&raw)
     }
 
     pub fn from_library_json(raw: &str) -> Self {
-        let entries = if raw.trim_start().starts_with('{') {
-            serde_json::from_str::<LibraryV2Wrapper>(raw)
-                .map(|w| if w.schema == 2 { w.games } else { Vec::new() })
-                .unwrap_or_default()
+        let entries = if raw.trim_start_matches('\u{feff}').starts_with('{') {
+            match serde_json::from_str::<LibraryV2Wrapper>(raw) {
+                Ok(w) if w.schema == 2 => w.games,
+                Ok(w) => {
+                    eprintln!(
+                        "guard-agent: library.json schema {} is not supported (expected 2); treating library as empty",
+                        w.schema
+                    );
+                    Vec::new()
+                }
+                Err(error) => {
+                    eprintln!("guard-agent: library.json could not be parsed ({error}); treating as empty");
+                    Vec::new()
+                }
+            }
         } else {
             serde_json::from_str::<Vec<DetectedGameEntry>>(raw).unwrap_or_default()
         };
@@ -116,14 +108,19 @@ impl KnownGames {
         }
         let mut out = Self::default();
         for entry in entries {
-            let url_shortcut = entry
-                .source
-                .as_deref()
-                .is_some_and(|source| source.eq_ignore_ascii_case("FolderScan"))
-                && entry
-                    .launch_target
-                    .as_deref()
-                    .is_some_and(|target| target.contains("://"));
+            // BUG-047: internet-shortcut entries (any source) carry the
+            // browser/launcher icon exe in ExePath — never a game exe.
+            let url_shortcut = entry.launch_target.as_deref().is_some_and(|target| {
+                let lower = target.to_ascii_lowercase();
+                lower.contains("://")
+                    && (entry
+                        .source
+                        .as_deref()
+                        .is_some_and(|source| source.eq_ignore_ascii_case("FolderScan"))
+                        || lower.starts_with("http://")
+                        || lower.starts_with("https://")
+                        || lower.starts_with("file://"))
+            });
             let exe_path = (!url_shortcut)
                 .then_some(entry.exe_path.as_deref())
                 .flatten();
@@ -168,8 +165,7 @@ impl KnownGames {
 }
 
 pub fn load_user_prefs(path: &Path) -> UserGuardPrefs {
-    fs::read_to_string(path)
-        .ok()
+    read_capped(path)
         .and_then(|s| serde_json::from_str::<UserGuardPrefs>(&s).ok())
         .unwrap_or_default()
 }
@@ -200,7 +196,7 @@ pub fn profile_delays(profile: &str) -> (Duration, Duration) {
 
 fn profile_delays_from_file(path: &Path, profile: &str) -> (Duration, Duration) {
     let defaults = (DEFAULT_DETECT_DELAY, DEFAULT_RESTORE_DELAY);
-    let Ok(raw) = fs::read_to_string(path) else {
+    let Some(raw) = read_capped(path) else {
         return defaults;
     };
     let Ok(profiles) = serde_json::from_str::<GuardProfiles>(&raw) else {
@@ -226,32 +222,6 @@ pub fn guard_data_dir() -> Option<PathBuf> {
                 .or_else(|| Some(PathBuf::from(r"C:\ProgramData")))
                 .map(|p| p.join("RadialGuard"))
         })
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-struct FeaturesToggle {
-    use_tauri_launcher: bool,
-}
-
-pub fn is_tauri_launcher_enabled() -> bool {
-    let Some(dir) = launcher_data_dir() else {
-        return false;
-    };
-    fs::read_to_string(dir.join("features.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_str::<FeaturesToggle>(&raw).ok())
-        .is_some_and(|f| f.use_tauri_launcher)
-}
-
-pub fn is_game_guard_enabled() -> bool {
-    let Some(dir) = launcher_data_dir() else {
-        return false;
-    };
-    fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_str::<LauncherGuardToggle>(&raw).ok())
-        .is_some_and(|cfg| cfg.game_guard_enabled)
 }
 
 fn extract_exe_name(path_or_uri: &str) -> Option<String> {
