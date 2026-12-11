@@ -2410,9 +2410,18 @@ cargo build --workspace --release
   `node --check` لكل ملفات واجهة JS (عدا hls المُصغّر) ناجح ·
   فحص AST لكل ‏32 ملف PowerShell ناجح ·
   `cargo audit`/`cargo deny`: **غير متاحين** (`no such command`) — لم يُدَّعَ أي مرور.
+### 12.5 عيب CSP عند الإقلاع (بلاغ مستخدم — مودال إعدادات فارغ فوق التطبيق)
+
+- **العَرَض:** عند فتح ‏`GameLauncher-Test.exe` (بناء 9864c90) ظهر مودال بعنوان "Settings" الافتراضي وجسم فارغ فور الإقلاع.
+- **السبب الجذري (من لوجات WebView2 الفعلية عبر CDP):** ‏CSP الدفعة B وضع ‏`sha256-…` داخل `style-src` بجانب `'unsafe-inline'` — وChromium يتجاهل `'unsafe-inline'` عند وجود hash أو nonce، فحُظرت كل سمات `style=` بما فيها `display:none` على `#modalOverlay` و`#itemMenu` ولوحة Guard وعناصر hero الثابتة. الـoverlay (CSS ‏`display:grid` افتراضيًا) ظهر فارغًا فوق الواجهة من أول إطار. كما كان `connect-src` بلا `http://ipc.localhost` أصلًا منذ الـbaseline فكل invoke كان يسقط لاحتياطي postMessage مع انتهاكات CSP.
+- **الإصلاح:** ‏`style-src 'self' 'unsafe-inline'` (إزالة الـhash؛ ‏`script-src` ما زال مقفلًا بهاش hero)، وإضافة `http://ipc.localhost` إلى `connect-src` (متطلب Tauri الموثق)، ونقل حالات الإخفاء الثابتة في `hero.html` الخمس من سمات `style=` إلى قواعد CSS (الـJS يبدّلها أصلًا عبر CSSOM فلا سلوك يتغير). أُضيف اختبار انحدار `csp_allows_inline_styles_and_tauri_ipc_origin` يمنع عودة hash+unsafe-inline معًا ويشترط أصل IPC.
+- **التحقق الحي (CDP على WebView2، ‏Node client):** ‏`overlayDisplay=none` عند الإقلاع · فتح الإعدادات يعطي عنوان "Launcher Settings" وجسم 5018 حرفًا · ‏`get_features`/`get_launcher_settings` ناجحان بلا fallback · أمر ‏`plugin:fs|…` مرفوض بـACL · إطلاق مسار اعتباطي مرفوض بربط السجل · **صفر انتهاكات CSP وصفر أخطاء كونسول** (كانت 5+ انتهاكات). أُعيد بناء ‏`GameLauncher-Test.exe` من نفس الفرع بعد الإصلاح.
+- **درس إجرائي:** فحوص العملية الحية السابقة اكتفت بعنوان النافذة؛ التحقق البصري/الكونسول كان سيلتقط هذا فورًا. ‏BUG-103 يبقى FIXED مع هذا التصحيح (تقييد script-src/object/base كما هو؛ حماية style-elements بالهاش استُبدلت بضرورة تشغيلية موثقة أعلاه).
+
 - **حدود صريحة:** لم يُشغَّل ‏Setup.exe فعليًا ولم تُجرَّب ترقية/إزالة حية، ولم يُختبر تعليق WMI حي،
   ولم تُقاس أزمنة SCM تحت التعليق — وُسمت بالنجمة (*) أعلاه وتحتاج بيئة VM للتأكيد النهائي.
   لم تُمسّ بيانات مستخدم حقيقية ولا سجل نظام فعلي أثناء الاختبارات (أدلة مؤقتة تحت artifacts فقط).
+  (تصحيح لاحق موثق في §12.5: عيب CSP من دفعة B كان يُظهر مودال الإعدادات فارغًا عند الإقلاع — أُصلح وتُحقق منه حيًا عبر CDP.)
 
 ---
 

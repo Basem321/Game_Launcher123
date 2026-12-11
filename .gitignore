@@ -6,6 +6,7 @@ publish/
 target/
 dist/
 RadialLauncher.exe
+/GameLauncher-Test.exe
 *.pdb
 crates/launcher-ui/gen/
 # tauri-build autogenerates per-command permission files from

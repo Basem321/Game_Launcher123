@@ -190,3 +190,48 @@ fn handler_manifest_and_js_allowlist_agree() {
         "hero_adapter.js allowlist drifted from APP_COMMANDS"
     );
 }
+
+/// CSP regression (found live via WebView2 console): a `sha256-`
+/// hash in `style-src` makes Chromium ignore `'unsafe-inline'`, so
+/// every inline `style=` attribute is blocked — including
+/// `display:none` on the settings modal overlay, which then renders
+/// empty on top of the app at startup. The app legitimately relies
+/// on inline style attributes (generated markup), so `style-src`
+/// must carry `'unsafe-inline'` WITHOUT a hash. `script-src` keeps
+/// its hero hash, and `connect-src` must allow Tauri's IPC origin
+/// (`http://ipc.localhost`, the Windows custom-protocol endpoint)
+/// or every invoke falls back with CSP violations.
+#[test]
+fn csp_allows_inline_styles_and_tauri_ipc_origin() {
+    let conf: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(manifest_dir().join("tauri.conf.json")).unwrap(),
+    )
+    .expect("tauri.conf.json must parse");
+    let csp = conf["app"]["security"]["csp"].as_str().expect("csp string");
+    let directive = |name: &str| -> String {
+        csp.split(';')
+            .map(str::trim)
+            .find(|d| d.split_whitespace().next() == Some(name))
+            .unwrap_or_else(|| panic!("CSP must contain {name}"))
+            .to_owned()
+    };
+    let style_src = directive("style-src");
+    assert!(
+        style_src.contains("'unsafe-inline'"),
+        "style-src must allow inline styles the app generates: {style_src}"
+    );
+    assert!(
+        !style_src.contains("sha256-"),
+        "style-src hash makes Chromium ignore 'unsafe-inline' and blocks display:none overlays: {style_src}"
+    );
+    let connect_src = directive("connect-src");
+    assert!(
+        connect_src.contains("http://ipc.localhost"),
+        "connect-src must allow the Tauri IPC origin: {connect_src}"
+    );
+    let script_src = directive("script-src");
+    assert!(
+        script_src.contains("'sha256-"),
+        "script-src must keep the hero inline-script hash: {script_src}"
+    );
+}
