@@ -44,7 +44,9 @@ fn run(
     stop_event: HANDLE,
 ) {
     let (sid, install_dir, log_path) = {
-        let state = engine.lock().unwrap();
+        let state = engine
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         (
             state.cfg.allowed_user_sid.clone(),
             state.cfg.install_dir.clone(),

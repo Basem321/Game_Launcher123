@@ -1,4 +1,4 @@
-﻿use super::*;
+use super::*;
 
 impl GuardEngine {
     pub(super) fn on_game_stopped(&mut self) -> Response {
@@ -33,7 +33,10 @@ impl GuardEngine {
             };
         }
         let errs = self.rollback_active();
-        *self.active_game_exe.lock().unwrap() = None;
+        *self
+            .active_game_exe
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         if errs.is_empty() {
             Response::Ack {
                 message: "Guard stopped and all changes rolled back".into(),

@@ -1,4 +1,4 @@
-﻿use super::apply_guard::{apply_with_immediate_rollback, ApplyFailure};
+use super::apply_guard::{apply_with_immediate_rollback, ApplyFailure};
 use super::*;
 
 impl GuardEngine {
@@ -87,7 +87,10 @@ impl GuardEngine {
             {
                 self.active_journal = Some(journal);
                 let errors = self.rollback_active();
-                *self.active_game_exe.lock().unwrap() = None;
+                *self
+                    .active_game_exe
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
                 return if errors.is_empty() {
                     Response::Ack {
                         message: "Guard activation cancelled by Off; changes rolled back".into(),
@@ -253,9 +256,15 @@ impl GuardEngine {
                 .swap(false, std::sync::atomic::Ordering::AcqRel)
             {
                 self.active_journal = Some(journal);
-                *self.active_game_exe.lock().unwrap() = Some(exe_hint.clone());
+                *self
+                    .active_game_exe
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(exe_hint.clone());
                 let errors = self.rollback_active();
-                *self.active_game_exe.lock().unwrap() = None;
+                *self
+                    .active_game_exe
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
                 return if errors.is_empty() {
                     Response::Ack {
                         message: "Guard activation cancelled by Off; changes rolled back".into(),
@@ -270,7 +279,10 @@ impl GuardEngine {
         }
 
         let applied = journal.changes.len();
-        *self.active_game_exe.lock().unwrap() = Some(journal.game.exe.clone());
+        *self
+            .active_game_exe
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(journal.game.exe.clone());
         self.active_journal = Some(journal);
         self.agent_last_seen = Some(Instant::now());
         self.session_started = Some(Instant::now());

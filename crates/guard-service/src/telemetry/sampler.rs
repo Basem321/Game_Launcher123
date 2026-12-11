@@ -55,7 +55,9 @@ pub(super) fn run_sampler(
         }
 
         let drained: HashMap<u32, NetBytes> = {
-            let mut guard = byte_map.lock().unwrap();
+            let mut guard = byte_map
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             std::mem::take(&mut *guard)
         };
         // BUG-015: measure the real drain interval — ticks stretch
@@ -172,7 +174,10 @@ pub(super) fn run_sampler(
             })
             .collect();
 
-        let game_exe = active_game_exe.lock().unwrap().clone();
+        let game_exe = active_game_exe
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         let analysis_rows: Vec<(u32, String, u64, u64)> = status
             .iter()
             .map(|row| (row.pid, row.exe.clone(), row.rx_bps, row.tx_bps))
@@ -203,7 +208,9 @@ pub(super) fn run_sampler(
             session_context_known,
         };
 
-        let mut snap = snapshot.lock().unwrap();
+        let mut snap = snapshot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         snap.per_process_bps = status;
         snap.ping_ms = internet_ms;
         snap.baseline_ping_ms = session_baseline;

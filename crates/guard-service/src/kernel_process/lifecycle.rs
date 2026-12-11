@@ -151,10 +151,14 @@ fn run_worker(
                         active_session = Some(session);
                         next_retry_at = None;
                         retry_secs = ETW_RETRY_MIN_SECS;
-                        *etw_error.lock().unwrap() = None;
+                        *etw_error
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
                     }
                     Err(err) => {
-                        *etw_error.lock().unwrap() = Some(err);
+                        *etw_error
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(err);
                         next_retry_at = Some(Instant::now() + Duration::from_secs(retry_secs));
                         retry_secs = next_etw_retry_secs(retry_secs);
                     }
@@ -163,7 +167,9 @@ fn run_worker(
         } else {
             next_retry_at = None;
             retry_secs = ETW_RETRY_MIN_SECS;
-            *etw_error.lock().unwrap() = None;
+            *etw_error
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
             if let Some(session) = active_session.take() {
                 session.stop();
                 log_msg(

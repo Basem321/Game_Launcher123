@@ -135,7 +135,10 @@ impl GuardEngine {
                     &self.paths.log_file,
                     &format!("SESSION TTL reached ({session_ms} ms); forcing rollback"),
                 );
-                *self.active_game_exe.lock().unwrap() = None;
+                *self
+                    .active_game_exe
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
                 return self.rollback_active();
             }
         }
@@ -166,7 +169,10 @@ impl GuardEngine {
         ) {
             return Vec::new();
         }
-        *self.active_game_exe.lock().unwrap() = None;
+        *self
+            .active_game_exe
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         self.rollback_active()
     }
 

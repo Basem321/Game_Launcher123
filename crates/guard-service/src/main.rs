@@ -98,7 +98,9 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
 
     let engine = Arc::new(Mutex::new(GuardEngine::init_and_recover()));
     let (log_path, active_game_exe, off_signal, ping_target, game_ping_target) = {
-        let g = engine.lock().unwrap();
+        let g = engine
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         (
             g.paths.log_file.clone(),
             g.active_game_exe_shared(),
@@ -109,7 +111,10 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     if unsafe { WaitForSingleObject(stop_event, 0) }.0 == WAIT_OBJECT_0.0 {
-        let errs = engine.lock().unwrap().rollback_for_service_stop();
+        let errs = engine
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .rollback_for_service_stop();
         if !errs.is_empty() {
             log_msg(
                 &log_path,
@@ -150,7 +155,10 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
         game_ping_target,
         Arc::clone(&session_feed),
     );
-    engine.lock().unwrap().set_telemetry(telem.control());
+    engine
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .set_telemetry(telem.control());
     let etw_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let event_hub = EventHub::default();
     let kernel_process =
@@ -172,7 +180,9 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
                 break;
             }
             let errors = {
-                let mut engine = watchdog_engine.lock().unwrap();
+                let mut engine = watchdog_engine
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 engine.adaptive_tick();
                 engine.rollback_after_agent_disconnect()
             };
@@ -224,7 +234,10 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     // not depend on them (it only signals telemetry off), and guaranteeing
     // it runs even if a later stop hangs preserves recovery.
     report_stop_pending(2);
-    let errs = engine.lock().unwrap().rollback_for_service_stop();
+    let errs = engine
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .rollback_for_service_stop();
     if !errs.is_empty() {
         log_msg(
             &log_path,

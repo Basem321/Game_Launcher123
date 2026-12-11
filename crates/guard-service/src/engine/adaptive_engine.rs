@@ -72,7 +72,11 @@ impl GuardEngine {
         let Some(telemetry) = &self.telemetry else {
             return;
         };
-        let snapshot = telemetry.snapshot.lock().unwrap().clone();
+        let snapshot = telemetry
+            .snapshot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         let mut signals = snapshot.adaptive;
         let Some(journal) = &self.active_journal else {
             return;

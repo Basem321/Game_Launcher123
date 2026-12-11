@@ -1,4 +1,4 @@
-﻿//! Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback.
+//! Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback.
 
 mod adaptive_actuate;
 mod adaptive_engine;
@@ -160,7 +160,10 @@ impl GuardEngine {
             );
             self.active_journal = Some(journal);
             let errs = self.rollback_active();
-            *self.active_game_exe.lock().unwrap() = None;
+            *self
+                .active_game_exe
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
             if !errs.is_empty() {
                 log_msg(
                     &self.paths.log_file,
@@ -207,7 +210,10 @@ impl GuardEngine {
             };
         };
         telem.request_metrics();
-        let snap = telem.snapshot.lock().unwrap();
+        let snap = telem
+            .snapshot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         Response::Metrics {
             per_process_bps: snap.per_process_bps.clone(),
             ping_ms: snap.ping_ms,

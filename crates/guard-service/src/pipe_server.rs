@@ -1,4 +1,4 @@
-﻿//! Named Pipe server with SDDL SID DACL, overlapped stop wakeup, and client path validation.
+//! Named Pipe server with SDDL SID DACL, overlapped stop wakeup, and client path validation.
 
 use crate::engine::{status_response_from_disk, GuardEngine};
 use crate::paths::log_msg;
@@ -30,7 +30,9 @@ pub fn run_pipe_loop(
     session_feed: Arc<crate::session_feed::SessionFeed>,
 ) {
     let (sddl, log_path, status) = {
-        let guard = engine.lock().unwrap();
+        let guard = engine
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         (
             build_user_pipe_sddl(guard.cfg.allowed_user_sid.as_deref()),
             guard.paths.log_file.clone(),
@@ -78,7 +80,9 @@ fn handle_client(
     session_feed: &Arc<crate::session_feed::SessionFeed>,
 ) {
     let (install_dir, log_path) = {
-        let guard = engine.lock().unwrap();
+        let guard = engine
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         (guard.cfg.install_dir.clone(), guard.paths.log_file.clone())
     };
 
@@ -141,7 +145,11 @@ fn handle_client(
             }
         } else if matches!(&env.kind, Request::Status) {
             let mut warnings = status.warnings.to_vec();
-            if let Some(err) = etw_error.lock().unwrap().as_ref() {
+            if let Some(err) = etw_error
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_ref()
+            {
                 warnings.push(err.clone());
             }
             match engine.try_lock() {
@@ -160,7 +168,10 @@ fn handle_client(
             }
         } else if matches!(&env.kind, Request::Off) {
             off_signal.store(true, Ordering::Release);
-            engine.lock().unwrap().handle(env.kind)
+            engine
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .handle(env.kind)
         } else if let Request::SessionContext {
             active_audio_pids,
             foreground_pid,
@@ -175,7 +186,10 @@ fn handle_client(
             )
         } else if request_requires_elevation(&env.kind) {
             match client_is_elevated(client_pid) {
-                Ok(true) => engine.lock().unwrap().handle(env.kind),
+                Ok(true) => engine
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .handle(env.kind),
                 Ok(false) => Response::Error {
                     code: "ADMIN_REQUIRED".into(),
                     msg: "RecoverForceClear requires an elevated administrator client".into(),
@@ -186,7 +200,10 @@ fn handle_client(
                 },
             }
         } else {
-            engine.lock().unwrap().handle(env.kind)
+            engine
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .handle(env.kind)
         };
         if write_frame(&mut stream, &resp).is_err() {
             break;

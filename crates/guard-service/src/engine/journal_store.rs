@@ -24,7 +24,10 @@ impl GuardEngine {
                 );
                 self.active_journal = Some(journal);
                 let errs = self.rollback_active();
-                *self.active_game_exe.lock().unwrap() = None;
+                *self
+                    .active_game_exe
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
                 if !errs.is_empty() {
                     log_msg(
                         &self.paths.log_file,
