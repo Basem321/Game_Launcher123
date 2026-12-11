@@ -103,10 +103,9 @@ pub fn export_settings_file(
         features: features.clone(),
     };
     let json = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    fs::write(dest, json).map_err(|e| e.to_string())
+    // BUG-090/088: atomic replace through the shared store (dest
+    // restriction itself is enforced in Batch B).
+    crate::json_store::write_atomic(dest, json.as_bytes())
 }
 
 pub fn import_settings_file(src: &Path, enabled: bool) -> Result<FeaturesConfig, String> {

@@ -4,7 +4,6 @@ use radial_media::cache::MediaPaths;
 use radial_media::models::UreqTransport;
 use radial_media::resolver::MediaResolver;
 use radial_media::time::SystemClock;
-use std::collections::HashMap;
 
 pub(super) fn set_media_credentials_sync(
     igdb_client_id: String,
@@ -14,71 +13,67 @@ pub(super) fn set_media_credentials_sync(
     clear_sgdb: bool,
 ) -> Result<(), String> {
     let path = data_dir().join("settings.json");
-    let mut value = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .filter(serde_json::Value::is_object)
-        .unwrap_or_else(|| serde_json::json!({}));
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| "settings.json root must be an object".to_owned())?;
-
-    if clear_igdb {
-        object.remove("IgdbClientId");
-        object.remove("IgdbClientSecretEncrypted");
-        object.remove("IgdbClientSecret");
-        object.insert(
-            "IgdbCredentialsConfigured".into(),
-            serde_json::Value::Bool(false),
-        );
-    } else {
-        let id = igdb_client_id.trim();
-        let secret = igdb_client_secret.trim();
-        if !id.is_empty() {
-            object.insert("IgdbClientId".into(), serde_json::json!(id));
-        }
-        if !secret.is_empty() {
-            let encrypted = protect_dpapi(secret)
-                .ok_or_else(|| "Windows could not protect the IGDB credential".to_owned())?;
-            object.insert(
-                "IgdbClientSecretEncrypted".into(),
-                serde_json::json!(encrypted),
-            );
+    // BUG-090: locked atomic read-modify-write; corrupt settings refuse
+    // the update (preserved) instead of being reset and losing every
+    // stored credential, including the DPAPI blobs in this same file.
+    crate::json_store::update_json_object(&path, |object| {
+        if clear_igdb {
+            object.remove("IgdbClientId");
+            object.remove("IgdbClientSecretEncrypted");
             object.remove("IgdbClientSecret");
             object.insert(
                 "IgdbCredentialsConfigured".into(),
-                serde_json::Value::Bool(true),
+                serde_json::Value::Bool(false),
             );
+        } else {
+            let id = igdb_client_id.trim();
+            let secret = igdb_client_secret.trim();
+            if !id.is_empty() {
+                object.insert("IgdbClientId".into(), serde_json::json!(id));
+            }
+            if !secret.is_empty() {
+                let encrypted = protect_dpapi(secret)
+                    .ok_or_else(|| "Windows could not protect the IGDB credential".to_owned())?;
+                object.insert(
+                    "IgdbClientSecretEncrypted".into(),
+                    serde_json::json!(encrypted),
+                );
+                object.remove("IgdbClientSecret");
+                object.insert(
+                    "IgdbCredentialsConfigured".into(),
+                    serde_json::Value::Bool(true),
+                );
+            }
         }
-    }
 
-    if clear_sgdb {
-        object.remove("SteamGridDbApiKeyEncrypted");
-        object.remove("SteamGridDbApiKey");
-        object.insert(
-            "SteamGridDbKeyConfigured".into(),
-            serde_json::Value::Bool(false),
-        );
-    } else {
-        let key = steam_grid_db_api_key.trim();
-        if !key.is_empty() {
-            let encrypted = protect_dpapi(key)
-                .ok_or_else(|| "Windows could not protect the SteamGridDB credential".to_owned())?;
-            object.insert(
-                "SteamGridDbApiKeyEncrypted".into(),
-                serde_json::json!(encrypted),
-            );
+        if clear_sgdb {
+            object.remove("SteamGridDbApiKeyEncrypted");
             object.remove("SteamGridDbApiKey");
             object.insert(
                 "SteamGridDbKeyConfigured".into(),
-                serde_json::Value::Bool(true),
+                serde_json::Value::Bool(false),
             );
+        } else {
+            let key = steam_grid_db_api_key.trim();
+            if !key.is_empty() {
+                let encrypted = protect_dpapi(key).ok_or_else(|| {
+                    "Windows could not protect the SteamGridDB credential".to_owned()
+                })?;
+                object.insert(
+                    "SteamGridDbApiKeyEncrypted".into(),
+                    serde_json::json!(encrypted),
+                );
+                object.remove("SteamGridDbApiKey");
+                object.insert(
+                    "SteamGridDbKeyConfigured".into(),
+                    serde_json::Value::Bool(true),
+                );
+            }
         }
-    }
 
-    std::fs::create_dir_all(data_dir()).map_err(|error| error.to_string())?;
-    let json = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?;
-    std::fs::write(path, json).map_err(|error| error.to_string())
+        Ok(())
+    })?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -106,37 +101,42 @@ pub(super) fn save_game_override_sync(
         });
     }
     let path = data_dir().join("overrides.json");
-    let mut overrides: HashMap<String, serde_json::Value> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
-    let entry = overrides
-        .entry(unique_id.clone())
-        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-    if let Some(old_app_id) = entry.as_str().map(str::to_owned) {
-        *entry = serde_json::json!({ "AppId": old_app_id });
-    }
-    let object = entry
-        .as_object_mut()
-        .ok_or_else(|| "override entry must be an object or legacy app ID".to_owned())?;
-    object.insert("DisplayName".to_owned(), serde_json::json!(title.trim()));
-    match provider.as_str() {
-        "steam" => {
-            object.insert("AppId".to_owned(), serde_json::json!(match_id));
-            object.remove("IgdbGameId");
-            object.remove("SteamGridDbGameId");
+    // BUG-090: locked atomic update; corrupt overrides are preserved and
+    // refused instead of being reset (which lost every Fix-Match entry).
+    let title_owned = title.trim().to_owned();
+    let provider_owned = provider.clone();
+    let match_owned = match_id.to_owned();
+    let uid_owned = unique_id.clone();
+    crate::json_store::update_json_object(&path, |overrides| {
+        let entry = overrides
+            .entry(uid_owned.clone())
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        if let Some(old_app_id) = entry.as_str().map(str::to_owned) {
+            *entry = serde_json::json!({ "AppId": old_app_id });
         }
-        "igdb" => {
-            object.insert("IgdbGameId".to_owned(), serde_json::json!(match_id));
+        let object = entry
+            .as_object_mut()
+            .ok_or_else(|| "override entry must be an object or legacy app ID".to_owned())?;
+        object.insert("DisplayName".to_owned(), serde_json::json!(title_owned));
+        match provider_owned.as_str() {
+            "steam" => {
+                object.insert("AppId".to_owned(), serde_json::json!(match_owned));
+                object.remove("IgdbGameId");
+                object.remove("SteamGridDbGameId");
+            }
+            "igdb" => {
+                object.insert("IgdbGameId".to_owned(), serde_json::json!(match_owned));
+            }
+            "steamgriddb" | "sgdb" => {
+                object.insert(
+                    "SteamGridDbGameId".to_owned(),
+                    serde_json::json!(match_owned),
+                );
+            }
+            _ => unreachable!(),
         }
-        "steamgriddb" | "sgdb" => {
-            object.insert("SteamGridDbGameId".to_owned(), serde_json::json!(match_id));
-        }
-        _ => unreachable!(),
-    }
-    let json = serde_json::to_string_pretty(&overrides).map_err(|error| error.to_string())?;
-    std::fs::create_dir_all(data_dir()).map_err(|error| error.to_string())?;
-    std::fs::write(path, json).map_err(|error| error.to_string())?;
+        Ok(())
+    })?;
 
     let cache_key = unique_id.trim();
     let clock = SystemClock;

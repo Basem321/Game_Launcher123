@@ -98,19 +98,12 @@ fn save_guard_profile_to(path: &Path, profile: &str) -> Result<String, String> {
     if !matches!(trimmed.as_str(), "balanced" | "aggressive") {
         return Err("profile must be 'balanced' or 'aggressive'".to_owned());
     }
-    let mut root = fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .filter(serde_json::Value::is_object)
-        .unwrap_or_else(|| serde_json::json!({}));
-    if let Some(obj) = root.as_object_mut() {
+    // BUG-090: locked atomic update preserving unknown guard.json fields
+    // (manual_exes, thresholds) and refusing to overwrite corruption.
+    crate::json_store::update_json_object(path, |obj| {
         obj.insert("profile".into(), serde_json::Value::String(trimmed.clone()));
-    }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let json = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| e.to_string())?;
+        Ok(())
+    })?;
     Ok(trimmed)
 }
 

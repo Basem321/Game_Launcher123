@@ -192,25 +192,37 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
         etw_error,
         session_feed,
     );
+    // BUG-002: report StopPending FIRST, before any join. The previous
+    // order reported it only after unbounded joins, so SCM could declare
+    // the service hung (and kill it mid-rollback) before ever learning a
+    // stop was in progress. A status-report failure must never skip the
+    // rollback, so it is logged instead of propagated with `?`.
+    let report_stop_pending = |checkpoint: u32| {
+        if let Err(e) = status_handle.set_service_status(ServiceStatus {
+            service_type: ServiceType::OWN_PROCESS,
+            current_state: ServiceState::StopPending,
+            controls_accepted: ServiceControlAccept::empty(),
+            exit_code: ServiceExitCode::Win32(0),
+            checkpoint,
+            wait_hint: Duration::from_secs(30),
+            process_id: None,
+        }) {
+            log_msg(
+                &log_path,
+                &format!("failed to report StopPending (checkpoint {checkpoint}): {e}"),
+            );
+        }
+    };
+    report_stop_pending(1);
+
     watchdog_stop.store(true, Ordering::Relaxed);
-    let _ = watchdog.join();
-    let _ = events_pipe_handle.join();
-    telem.stop();
-    kernel_process.stop();
+    join_with_timeout(watchdog, Duration::from_secs(10));
+    join_with_timeout(events_pipe_handle, Duration::from_secs(10));
 
-    // Report StopPending while rollback runs; SCM otherwise assumes the stop
-    // is hung once the default wait hint expires.
-    status_handle.set_service_status(ServiceStatus {
-        service_type: ServiceType::OWN_PROCESS,
-        current_state: ServiceState::StopPending,
-        controls_accepted: ServiceControlAccept::empty(),
-        exit_code: ServiceExitCode::Win32(0),
-        checkpoint: 2,
-        wait_hint: Duration::from_secs(30),
-        process_id: None,
-    })?;
-
-    // Ensure any active session is cleanly rolled back on service stop/shutdown.
+    // Roll back BEFORE stopping telemetry/kernel-process: rollback does
+    // not depend on them (it only signals telemetry off), and guaranteeing
+    // it runs even if a later stop hangs preserves recovery.
+    report_stop_pending(2);
     let errs = engine.lock().unwrap().rollback_for_service_stop();
     if !errs.is_empty() {
         log_msg(
@@ -218,6 +230,8 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
             &format!("Stop rollback errors: {}", errs.join("; ")),
         );
     }
+    telem.stop();
+    kernel_process.stop();
     log_msg(&log_path, "RadialGuard service STOPPED");
 
     unsafe {
@@ -234,4 +248,17 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
         process_id: None,
     })?;
     Ok(())
+}
+
+/// Joins a thread with an upper bound (BUG-002). On timeout the handle is
+/// dropped and shutdown proceeds; the process is exiting regardless, and
+/// the on-disk journal preserves any recovery still needed.
+fn join_with_timeout(handle: thread::JoinHandle<()>, timeout: Duration) {
+    let deadline = std::time::Instant::now() + timeout;
+    while !handle.is_finished() && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
+    if handle.is_finished() {
+        let _ = handle.join();
+    }
 }

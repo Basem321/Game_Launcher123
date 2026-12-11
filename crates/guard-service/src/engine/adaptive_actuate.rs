@@ -159,13 +159,17 @@ impl GuardEngine {
                     if let Some(mut journal) = self.active_journal.clone() {
                         if journal.changes.last() == Some(&change) {
                             journal.changes.pop();
-                            if let Err(error) = self.persist_journal(&journal) {
-                                log_msg(
+                            // Only drop the in-memory entry once the
+                            // cleaned journal is durably persisted; on
+                            // persist failure keep it so session-end
+                            // rollback (idempotent restore) can retry.
+                            match self.persist_journal(&journal) {
+                                Ok(()) => self.active_journal = Some(journal),
+                                Err(error) => log_msg(
                                     &self.paths.log_file,
                                     &format!("adaptive journal cleanup failed: {error}"),
-                                );
+                                ),
                             }
-                            self.active_journal = Some(journal);
                         }
                     }
                 }
@@ -202,11 +206,15 @@ impl GuardEngine {
             if index < journal.changes.len() {
                 journal.changes.remove(index);
             }
+            // BUG-004: report failure (and keep the in-memory entry) when
+            // the cleaned journal cannot be persisted, so callers do not
+            // claim a restore whose journal cleanup silently diverged.
             if let Err(error) = self.persist_journal(&journal) {
                 log_msg(
                     &self.paths.log_file,
                     &format!("adaptive journal cleanup failed: {error}"),
                 );
+                return false;
             }
             self.active_journal = Some(journal);
         }
@@ -218,7 +226,7 @@ fn adaptive_policy_name(action_id: &str) -> String {
     format!("RadialGuard-adaptive-{action_id}")
 }
 
-fn change_action_id(change: &JournalChange) -> Option<&str> {
+pub(super) fn change_action_id(change: &JournalChange) -> Option<&str> {
     let action_id = match change {
         JournalChange::QosPolicy { action_id, .. }
         | JournalChange::ProcessSuspended { action_id, .. }

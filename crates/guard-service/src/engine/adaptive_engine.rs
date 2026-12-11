@@ -130,7 +130,7 @@ impl GuardEngine {
         if matches!(saved, Response::Error { .. }) {
             return saved;
         }
-        let ids: Vec<String> = self
+        let mut ids: Vec<String> = self
             .adaptive
             .as_ref()
             .map(|controller| {
@@ -143,16 +143,45 @@ impl GuardEngine {
                     .collect()
             })
             .unwrap_or_default();
+        // BUG-008: also recover ids that only remain in the journal (e.g.
+        // an earlier restore attempt failed after controller state moved).
+        if let Some(journal) = &self.active_journal {
+            for change in &journal.changes {
+                let (action_id, change_exe) = match change {
+                    JournalChange::QosPolicy { action_id, .. } => (action_id, None),
+                    JournalChange::ProcessSuspended { action_id, exe, .. } => {
+                        (action_id, Some(exe.as_str()))
+                    }
+                    JournalChange::TuningRegistry { action_id, .. }
+                    | JournalChange::CoreParking { action_id, .. } => (action_id, None),
+                    JournalChange::Service { .. } | JournalChange::Registry { .. } => continue,
+                };
+                if !action_id.is_empty()
+                    && change_exe.is_none_or(|e| e.eq_ignore_ascii_case(&exe))
+                    && !ids.iter().any(|known| known == action_id)
+                    && self
+                        .adaptive
+                        .as_ref()
+                        .is_some_and(|c| c.report().actions.iter().any(|a| a.id == *action_id))
+                {
+                    ids.push(action_id.clone());
+                }
+            }
+        }
         let mut errors = Vec::new();
         for id in ids {
-            if let Some(controller) = self.adaptive.as_mut() {
-                controller.on_user_restore(
-                    &id,
-                    crate::paths::unix_now(),
-                    &crate::paths::utc_now_iso(),
-                );
-            }
-            if !self.restore_adaptive_action(&id) {
+            // BUG-008: restore first; only forget controller state after
+            // the restore actually succeeded, so a failed restore stays
+            // retryable through this same API.
+            if self.restore_adaptive_action(&id) {
+                if let Some(controller) = self.adaptive.as_mut() {
+                    controller.on_user_restore(
+                        &id,
+                        crate::paths::unix_now(),
+                        &crate::paths::utc_now_iso(),
+                    );
+                }
+            } else {
                 errors.push(id);
             }
         }
@@ -178,19 +207,33 @@ impl GuardEngine {
                 msg: String::from("offender id is empty or too long"),
             };
         }
-        let known = self
+        let known_in_report = self
             .adaptive
             .as_ref()
             .is_some_and(|controller| controller.report().actions.iter().any(|a| a.id == id));
-        if !known {
+        // BUG-008: the journal is the recovery source of truth — an action
+        // whose restore previously failed may exist only there.
+        let known_in_journal = self.active_journal.as_ref().is_some_and(|journal| {
+            journal
+                .changes
+                .iter()
+                .any(|change| super::adaptive_actuate::change_action_id(change) == Some(id))
+        });
+        if !known_in_report && !known_in_journal {
             return Response::Ack {
                 message: format!("no active adaptive action '{id}'"),
             };
         }
-        if let Some(controller) = self.adaptive.as_mut() {
-            controller.on_user_restore(id, crate::paths::unix_now(), &crate::paths::utc_now_iso());
-        }
+        // BUG-008: restore first; forget controller state only on success
+        // so a transient failure remains retryable via this API.
         if self.restore_adaptive_action(id) {
+            if let Some(controller) = self.adaptive.as_mut() {
+                controller.on_user_restore(
+                    id,
+                    crate::paths::unix_now(),
+                    &crate::paths::utc_now_iso(),
+                );
+            }
             Response::Ack {
                 message: format!("adaptive action '{id}' restored"),
             }

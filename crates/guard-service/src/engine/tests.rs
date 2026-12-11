@@ -1,4 +1,4 @@
-use super::*;
+﻿use super::*;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[test]
@@ -41,6 +41,7 @@ fn new_session_is_rejected_while_unreadable_journal_remains() {
         adaptive: None,
         adaptive_warnings: Vec::new(),
         adaptive_session_started_unix_ms: 0,
+        rollback_retry_not_before: None,
     };
 
     let response = engine.on_game_started("sample.exe".into(), "balanced".into());
@@ -92,6 +93,7 @@ fn corrupt_journal_is_backed_up_and_retained() {
         adaptive: None,
         adaptive_warnings: Vec::new(),
         adaptive_session_started_unix_ms: 0,
+        rollback_retry_not_before: None,
     };
 
     engine.recover_open_journal();
@@ -155,6 +157,7 @@ fn completed_rolled_back_journal_is_removed_on_startup() {
         adaptive: None,
         adaptive_warnings: Vec::new(),
         adaptive_session_started_unix_ms: 0,
+        rollback_retry_not_before: None,
     };
 
     engine.recover_open_journal();
@@ -197,6 +200,7 @@ fn test_engine(
         adaptive: None,
         adaptive_warnings: Vec::new(),
         adaptive_session_started_unix_ms: 0,
+        rollback_retry_not_before: None,
     }
 }
 

@@ -1,13 +1,15 @@
-//! Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback.
+﻿//! Core Guard orchestration engine: startup journal recovery, policy planning, and LIFO rollback.
 
 mod adaptive_actuate;
 mod adaptive_engine;
 mod apply_guard;
 mod formatting;
+mod journal_store;
 mod recovery;
 mod rollback;
 mod rollback_triggers;
 mod session;
+mod session_stopped;
 mod status;
 pub(crate) use status::status_response_from_disk;
 #[cfg(test)]
@@ -17,6 +19,9 @@ mod tests_fail_closed;
 #[cfg(test)]
 #[path = "engine/tests_status.rs"]
 mod tests_status;
+#[cfg(test)]
+#[path = "engine/tests_watchdog_retry.rs"]
+mod tests_watchdog_retry;
 
 use crate::actuators::{power, process, qos, registry, services};
 use crate::adaptive::AdaptiveController;
@@ -34,7 +39,7 @@ use radial_ipc::{Request, Response};
 use std::fs;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Stateful service coordinator protected by a Mutex inside the SCM/IPC server loop.
 pub struct GuardEngine {
@@ -54,6 +59,9 @@ pub struct GuardEngine {
     adaptive: Option<AdaptiveController>,
     adaptive_warnings: Vec<String>,
     adaptive_session_started_unix_ms: u64,
+    /// Earliest time the watchdog may retry a failed disk-journal rollback.
+    /// Set whenever a rollback finishes with errors (BUG-001); cleared on success.
+    rollback_retry_not_before: Option<Instant>,
 }
 
 impl GuardEngine {
@@ -84,6 +92,7 @@ impl GuardEngine {
             adaptive: None,
             adaptive_warnings: Vec::new(),
             adaptive_session_started_unix_ms: 0,
+            rollback_retry_not_before: None,
         };
         engine.recover_open_journal();
         engine
@@ -103,37 +112,28 @@ impl GuardEngine {
 
     /// Checks `%ProgramData%\RadialGuard\journal.json` at startup and rolls back orphaned changes.
     pub fn recover_open_journal(&mut self) {
-        let Ok(raw) = fs::read_to_string(&self.paths.journal_file) else {
+        let Ok(raw_bytes) = fs::read(&self.paths.journal_file) else {
             return;
         };
-        let Ok(journal) = serde_json::from_str::<Journal>(&raw) else {
-            let backup = self.paths.journal_file.with_extension("json.bak");
-            let message = if !backup.exists() {
-                match fs::copy(&self.paths.journal_file, &backup) {
-                    Ok(_) => format!(
-                        "CORRUPT journal.json found on startup; leaving intact and preserving {}",
-                        backup.display()
-                    ),
-                    Err(e) => format!(
-                        "CORRUPT journal.json found on startup; leaving intact (backup failed: {e})"
-                    ),
-                }
-            } else {
-                "CORRUPT journal.json found on startup; leaving intact (backup already exists)"
-                    .to_string()
-            };
-            log_msg(&self.paths.log_file, &message);
-            return;
+        let journal = match serde_json::from_slice::<Journal>(&raw_bytes) {
+            Ok(journal) => journal,
+            Err(_) => {
+                self.recover_corrupt_journal(&raw_bytes);
+                return;
+            }
         };
         if journal.state == JournalState::RolledBack {
             match fs::remove_file(&self.paths.journal_file) {
-                Ok(()) => log_msg(
-                    &self.paths.log_file,
-                    &format!(
-                        "STARTUP RECOVERY: removed completed journal {}",
-                        journal.session_id
-                    ),
-                ),
+                Ok(()) => {
+                    log_msg(
+                        &self.paths.log_file,
+                        &format!(
+                            "STARTUP RECOVERY: removed completed journal {}",
+                            journal.session_id
+                        ),
+                    );
+                    self.remove_journal_backup();
+                }
                 Err(e) => log_msg(
                     &self.paths.log_file,
                     &format!(
@@ -221,24 +221,6 @@ impl GuardEngine {
         if let Err(error) = self.persist_journal(journal) {
             journal.changes.pop();
             return Err(error);
-        }
-        Ok(())
-    }
-
-    fn persist_journal(&self, journal: &Journal) -> std::io::Result<()> {
-        let bytes = serde_json::to_vec_pretty(journal)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let backup = self.paths.journal_file.with_extension("json.bak");
-        let previous = if self.paths.journal_file.exists() {
-            let bytes = fs::read(&self.paths.journal_file)?;
-            write_atomic_fsync(&backup, &bytes)?;
-            true
-        } else {
-            false
-        };
-        write_atomic_fsync(&self.paths.journal_file, &bytes)?;
-        if !previous {
-            write_atomic_fsync(&backup, &bytes)?;
         }
         Ok(())
     }

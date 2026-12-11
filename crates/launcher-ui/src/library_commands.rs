@@ -216,11 +216,8 @@ pub(super) fn read_json_file<T: serde::de::DeserializeOwned>(path: &Path) -> Opt
 }
 
 pub(super) fn write_json_file<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    let json = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
-    std::fs::write(path, json).map_err(|error| error.to_string())
+    // BUG-090: all JSON writers share the locked atomic store.
+    crate::json_store::store_json_value(path, value)
 }
 
 #[cfg(test)]

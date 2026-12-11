@@ -46,7 +46,7 @@
 | `cargo clippy --workspace --all-targets -- -D warnings` | **ناجح** — `CLIPPY_EXIT=0`، `Finished dev profile` في 1m14s، صفر أخطاء/تحذيرات |
 | `cargo test --workspace --release` | **ناجح** — **279 passed، 0 failed** (`TEST_EXIT=0`)، بناء release في 6m04s. ملاحظة: `AGENTS.md` يقول «267 tests» — الرقم الفعلي عند HEAD هو 279 |
 | `powershell -File .\tools\check-line-limits.ps1` | **ناجح** — `PASS: All Rust and non-vendored JS files under crates/ are <= 299 lines` |
-| `cargo audit` / `cargo deny` | **غير متاحين** في البيئة (`cargo-audit: NOT AVAILABLE`) — لم تُدَّعَ أي نتيجة CVE؛ الاعتماديات فُحصت قراءةً فقط (BUG-155) |
+| `cargo audit` / `cargo deny` | **غير متاحين** في البيئة (`cargo-audit: NOT AVAILABLE`) — لم تُدَّعَ أي نتيجة CVE؛ الاعتماديات فُحصت قراءةً فقط (BUG-140) |
 | `gh` (GitHub CLI) | **غير متاح** (`gh is not recognized`) — فُتح الـ PR عبر واجهة git/API البديلة وذُكر في وصف التسليم §10 |
 
 > نجاح الاختبارات لا ينفي البنود أدناه: معظمها في مسارات حية (خدمة LocalSystem،

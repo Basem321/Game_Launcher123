@@ -51,6 +51,7 @@ fn status_reports_profile_targets_outside_catalog() {
         adaptive: None,
         adaptive_warnings: Vec::new(),
         adaptive_session_started_unix_ms: 0,
+        rollback_retry_not_before: None,
     };
 
     assert!(matches!(
