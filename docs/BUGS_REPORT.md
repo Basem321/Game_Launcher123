@@ -2240,6 +2240,180 @@ cargo build --workspace --release
   فُتح عبر GitHub API لأن ‏`gh` غير متاح في بيئة الفحص.
 - **الكومت:** كومت واحد على الفرع يضيف هذا الملف فقط (2245+ سطرًا)؛ لا حذف ولا تعديل لأي سطر آخر.
 
+---
+
+## 11. ملحق الإصلاح والتحقق (Remediation Traceability) — فرع `fix/verified-audit-remediation`
+
+> أُضيف هذا الملحق في مهمة الإصلاح. خط الأساس عند بدء الإصلاح: ‏`main` عند `d9cf3ac`
+> (مطابق لكومت التدقيق — لم تتغير main بينهما، فكل أرقام الأسطر تحققت من الكود الحالي).
+> **تنبيه BUG-155:** إحالة ‏BUG-155 الواردة في §1 من نسخة التدقيق الأصلية خطأ توثيقي
+> (المقصود BUG-140). الفهرس الكامل BUG-001…BUG-142 مكتمل (142 عنوانًا، 142 صف فهرس — عُدّا آليًا).
+> الدفعات: A ‏`d414111` · B ‏`08bdf1e` · C ‏`7e9d8e5` · D ‏`7108d9b` · E ‏`5117694` · F ‏`9d0f7b7` · تدقيق ثانٍ ‏`6b74a9f`.
+> الحالات: FIXED=أُصلح مع اختبار انحدار · QUALIFIED=أُصلح جزئيًا/موثق بتحفظ · NOT_A_BUG=سلوك مقصود موثق · RUNTIME=يحتاج تحققًا حيًا على Windows.
+
+| ID | Sev | الحالة | الإصلاح / الاختبار | النهائي |
+|---|---|---|---|---|
+| BUG-001 | Critical | FIXED | watchdog disk-retry بفاصل 30s ‏(`rollback.rs`)؛ اختبار `watchdog_retries_failed_disk_rollback_after_interval` | FIXED |
+| BUG-002 | High | FIXED (أثر SCM: RUNTIME) | StopPending قبل أي join + checkpoints + فشل التبليغ لا يتخطى rollback + joins محدودة ‏(`main.rs`) | FIXED* |
+| BUG-003 | High | FIXED | استرجاع .bak متحقق + حفظ تالف ذري + عدم دهس سليم + تنظيف .bak بعد نجاح؛ اختبارات corrupt-matrix | FIXED |
+| BUG-004 | Low | FIXED | أخطاء persist تُبلَّغ (Restored×4)؛ تنظيف adaptive لا يسقط إلا بعد حفظ؛ revert عند فشل حفظ البروفايل؛ .bak غير قاتل | FIXED |
+| BUG-005 | Low | FIXED | Off يرد ROLLBACK_PENDING إن بقي journal | FIXED |
+| BUG-006 | Medium | QUALIFIED | فحص Off قبل أول فعل؛ تأخير القفل أثناء actuators قائم بتصميم (Status بـ try_lock) — باقٍ موثق | QUALIFIED |
+| BUG-007 | High | FIXED (الزناد: RUNTIME) | `Next(5000)` حتى 30s بدل WBEM_INFINITE؛ خرائط الأدلة معلنة | FIXED* |
+| BUG-008 | Medium | FIXED | الاسترجاع قبل نسيان حالة المتحكّم + معرفة من الـ journal؛ قابل لإعادة المحاولة | FIXED |
+| BUG-009 | Low | FIXED | التعداد Result مع retry-على-نمو؛ planner يفشل مغلقًا عبر `service_dependent_errors` | FIXED |
+| BUG-010 | Medium | FIXED | لا سقوط لاستشعار session-0؛ `session_context_known=false` يمنع التعليق (throttle فقط) | FIXED |
+| BUG-011 | Low | FIXED | مهلة خمول = إغلاق هادئ بلا إطار خطأ زائف | FIXED |
+| BUG-012 | Low | FIXED | رفض install_dir فارغ/جذر عند التحميل والتحقق؛ allowlist أسماء ثنائيات (main/events)؛ اختبار pure | FIXED |
+| BUG-013 | Low | FIXED | تصفير `tried` بعد هدوء مستدام (RESTORE_STABLE_MS) في degrade | FIXED |
+| BUG-014 | Low | FIXED | فحص ACL يشمل tuning_gate/adaptive/.bak×3 | FIXED |
+| BUG-015 | Low | FIXED | معدلات تقسّم على الثواني الفعلية (windows زمنية)؛ اختبار فاصل 4s | FIXED |
+| BUG-016 | Low | FIXED | poison-recovery في ETW callbacks + كل أقفال guard-service (تدقيق ثانٍ) | FIXED |
+| BUG-017 | Low | FIXED | `LoadLibraryW(ntdll)` مرة واحدة عبر OnceLock | FIXED |
+| BUG-018 | Medium | FIXED | خيط لكل عميل في agent pipe (16 instance) + joins عند الإيقاف | FIXED |
+| BUG-019 | Medium | FIXED (الزناد: RUNTIME) | انتظار إكمال الإلغاء بلا حد (ipc pipe_stream + connect + agent/launcher clients) قبل تحرير البفر/المقبض | FIXED* |
+| BUG-020 | Medium | FIXED | RAII PipeGuard في accept loop (disconnect+close في Drop) | FIXED |
+| BUG-021 | Medium | FIXED | فشل CreateMutex = رفض إقلاع؛ المقبض محفوظ لعمر العملية (كان يُسقط فورًا!) | FIXED |
+| BUG-022 | Low | FIXED | إغلاق مقبض pipe عند فشل إنشاء الحدث في ServicePipe::open | FIXED |
+| BUG-023 | Medium | FIXED | Deactivate retry بـ backoff (نفس بنية Activate) + runner_actions | FIXED |
+| BUG-024 | Medium | FIXED | المشترك ينتظر-ينام عند التعطيل ويعيد الاتصال + ResetProcesses يمسح الخريطة | FIXED |
+| BUG-025 | Medium | FIXED | PeekNamedPipe polling ‏100ms + sleep عند فشل الكتابة | FIXED |
+| BUG-026 | Medium | FIXED | هوية (pid,exe)؛ PendingSwap (إيقاف قديم ثم تفعيل جديد)؛ نفس exe/pid جديد = تتبع بلا تبديل؛ اختباران جدد | FIXED |
+| BUG-027 | Medium | FIXED | ‏`active_audio_pids()->Option`؛ الفشل يتخطى التقرير؛ active عالق محدود بـ 30s | FIXED |
+| BUG-028 | Medium | FIXED | تطبيع معجمي (نقاط/مكررات/بادئات جهاز) + توثيق حد الروابط/8.3؛ اختبارات | FIXED |
+| BUG-029 | Low | FIXED | مطابقة صيغة 8.3 ‏`svchos~1`؛ البادئات العريضة باقية كقصد موثق؛ اختبار | FIXED |
+| BUG-030 | Low | FIXED | تطبيع مفاتيح dependents داخل المخطط؛ registry بلا بوابة = حد ثقة إداري موثق (sanitize_catalog) | FIXED |
+| BUG-031 | Low | FIXED | basename للـ exe المخطط؛ منع اجتماع suspend+throttle؛ تحذير رفع kbps | FIXED |
+| BUG-032 | Low | FIXED | وراثة متعدية بدورة-آمنة + clamp ‏3600s (core resolve + agent with_delays)؛ اختبار ثلاثي | FIXED |
+| BUG-033 | Medium | FIXED | حد عمق VDF ‏64 + تخطي رموز شرطية والشرطية-بين-مفتاح/قيمة؛ اختبار عمق 500 | FIXED |
+| BUG-034 | Low | FIXED | سقف 512 حرف في Clean/Normalize (أسماء حقيقية أقل بكثير) | FIXED |
+| BUG-035 | Low | FIXED | قراءة مقيدة 16MiB لكل محمّلات agent الخمسة | FIXED |
+| BUG-036 | Low | FIXED | poison-recovery في tray/detector/foreground locks | FIXED |
+| BUG-037 | Low | FIXED | الحارس يرفض PIDs منظومة/مكررة و`.`/`..`/wildcards؛ encode-after-cap باقٍ موثقًا (قراءة آمنة) | FIXED |
+| BUG-038 | Low | FIXED | `is_valid_sid` صارم قبل بناء SDDL؛ اختبار حقن | FIXED |
+| BUG-039 | Low | NOT_A_BUG | ‏first-instance الأول + SDDL بلا append كافيان عمليًا (فحص حي موثق سابقًا)؛ لا تغيير | NOT_A_BUG |
+| BUG-040 | Low | FIXED (جزئيًا) | أفعال قائمة الصينية على خيوط عاملة؛ تحديث الحالة قبل القائمة بقي متزامنًا (Status سريع عادة) | QUALIFIED |
+| BUG-041 | Low | FIXED | البروفايل الحي من status في actions وtoggle_guard | FIXED |
+| BUG-042 | Low | FIXED | إغلاق القديم عند الاستبدال؛ try_wait حارس قبل taskkill | FIXED |
+| BUG-043 | Low | FIXED | ‏launcher-ui.exe فقط داخل install dir أو بجانب الـ agent؛ اختبار | FIXED |
+| BUG-044 | Low | FIXED | وسائط صارمة؛ status-json exit 1 على Error؛ overlapped بمهلة 10s؛ اختبار أرجument | FIXED |
+| BUG-045 | Low | FIXED | إغلاق UI بعد Ack فقط؛ أعطال إقلاع تُسجَّل في status | FIXED |
+| BUG-046 | Low | FIXED | خريطة DOS بـ TTL ‏60s + تحديث عند miss + كل الأهداف | FIXED |
+| BUG-047 | Low | FIXED | كاش (mtime,len)؛ BOM؛ تشخيص schema؛ قمع URL معمم | FIXED |
+| BUG-048 | Low | FIXED | RelationIndex (مجلدات/أبناء) + سقف فحوص Toolhelp ‏8/تقييم | FIXED |
+| BUG-049 | Low | FIXED | ‏AppID رقمي موحد (0480 محظور فعليًا)؛ اختبار | FIXED |
+| BUG-050 | Low | FIXED | حراس finite وm>0 وdurations؛ لقطات مفاتيح الفرز مرة واحدة | FIXED |
+| BUG-051 | Low | FIXED | accent null=افتراضي؛ فلترة extra لكل المفاتيح المعروفة | FIXED |
+| BUG-052 | Low | FIXED | عام-كلي فقط مرفوض + split_whitespace؛ اختبار مختلط | FIXED |
+| BUG-053 | Low | FIXED | المحمي لا يُعدّ للمستهلك الوحيد؛ NaN=unknown مصرّح | FIXED |
+| BUG-054 | Low | FIXED | alias ‏UseTauriLauncher في agent reader | FIXED |
+| BUG-055 | Info | FIXED | قفل تسلسلي باختبار env | FIXED |
+| BUG-056 | High | FIXED | لا كاش لنجاح بلا صورة/فيديو؛ on_credentials_changed ينقّي البلاسي-هولدرز القديمة | FIXED |
+| BUG-057 | High | FIXED | كتابات وسائط ذرية (tmp فريد+fsync+rename) لكل ملفات الكاش | FIXED |
+| BUG-058 | Medium | FIXED | tmp فريد + sync_all قبل rename + backup عند تلف الموجود | FIXED |
+| BUG-059 | Medium | FIXED | Agent مشترك بمهلات connect/read/write/overall؛ إعادة توجيه باقية موثقة | FIXED |
+| BUG-060 | Medium | FIXED | أخطاء جسم تُرجع Err (لا body فارغ)؛ سقف 20MB الميت موثق بلا ادعاء تطبيق | FIXED |
+| BUG-061 | Medium | FIXED | 400 عابر؛ InvalidKey ممنوع للمصادر بلا مفاتيح؛ إزالة الشرط الدائري؛ Retry-After في IGDB | FIXED |
+| BUG-062 | Medium | FIXED | ربط توكن (id+secret)؛ تجديد موحد override/مرشح ويُبقى لللاحقين؛ تقليم طوابع؛ انتهاء بلا تخزين متفائل؛ اختبار تدوير+Retry-After | FIXED |
+| BUG-063 | Medium | FIXED | لا روابط مختلقة كصور مثبتة (hero=header الحقيقي، المختلق مرشح فقط، بلا logo مختلق)؛ NotFound بالمعروف يسقط للبحث؛ 0480 رقميًا محظور | FIXED |
+| BUG-064 | Medium | FIXED | علامات تُسجَّل للمنجب فقط؛ اختبار ghost | FIXED |
+| BUG-065 | Low | FIXED | مقارنة مسارات مطبعة + جدول أسماء لكل المحفوظين؛ اختبار ثالث | FIXED |
+| BUG-066 | Medium | FIXED | ‏`contained_join` في Steam/Epic/GOG/Xbox (رفض مطلق/خارجي) | FIXED |
+| BUG-067 | Medium | FIXED | percent-encode لكل معرّفات المتاجر + فحوص وجود (Epic/GOG) ورقمية GOG/id | FIXED |
+| BUG-068 | Medium | FIXED | .url ‏steam-rungameid فقط؛ .lnk ‏exe فقط؛ حارس windows مطبّع الشرطات | FIXED |
+| BUG-069 | Medium | FIXED (الزناد: RUNTIME) | ShellLink يتابع على MTA بلا CoUninitialize خاطئة؛ UNC بلا probe | FIXED* |
+| BUG-070 | Medium | FIXED | إلغاء تعاوني لكل مزود + علم لكل provider؛ حفظ عند empty-return؛ مطابقة مصدر بلا حالة | FIXED |
+| BUG-071 | Medium | FIXED | مطابقة B deterministic (exact>طول>uid) + تسجيل seen بالمجلدات | FIXED |
+| BUG-072 | Medium | FIXED | ناشر/استبعاد بحدود كلمات؛ أيقونة مقتبسة بفاصلة + توسيع %VAR%؛ اختبارات | FIXED |
+| BUG-073 | Medium | FIXED | ‏is_file في exe_files؛ ميتاداتا مرة واحدة؛ helper بالرموز (ShipRepair ينجو، prereq-setup يُرفض) | FIXED |
+| BUG-074 | Medium | FIXED | base ‏proxy ‏http(s) فقط؛ ‏merge يرفض مخططات غير http(s)/data:image؛ IGDB image_id مقيدة الحروف | FIXED |
+| BUG-075 | Low | FIXED | override ‏SGDB رقمي فقط؛ مساحة i64 + clamp مقاسات | FIXED |
+| BUG-076 | Low | FIXED | سقوف مرشحين ‏20 (IGDB/SGDB/Proxy) | FIXED |
+| BUG-077 | Low | FIXED | أول فشل يُذكَّر والبقية تُجرَّب (Steam/IGDB/SGDB/Wikipedia) | FIXED |
+| BUG-078 | Low | FIXED | طوابع مستقبلية >5د تُتجاهل؛ مجهول=Network؛ تقليم عند الحفظ؛ مفاتيح lowercase موحدة | FIXED |
+| BUG-079 | Low | FIXED | إزاحات ±HH:MM مطبقة؛ مدى حقول؛ كسور بالأحرف بلا panic بايتات | FIXED |
+| BUG-080 | Low | FIXED | عنوان أول مصدر؛ مسارات محلية ولون مهيمن؛ تجاوز Steam يدمج لا يمسح؛ 480 رقمي | FIXED |
+| BUG-081 | Low | FIXED | كاش known-folders مرة واحدة؛ ميتاداتا مرة؛ junctions موثقة (عمق محدود أصلًا) | FIXED |
+| BUG-082 | Low | FIXED | BOM يُقبل؛ تالف يُحفظ .bak قبل الدهس؛ سجل معقّم+تدوير 1MiB | FIXED |
+| BUG-083 | Low | FIXED | stateflags تالف=رفض؛ Proton عارية؛ مصدر Manual يُفرض من المزود لا الملف | FIXED |
+| BUG-084 | Info | FIXED | الترتيب وُحّد للعقد الموثق Steam→Proxy→IGDB→SGDB→Wiki→Local | FIXED |
+| BUG-085 | Medium | QUALIFIED | المحاكي يسجّل ترويسات/أجسام/غير مطابق + مساعدات تأكيد؛ الافتراضي 404 بقي مقصودًا للمرشحين غير المتوقعين (عدم إفشال الاختبارات القائمة) | QUALIFIED |
+| BUG-086 | Medium | QUALIFIED | الاختبارات بقيت بيئية جزئيًا (known folders)؛ التغطية للمزودات ما زالت محدودة — موثق لا مُصلح بالكامل | QUALIFIED |
+| BUG-087 | High | FIXED | تحقق خادمي للهدف (exe/lnk أو URIs متاجر مشكّلة) + ‏steam rungameid رقمي؛ اختبارات أشكال | FIXED |
+| BUG-088 | High | FIXED | ‏open location محصور بملفات exe/lnk وجذور المكتبة؛ load_sub_wheel محصور بالقواعد؛ export/import بملفات .json داخل data/Documents/Desktop | FIXED |
+| BUG-089 | High | QUALIFIED | فشل فكّ مصرّح في الحالة + منع سقوط نصي/قديم + مسح keys.json عند التنظيف؛ entropy/scope باقيان للتوافق مع البلوبات المخزنة (تغييرهما يُبطل مفاتيح قائمة) | QUALIFIED |
+| BUG-090 | Critical | FIXED | ‏json_store موحد (قفل عملية+ملف جانبي LockFileEx، tmp فريد+fsync+MoveFileEx، تالف يُحفظ ويُرفض دهسه) لكل الكتّاب؛ اختبارات تزامن/تلف/إلغاء | FIXED |
+| BUG-091 | Medium | FIXED | الواجهة لا ترفع guard_controls (تبقى من القرص)؛ set_guard_profile مقيد؛ اختبار | FIXED |
+| BUG-092 | Medium | FIXED | dedupe لكل (لعبة,exe) + بفر مسار 4096؛ الكلفة البنيوية باقية بتصميم التتبع | FIXED |
+| BUG-093 | Medium | FIXED | ‏update_json_object المقفل بدل tmp ثابت؛ تالف محفوظ | FIXED |
+| BUG-094 | Medium | FIXED | سقوف حلقات 16 وأحواض 32 في العامل | FIXED |
+| BUG-095 | Medium | FIXED | المنتظر القديم يُكمَل لا يُسقَط؛ أخطاء decode/sink تُسجَّل | FIXED |
+| BUG-096 | Medium | FIXED | ‏recv_timeout ‏5s + إعادة محاولة بعد 30s (لا تثبيت OnceLock للأبد) | FIXED |
+| BUG-097 | Medium | FIXED | رفض مفاتيح عارية؛ MOD_NOREPEAT؛ فشل التسجيل يُسجَّل؛ اختبار bare-key | FIXED |
+| BUG-098 | Medium | FIXED | رسالة عند النسخة الثانية؛ تسجيل صنف مفحوص؛ خروج بعد تنظيف الصينية؛ APP_HANDLE.set مقصود best-effort | FIXED |
+| BUG-099 | Low | FIXED | قتل الطفل في كل مسار خطأ؛ مسار PowerShell مطلق؛ القفل لا يُمسك أثناء الاستطلاع أصلًا (تحقق) | FIXED |
+| BUG-100 | Low | FIXED | سقف قراءة 10MiB + كاش 256 مدخلة | FIXED |
+| BUG-101 | Low | FIXED | ‏RegKey RAII يغلق في كل المسارات | FIXED |
+| BUG-102 | Low | FIXED عدا فرع واحد NOT_A_BUG | hex ASCII gate؛ هروب IGDB كامل؛ throttle بـ CAS؛ فرع `search_games` بلا تفعيل: سلوك أساس مثبت باختبار قائم فبقي بلا تغيير (موثق) | QUALIFIED |
+| BUG-103 | Medium | FIXED | CSP: سكربتات `self`+هاش hero، ممنوعات object/base/form؛ بقايا style unsafe-inline موثقة (سمات style مولّدة) | FIXED |
+| BUG-104 | Medium | FIXED | ‏withGlobalTauri=false + ‏__TAURI_INTERNALS__ + allowlist أوامر في الجسر | FIXED |
+| BUG-105 | Low | NOT_A_BUG | ‏sandbox مع allow-scripts+allow-same-origin لا يعزل أصلًا؛ العقد المباشر نفسه هو الثقة — التحقق من مصدر الرسائل أُضيف كتخفيف | NOT_A_BUG |
+| BUG-106 | Medium | FIXED | ‏toMediaUrl: http(s) + data:image فقط؛ الباقي مرفوض | FIXED |
+| BUG-107 | Low | FIXED | escapeHtml كامل للأيقونة؛ clamp01+escape للأحجام؛ pid رقمي في الجدول | FIXED |
+| BUG-108 | Medium | FIXED | معرّفات 11 حرفًا فقط + encodeURIComponent + رفض غير المطابق | FIXED |
+| BUG-109 | Low | FIXED | مطابقة hostname تامة للرسائل الواردة؛ ‏targetOrigin صريح للصادرة | FIXED |
+| BUG-110 | Info | QUALIFIED | HLS 1.5.8 المورّد بلا تغيير إصدار (لا شبكة تحديث هنا)؛ التمرير ما زال عبر CSP المشدّد | QUALIFIED |
+| BUG-111 | Medium | FIXED | ‏postToHost إلى parent.postMessage + تحقق source في المحول | FIXED |
+| BUG-112 | Medium | FIXED | stopVideo يلغي مؤقتات التحديث/seek ويصفّر scrub/vol؛ والتحديث الجديد يصفّرها أيضًا | FIXED |
+| BUG-113 | Low | FIXED | ‏pending يُمسح عند stop ويُكبح عند load؛ احتياطي اللا-لعبة يُفرَّغ؛ accent يُرسَل فعلًا (playtime بقي بلا إرسال — يعرضه الوالد أصلًا) | FIXED |
+| BUG-114 | Medium | FIXED | ‏in-flight guard + كل الحواف + handle محفوظ ويُمسح عند إطفاء الميزة ( extracted gamepad.js) | FIXED |
+| BUG-115 | Medium | FIXED | ‏single-flight + disabled أثناء الإطلاق + finally | FIXED |
+| BUG-116 | Medium | FIXED | الملكية قبل نداء الخلفية + عدم دهس اختيار المستخدم + استخراج spin.js | FIXED |
+| BUG-117 | Medium | FIXED | تسلسل seq يرفض الردود المتقادمة؛ إيقاف حلقة المسح آمن عند تبديل التبويب | FIXED |
+| BUG-118 | Medium | FIXED | حارس زرّات Enter/Space؛ بحث متسلسل بـ try/catch؛ Tab بـ catch؛ keyup بحارس سياق | FIXED |
+| BUG-119 | Low | FIXED | دمج رندرات بإطار واحد (wheel_icons.js)؛ مسح franchise منتهي الصلاحية | FIXED |
+| BUG-120 | Low | FIXED | الجسر يرفض بوضوح عند الغياب؛ نداءات النافذة بـ catch | FIXED |
+| BUG-121 | Medium | FIXED | سقوف FIFO ‏300 للكاشات و50 للتاريخ عبر trimSessionCaches | FIXED |
+| BUG-122 | Medium | FIXED | أهداف ≥40px مقاسة (نوافذ44/حالة44/ctrl40/أشرطة بحشوة+chip‏40px) | FIXED |
+| BUG-123 | Medium | FIXED | شرائح/فرانشايز أزرار لوحة؛ أشرطة slider بلوحة؛ حبس تركيز النوافذ واستعادته | FIXED |
+| BUG-124 | Low | FIXED | nav بلا tablist مكسور (aria-current)؛ menuitem roles؛ cinematic ‏focus-within؛ نصوص ≥10-11px؛ reduced-motion في hero | FIXED |
+| BUG-125 | High | FIXED (الزناد: RUNTIME) | مسار PowerShell مطلق من {sys} في Setup — الكود مُصلح أيًا كان ترتيب بحث Windows | FIXED* |
+| BUG-126 | High | FIXED (التحقق الحي: RUNTIME) | staging في {tmp} + install.ps1 يوقف قبل أي نسخ ‏{app} + moves مرحلية؛ لم يُشغَّل Setup حيًا في هذه البيئة | FIXED* |
+| BUG-127 | Medium | FIXED | SID معروف مرفوض؛ config بعد تحقق hive؛ trap لا يعيد لثنائيات نصف-مستبدلة | FIXED |
+| BUG-128 | Medium | FIXED | الترتيب: off ← journal ← إيقاف agent؛ الرفض يترك agent شغالًا | FIXED |
+| BUG-129 | Medium | FIXED | SID بأفضل جهد أولًا؛ حذف ملفات معروفة لا الدليل؛ Inno يملك unins/الدليل؛ رسالة Inno صادقة | FIXED |
+| BUG-130 | Medium | FIXED (الاستغلال: RUNTIME) | رفض reparse على الجذر والملفات المعروفة؛ إعادة تقسية كل ملف معروف؛ تقسية install dir | FIXED* |
+| BUG-131 | Medium | FIXED | بوابة توكن اختيارية بالطرفين + إزالة CORS الشامل؛ بلا توكن يبقى افتراضيًا مفتوحًا بمعدل — موثق | FIXED |
+| BUG-132 | Low | QUALIFIED | حدّ Cache-API لكل-PoP موثق في الكود؛ الحل الصارم (KV/DO) خارج نطاق بدون binding — التوكن هو الضابط | QUALIFIED |
+| BUG-133 | Low | FIXED | مفتاح كاش يشمل بصمة المرشحين (v3)؛ توكن OAuth ‏private/no-store | FIXED |
+| BUG-134 | Low | FIXED | أسماء TEMP بـ GUID في m1/m3/p2 | FIXED |
+| BUG-135 | Low | QUALIFIED | تحقق هاش SHA256 للثنائي المنسوخ في p2 + تحذير موثق بسير العمل | QUALIFIED |
+| BUG-136 | Low | FIXED | أنماط سرية مضافة (.dev.vars/.wrangler/مفاتيح/سجلات) | FIXED |
+| BUG-137 | Low | FIXED | بدء agent عبر ShellExecute بالجلسة التفاعلية بدل توكن المرفوع | FIXED |
+| BUG-138 | Low | FIXED | sc بوسائط خام ProcessStartInfo؛ هروب اقتباس مفرد live-ab + سيناريوهات | FIXED |
+| BUG-139 | Low | FIXED | ‏#Requires admin + رفض ACL واسع للمستخدمين + tmp بـ GUID | FIXED |
+| BUG-140 | Low | QUALIFIED | ‏--locked في build.ps1؛ ‏cargo audit/deny غير متاحين في البيئة (لم يُدَّعَ مرور) والازدواج موثق | QUALIFIED |
+| BUG-141 | Info | NOT_A_BUG | ‏Invoke-Expression لأوامر المشغل نفسه في سكربتات معايرة المشغل — المشغل هو صاحب الامتياز؛ لا غلاف غير موثوق يغذيها | NOT_A_BUG |
+| BUG-142 | Info | FIXED | ‏media/build.rs يكتب placeholder فارغًا عند الغياب فقط — clone نظيفة تُبنى | FIXED |
+
+### ملخص العدّ النهائي
+
+- **FIXED (كليًا):** 129 بندًا (122 + 7 موسومة FIXED* إصلاحها كودي منجز ويحتاج تأكيد حي) ·
+  **QUALIFIED (إصلاح جزئي/موثق بتحفظ):** 10 (006، 040، 085، 086، 089، 102، 110، 132، 135، 140) ·
+  **NOT_A_BUG:** 3 (039، 105، 141) · **وسوم تحقق حي إضافية:** 7 بنود FIXED* (002، 007، 019، 069، 125، 126، 130) — إصلاحاتها الكودية منجزة والباقي تأكيد تشغيلي على VM.
+- لا يوجد بند محذوف بصمت: كل BUG-001…142 له صف أعلاه.
+- **أوامر التحقق الفعلية (هذه البيئة، Windows + Rust 1.100):**
+  `cargo fmt --all -- --check` ناجح · `cargo check --workspace --all-targets` ناجح ·
+  `cargo clippy --workspace --all-targets -- -D warnings` ناجح (0) ·
+  `cargo test --workspace --release` ناجح (الكل، صفر فشل — العدد ‏293 باحتساب suites كما تخرجها cargo) ·
+  `tools/check-line-limits.ps1` ناجح ·
+  `node --check` لكل ملفات واجهة JS (عدا hls المُصغّر) ناجح ·
+  فحص AST لكل ‏32 ملف PowerShell ناجح ·
+  `cargo audit`/`cargo deny`: **غير متاحين** (`no such command`) — لم يُدَّعَ أي مرور.
+- **حدود صريحة:** لم يُشغَّل ‏Setup.exe فعليًا ولم تُجرَّب ترقية/إزالة حية، ولم يُختبر تعليق WMI حي،
+  ولم تُقاس أزمنة SCM تحت التعليق — وُسمت بالنجمة (*) أعلاه وتحتاج بيئة VM للتأكيد النهائي.
+  لم تُمسّ بيانات مستخدم حقيقية ولا سجل نظام فعلي أثناء الاختبارات (أدلة مؤقتة تحت artifacts فقط).
+
 
 
 
