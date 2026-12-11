@@ -27,7 +27,7 @@
           "$APPDATA/RadialLauncher/Cache/**"
         ]
       },
-      "csp": "default-src 'self' asset:; script-src 'self' 'sha256-kM4G23RulGLGyGEw8BuL8wo3KLoTvuak5HibRe3ZWrc='; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob: asset: http://asset.localhost; media-src 'self' https: blob: asset: http://asset.localhost; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; connect-src 'self' https: http://ipc.localhost; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';"
+      "csp": "default-src 'self' asset:; script-src 'self' 'sha256-kHU9zGO6pFXVDLy1bczRoI5rXTScTMR2Ltt+dSweQIw='; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob: asset: http://asset.localhost; media-src 'self' https: blob: asset: http://asset.localhost; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; connect-src 'self' https: http://ipc.localhost; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';"
     }
   }
 }

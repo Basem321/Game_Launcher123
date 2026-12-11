@@ -49,8 +49,11 @@ export async function openTab(tab) {
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  document.getElementById("tab-launcher").style.display = tab === "launcher" ? "grid" : "none";
+  document.getElementById("tab-launcher").style.display = tab === "launcher" ? "flex" : "none";
   document.getElementById("tab-panel").style.display = tab === "launcher" ? "none" : "block";
+  // The launcher details card never scrolls; the Guard tools tab keeps
+  // its own scrolling (long status/log content lives there).
+  document.getElementById("rightCard")?.classList.toggle("details-locked", tab === "launcher");
   if (tab === "launcher") {
     document.querySelector(".main-shell")?.setAttribute("data-tab", "launcher");
   } else {

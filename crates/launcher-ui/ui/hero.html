@@ -1046,9 +1046,24 @@
     // Public API called from the shell via the bridge
     // ------------------------------------------------------------------
     let heroUpdateTimer = null;
+    // Generation guard: every update/stop supersedes async completions
+    // (poster loads, HLS manifest/attach) from earlier payloads, so a
+    // previous game's trailer can never land under the new title.
+    let heroGeneration = 0;
     window.updateHero = function(data) {
       // data: { title, genre, desc, posterUrl, logoUrl, videoUrl, videoType, videoIds, source }
       clearTimeout(heroUpdateTimer);
+      const generation = ++heroGeneration;
+      // Clear the previous game's visuals synchronously: without this
+      // the old poster stayed on screen through the debounce + load
+      // window while the parent title already showed the new game.
+      posterImg.onerror = null;
+      posterImg.onload = null;
+      posterImg.removeAttribute('src');
+      posterImg.style.display = 'none';
+      const staleLogo = document.getElementById('heroLogo');
+      if (staleLogo) staleLogo.remove();
+      heroTitle.textContent = data.title || 'GAME TITLE';
       clearYouTubePlayer();
       if (hls) {
         hls.destroy();
@@ -1067,6 +1082,7 @@
       clearTimeout(seekTimer);
       seekTimer = null;
       heroUpdateTimer = setTimeout(() => {
+        if (generation !== heroGeneration) return;
         const accent = (data.accent && String(data.accent).trim()) || '#f33156';
         document.documentElement.style.setProperty('--accent', accent);
         document.documentElement.style.setProperty('--accent-glow', accent + '44');
@@ -1160,6 +1176,7 @@
           posterImg.classList.remove('hidden');
           posterImg.onerror = ytPosterError;
           posterImg.onload = () => {
+            if (generation !== heroGeneration) return;
             // maxresdefault.jpg returns a tiny 120x90 placeholder when unavailable
             if (posterImg.naturalWidth <= 121 && triedMax && !triedHq && ytThumbHq) {
               triedHq = true;
@@ -1176,6 +1193,7 @@
           posterImg.classList.remove('hidden');
           posterImg.onerror = ytPosterError;
           posterImg.onload = () => {
+            if (generation !== heroGeneration) return;
             // maxresdefault.jpg returns a tiny 120x90 placeholder when unavailable
             if (posterImg.naturalWidth <= 121 && triedMax && !triedHq && ytThumbHq) {
               triedHq = true;
@@ -1200,9 +1218,21 @@
           controlsBar.style.display = 'flex';
 
           if (currentVideoUrl.includes('.m3u8') && Hls.isSupported()) {
-            hls = new Hls({ autoStartLoad: true });
-            hls.loadSource(currentVideoUrl);
-            hls.attachMedia(video);
+            const mine = new Hls({ autoStartLoad: true });
+            hls = mine;
+            // A superseded payload's late manifest must never attach
+            // its stream over the current game's video.
+            mine.on(Hls.Events.MANIFEST_PARSED, () => {
+              if (generation !== heroGeneration) {
+                mine.destroy();
+                if (hls === mine) hls = null;
+                video.pause();
+                video.removeAttribute('src');
+                video.load();
+              }
+            });
+            mine.loadSource(currentVideoUrl);
+            mine.attachMedia(video);
           } else {
             video.src = currentVideoUrl;
           }
@@ -1237,6 +1267,7 @@
       // and reset scrub/volume drag state left by an interrupted drag.
       clearTimeout(heroUpdateTimer);
       heroUpdateTimer = null;
+      heroGeneration++;
       clearTimeout(seekTimer);
       seekTimer = null;
       pendingSeek = null;

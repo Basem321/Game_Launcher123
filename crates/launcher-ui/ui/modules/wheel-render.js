@@ -1,4 +1,4 @@
-﻿import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state, trimSessionCaches } from "./state.js";
+import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state, trimSessionCaches } from "./state.js";
 import { applyAccent, escapeHtml, toMediaUrl, updateCenterHub, updateStatusBar, wedgeBounds, wrapSliceLabel } from "./theme.js";
 import { formatPlaytime, lastPlayedTime } from "./collections.js";
 import { heroBackdropUrl, mediaFor, requestMedia, setBackdrop, updateHero, wheelCoverUrl } from "./hero-media.js";
@@ -27,7 +27,6 @@ export function renderDetails(setPageFn) {
   if (!game) {
     document.getElementById("gameStats").hidden = true;
     dom.titleEl().textContent = "No games discovered";
-    dom.metaEl().textContent = `${state.visibleGames.length} games`;
     dom.descEl().textContent = "Install a game or use the discovery rescan to populate your library.";
     updateHero(null, {});
     setBackdrop("");
@@ -51,7 +50,6 @@ export function renderDetails(setPageFn) {
   const localHeroPath = media.LocalHeroPath || state.localArtCache[artKey] || "";
   // Backdrop shows only the wide Hero asset; compact covers stay in slices.
   setBackdrop(heroBackdropUrl(media, localHeroPath));
-  dom.metaEl().textContent = `${state.activeWheel.name || "Games"} Â· ${game.Source || "Local"} â€¢ ${state.visibleGames.length} games`;
   const titleWords = String(game.Name || "Game").trim().split(/\s+/);
   if (titleWords.length > 1) {
     const finalWord = titleWords.pop();
@@ -67,7 +65,6 @@ export function renderDetails(setPageFn) {
   const stats = [];
   const genre = media.Genre || game.Genre || "";
   if (genre) stats.push(`<span class="game-stat">${escapeHtml(genre)}</span>`);
-  if (game.Source) stats.push(`<span class="game-stat">${escapeHtml(game.Source)}</span>`);
   if (playtime) stats.push(`<span class="game-stat">${escapeHtml(playtime)}</span>`);
   if (state.features.playtime_lastplayed && lastPlayed > 0) {
     const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(lastPlayed);

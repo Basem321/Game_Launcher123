@@ -314,9 +314,25 @@ body::after {
   scrollbar-color: rgba(207, 211, 226, .26) transparent;
   scrollbar-width: thin;
 }
-.game-card::-webkit-scrollbar, .panel-pre::-webkit-scrollbar, .modal-body::-webkit-scrollbar { width: 7px; height: 7px; }
-.game-card::-webkit-scrollbar-track, .panel-pre::-webkit-scrollbar-track, .modal-body::-webkit-scrollbar-track { background: transparent; }
-.game-card::-webkit-scrollbar-thumb, .panel-pre::-webkit-scrollbar-thumb, .modal-body::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: rgba(207,211,226,.28); background-clip: padding-box; }
+/* Launcher details tab: fixed layout, never scrolls. Heights are
+   tightened in this scope so the full card (title, artwork,
+   summary, actions) fits the capped card height without clipping. */
+.game-card.details-locked { overflow-y: hidden; scrollbar-width: none; }
+.game-card.details-locked::-webkit-scrollbar { display: none; }
+.game-card.details-locked .artwork-box { max-height: 205px; }
+.game-card.details-locked .game-title { margin-bottom: 12px; }
+.game-card.details-locked .game-summary-row { min-height: 52px; margin-bottom: 14px; }
+/* Flex column: the artwork absorbs any vertical shortage instead of
+   the card content overflowing (clipped) or scrolling. */
+.game-card.details-locked { display: flex; flex-direction: column; }
+.game-card.details-locked .launcher-panel { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.game-card.details-locked .artwork-box { flex: 0 1 auto; min-height: 0; }
+.game-card.details-locked .game-title,
+.game-card.details-locked .game-summary-row,
+.game-card.details-locked .actions { flex: none; }
+.panel-pre::-webkit-scrollbar, .modal-body::-webkit-scrollbar { width: 7px; height: 7px; }
+.panel-pre::-webkit-scrollbar-track, .modal-body::-webkit-scrollbar-track { background: transparent; }
+.panel-pre::-webkit-scrollbar-thumb, .modal-body::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: rgba(207,211,226,.28); background-clip: padding-box; }
 .game-card::before, .game-card::after { position: absolute; z-index: -1; content: ""; pointer-events: none; }
 .game-card::before { inset: 0; border-radius: inherit; background: radial-gradient(ellipse at 90% 2%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 35%), linear-gradient(140deg, rgba(255,255,255,.025), transparent 40%); }
 .game-card::after { width: 230px; height: 2px; right: -32px; bottom: 28px; background: linear-gradient(90deg, transparent, var(--accent), transparent); transform: rotate(-43deg); box-shadow: 0 15px 0 color-mix(in srgb, var(--accent) 58%, transparent); opacity: .8; }
