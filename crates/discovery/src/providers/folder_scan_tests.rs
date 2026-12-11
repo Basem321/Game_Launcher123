@@ -23,7 +23,12 @@ fn desktop_game_container_scans_children_instead_of_the_container() {
     fs::write(title.join("Program.exe"), b"fixture").unwrap();
 
     let mut games = Vec::new();
-    FolderScanProvider.scan_desktop_directories(&scratch, &mut games, &mut Vec::new());
+    FolderScanProvider.scan_desktop_directories(
+        &scratch,
+        &mut games,
+        &mut Vec::new(),
+        &std::sync::atomic::AtomicBool::new(false),
+    );
 
     assert_eq!(games.len(), 1);
     assert_eq!(games[0].raw_name.as_deref(), Some("ExampleTitle"));
@@ -72,7 +77,12 @@ fn desktop_direct_folder_needs_resembling_exe_but_container_children_do_not() {
     fs::write(game_folder.join("eldenring.exe"), b"fixture").unwrap();
 
     let mut games = Vec::new();
-    FolderScanProvider.scan_desktop_directories(&scratch, &mut games, &mut Vec::new());
+    FolderScanProvider.scan_desktop_directories(
+        &scratch,
+        &mut games,
+        &mut Vec::new(),
+        &std::sync::atomic::AtomicBool::new(false),
+    );
 
     assert_eq!(games.len(), 1);
     assert_eq!(games[0].raw_name.as_deref(), Some("Elden Ring"));

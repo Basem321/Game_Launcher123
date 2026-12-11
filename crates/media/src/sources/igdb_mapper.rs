@@ -36,11 +36,20 @@ pub(super) fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult 
     let mut urls = Vec::new();
     for field in ["artworks", "screenshots"] {
         if let Some(arr) = entry.get(field).and_then(Value::as_array) {
-            for item in arr {
+            // BUG-076: cap candidate arrays (was unbounded into cache).
+            for item in arr.iter().take(20) {
                 if let Some(img_id) = item.get("image_id").and_then(Value::as_str) {
-                    urls.push(format!(
-                        "https://images.igdb.com/igdb/image/upload/t_1080p/{img_id}.jpg"
-                    ));
+                    // BUG-074: image ids are interpolated into a URL —
+                    // only IGDB id characters are accepted.
+                    if !img_id.is_empty()
+                        && img_id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                    {
+                        urls.push(format!(
+                            "https://images.igdb.com/igdb/image/upload/t_1080p/{img_id}.jpg"
+                        ));
+                    }
                 }
             }
         }

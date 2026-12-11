@@ -59,6 +59,10 @@ pub enum SourceOutcome {
 }
 
 pub fn classify_http_status(status: u16) -> (MediaFailureKind, String) {
+    // BUG-061: 400 is a client/query error, not a key problem — classify
+    // it (and other 4xx like 404 handled by callers) as transient
+    // Network so a malformed query does not masquerade as a bad key.
+    // 401/403 remain InvalidKey; the resolver remaps keyless sources.
     match status {
         401 => (
             MediaFailureKind::InvalidKey,
@@ -68,10 +72,7 @@ pub fn classify_http_status(status: u16) -> (MediaFailureKind, String) {
             MediaFailureKind::InvalidKey,
             String::from("invalid key (403)"),
         ),
-        400 => (
-            MediaFailureKind::InvalidKey,
-            String::from("invalid key (400)"),
-        ),
+        400 => (MediaFailureKind::Network, String::from("bad request (400)")),
         429 => (
             MediaFailureKind::RateLimited,
             String::from("rate limited (429)"),

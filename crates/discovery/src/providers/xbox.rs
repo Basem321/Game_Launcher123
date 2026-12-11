@@ -1,4 +1,4 @@
-use super::common::{child_dirs, find_named_dirs, first_exe, game, path_string};
+use super::common::{child_dirs, contained_join, find_named_dirs, first_exe, game, path_string};
 use super::GameProvider;
 use radial_core::models::DetectedGame;
 
@@ -52,10 +52,24 @@ impl GameProvider for XboxProvider {
                 let exe = config
                     .as_ref()
                     .and_then(|path| path.parent())
-                    .and_then(|base| exe_name.as_ref().map(|exe| base.join(exe)))
+                    // BUG-066: manifest Executable Name must stay inside
+                    // the config's directory.
+                    .and_then(|base| exe_name.as_ref().and_then(|exe| contained_join(base, exe)))
                     .filter(|path| path.is_file())
                     .or_else(|| first_exe(&dir, false));
-                let target = pfn
+                // BUG-067: only well-formed PFN/AppId pairs (safe chars)
+                // may form an AppsFolder target; otherwise fall back
+                // to the verified exe path.
+                let pfn_safe = pfn.as_deref().filter(|family| {
+                    !family.is_empty()
+                        && family
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+                        && app_id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+                });
+                let target = pfn_safe
                     .map(|family| format!(r"shell:AppsFolder\{family}!{app_id}"))
                     .or_else(|| exe.as_ref().map(|path| path_string(path)))?;
                 let install = path_string(&dir);

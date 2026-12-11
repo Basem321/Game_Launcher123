@@ -21,9 +21,16 @@ impl GameProvider for ManualProvider {
             return Vec::new();
         };
         let path = dir.join("games.json");
-        std::fs::read_to_string(path)
+        let mut games: Vec<DetectedGame> = std::fs::read_to_string(path)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // BUG-083: a hand-written entry claiming Source="Steam" must
+        // not inherit official-store dedup priority — this provider
+        // is Manual whatever the file asserts.
+        for game in &mut games {
+            game.source = String::from("Manual");
+        }
+        games
     }
 }

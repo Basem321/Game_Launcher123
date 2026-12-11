@@ -1,4 +1,4 @@
-use super::common::{game, path_string, top_level_exe};
+﻿use super::common::{game, path_string, top_level_exe};
 use super::GameProvider;
 use crate::registry::{enum_subkeys, read_reg_dword, read_reg_string};
 use radial_core::models::DetectedGame;
@@ -131,30 +131,27 @@ impl GameProvider for RegistryProvider {
                 let publisher = read_reg_string(root, &full, "Publisher").unwrap_or_default();
                 let install = read_reg_string(root, &full, "InstallLocation").unwrap_or_default();
                 let icon = read_reg_string(root, &full, "DisplayIcon").unwrap_or_default();
-                let is_game = PUBLISHERS.iter().any(|value| {
-                    publisher
-                        .to_ascii_lowercase()
-                        .contains(&value.to_ascii_lowercase())
-                }) || ["Game", "Edition", "Remastered", "Launcher", "Player"]
+                // BUG-072: short publisher tokens ("EA", "2K") match as
+                // whole words only â€” substring matching made "Team17"
+                // an EA game via the "ea" inside "tEAM17"â†’"ea".
+                let is_game = PUBLISHERS
                     .iter()
-                    .any(|value| {
-                        name.to_ascii_lowercase()
-                            .contains(&value.to_ascii_lowercase())
-                    })
+                    .any(|value| publisher_matches(&publisher, value))
+                    || ["Game", "Edition", "Remastered", "Launcher", "Player"]
+                        .iter()
+                        .any(|value| {
+                            name.to_ascii_lowercase()
+                                .contains(&value.to_ascii_lowercase())
+                        })
                     || [r"\games\", r"\steamapps\", r"\epic games\", r"\.minecraft\"]
                         .iter()
                         .any(|value| install.to_ascii_lowercase().contains(value));
                 if !is_game {
                     continue;
                 }
-                let icon_path = icon
-                    .split(',')
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .trim_matches('"');
+                let icon_path = parse_display_icon(&icon);
                 let exe = if icon_path.to_ascii_lowercase().ends_with(".exe")
-                    && std::path::Path::new(icon_path).is_file()
+                    && std::path::Path::new(&icon_path).is_file()
                 {
                     icon_path.to_owned()
                 } else {
@@ -211,30 +208,68 @@ fn is_system_component(value: Option<u32>) -> bool {
     value == Some(1)
 }
 
+/// Whole-word publisher match for short tokens, substring for long
+/// names (BUG-072).
+fn publisher_matches(publisher: &str, wanted: &str) -> bool {
+    if wanted.len() <= 3 {
+        publisher
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|token| token.eq_ignore_ascii_case(wanted))
+    } else {
+        publisher
+            .to_ascii_lowercase()
+            .contains(&wanted.to_ascii_lowercase())
+    }
+}
+
+/// Parses a DisplayIcon value: quoted paths may contain commas;
+/// unquoted values end at the first comma. `%VAR%` segments in REG_SZ
+/// values are expanded from the environment (BUG-072).
+fn parse_display_icon(icon: &str) -> String {
+    let trimmed = icon.trim();
+    let path_part = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split('"').next().unwrap_or(rest)
+    } else {
+        trimmed.split(',').next().unwrap_or(trimmed)
+    };
+    let mut expanded = path_part.trim().to_owned();
+    // Expand %NAME% for any env vars actually present (bounded loop).
+    for _ in 0..16 {
+        let Some(start) = expanded.find('%') else {
+            break;
+        };
+        let Some(end_rel) = expanded[start + 1..].find('%') else {
+            break;
+        };
+        let end = start + 1 + end_rel;
+        let var = &expanded[start + 1..end];
+        match std::env::var(var) {
+            Ok(value) => {
+                expanded = format!("{}{}{}", &expanded[..start], value, &expanded[end + 1..]);
+            }
+            Err(_) => break,
+        }
+    }
+    expanded
+}
+
 fn is_excluded_name(name: &str) -> bool {
     EXCLUDED_LAUNCHERS
         .iter()
         .any(|value| name.trim().eq_ignore_ascii_case(value))
-        || EXCLUDED_NAME_PARTS
-            .iter()
-            .any(|value| name.to_lowercase().contains(&value.to_lowercase()))
+        || EXCLUDED_NAME_PARTS.iter().any(|value| {
+            // BUG-072: short parts ("Git", "SDK") match as whole words
+            // so "Digital" is not excluded via the "git" inside it,
+            // while "Example Git Runtime" still is.
+            if value.len() <= 4 {
+                name.split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|token| token.eq_ignore_ascii_case(value))
+            } else {
+                name.to_lowercase().contains(&value.to_lowercase())
+            }
+        })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{is_excluded_name, is_system_component};
-
-    #[test]
-    fn system_components_are_skipped_only_for_dword_one() {
-        assert!(is_system_component(Some(1)));
-        assert!(!is_system_component(Some(0)));
-        assert!(!is_system_component(None));
-    }
-
-    #[test]
-    fn registry_exclusions_match_name_rules() {
-        assert!(is_excluded_name("Example Vanguard Service"));
-        assert!(is_excluded_name("Example Git Runtime"));
-        assert!(!is_excluded_name("Example Edition"));
-    }
-}
+#[path = "registry_provider_tests.rs"]
+mod tests;

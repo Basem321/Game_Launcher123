@@ -57,7 +57,7 @@ impl SteamProvider {
             "SDK",
             "Steamworks Common",
             "Steam Linux Runtime",
-            "Proton ",
+            "Proton",
             "Steamworks Shared",
             "Redistribut",
         ]
@@ -68,14 +68,18 @@ impl SteamProvider {
         }) {
             return None;
         }
-        if state
-            .get_str("stateflags")
-            .and_then(|flags| flags.parse::<u32>().ok())
-            .is_some_and(|flags| flags & 4 == 0)
-        {
-            return None;
+        // BUG-083: a present-but-unparseable stateflags is NOT treated
+        // as installed (fail closed); a missing one keeps legacy behavior.
+        if let Some(flags) = state.get_str("stateflags") {
+            match flags.parse::<u32>() {
+                Ok(value) if value & 4 == 0 => return None,
+                Ok(_) => {}
+                Err(_) => return None,
+            }
         }
-        let install_dir = steamapps.join("common").join(state.get_str("installdir")?);
+        // BUG-066: manifest installdir must stay inside steamapps\common.
+        let install_dir =
+            super::common::contained_join(&steamapps.join("common"), state.get_str("installdir")?)?;
         if !install_dir.is_dir() {
             return None;
         }

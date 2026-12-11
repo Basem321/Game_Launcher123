@@ -15,6 +15,14 @@ pub fn resolve_proxy(
             reason: String::from("skipped: no proxy URL configured"),
         };
     }
+    // BUG-074: the configured proxy is user infrastructure, but only
+    // http(s) bases are ever contacted (a file:// or scheme-less base
+    // would make the transport fetch arbitrary local targets).
+    if !base.starts_with("http://") && !base.starts_with("https://") {
+        return SourceOutcome::Skipped {
+            reason: String::from("skipped: proxy URL must be http(s)"),
+        };
+    }
 
     let joined: String = candidates
         .iter()
@@ -58,5 +66,9 @@ pub fn resolve_proxy(
     if media.image_source.is_empty() && media.has_image() {
         media.image_source = String::from("Proxy");
     }
+    // BUG-076: cap stored candidate arrays from the proxy payload.
+    media.background_candidates.truncate(20);
+    media.video_ids.truncate(20);
+    media.alternative_steam_matches.truncate(20);
     SourceOutcome::Found(media)
 }

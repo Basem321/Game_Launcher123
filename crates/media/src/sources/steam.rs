@@ -10,11 +10,25 @@ pub fn resolve_steam(
     candidates: &[NameCandidate],
     transport: &dyn HttpTransport,
 ) -> SourceOutcome {
-    if let Some(app_id) = known_app_id
+    // BUG-063: a usable numeric known id (480 excluded numerically,
+    // so "0480" cannot slip through) is tried first; a NotFound there
+    // falls through to title search instead of poisoning the source.
+    let known_numeric = known_app_id
         .map(str::trim)
-        .filter(|id| !id.is_empty() && *id != "480")
-    {
-        return fetch_app_details(app_id, raw_name, transport);
+        .and_then(|id| id.parse::<u64>().ok())
+        .filter(|id| *id > 0 && *id != 480)
+        .map(|id| id.to_string());
+    if let Some(app_id) = known_numeric.as_deref() {
+        match fetch_app_details(app_id, raw_name, transport) {
+            found @ SourceOutcome::Found(_) => return found,
+            SourceOutcome::Failed {
+                kind: MediaFailureKind::NotFound,
+                ..
+            } => {
+                // fall through to candidate search below
+            }
+            other => return other,
+        }
     }
 
     if !TitleSanity::is_sane_name(Some(raw_name)) && candidates.is_empty() {
@@ -23,6 +37,10 @@ pub fn resolve_steam(
         };
     }
 
+    // BUG-077: one candidate's transient failure must not abort the
+    // remaining candidates; the first failure is remembered and only
+    // reported when no candidate matched.
+    let mut first_failure: Option<SourceOutcome> = None;
     for candidate in candidates.iter().take(6) {
         if !TitleSanity::is_sane_name(Some(&candidate.name)) {
             continue;
@@ -34,15 +52,21 @@ pub fn resolve_steam(
         let resp = match transport.get(&url, &[]) {
             Ok(r) => r,
             Err(e) => {
-                return SourceOutcome::Failed {
-                    kind: MediaFailureKind::Network,
-                    reason: e,
-                };
+                if first_failure.is_none() {
+                    first_failure = Some(SourceOutcome::Failed {
+                        kind: MediaFailureKind::Network,
+                        reason: e,
+                    });
+                }
+                continue;
             }
         };
         if resp.status >= 400 {
-            let (kind, reason) = classify_http_status(resp.status);
-            return SourceOutcome::Failed { kind, reason };
+            if first_failure.is_none() {
+                let (kind, reason) = classify_http_status(resp.status);
+                first_failure = Some(SourceOutcome::Failed { kind, reason });
+            }
+            continue;
         }
         let Ok(json) = serde_json::from_str::<Value>(&resp.body) else {
             continue;
@@ -71,10 +95,10 @@ pub fn resolve_steam(
         }
     }
 
-    SourceOutcome::Failed {
+    first_failure.unwrap_or(SourceOutcome::Failed {
         kind: MediaFailureKind::NotFound,
         reason: String::from("no verified store result"),
-    }
+    })
 }
 
 fn fetch_app_details(app_id: &str, raw_name: &str, transport: &dyn HttpTransport) -> SourceOutcome {
@@ -148,9 +172,13 @@ fn fetch_app_details(app_id: &str, raw_name: &str, transport: &dyn HttpTransport
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    let hero_url =
+    // BUG-063: the fabricated library_hero/logo URLs must not count
+    // as real images (they 404 for older apps and blocked every
+    // fallback source). The verified header_image is the image; the
+    // fabricated hero stays only as a background *candidate* below,
+    // and no fabricated logo is emitted at all.
+    let hero_candidate_url =
         format!("https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/library_hero.jpg");
-    let logo_url = format!("https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/logo.png");
     let video_url = data
         .get("movies")
         .and_then(Value::as_array)
@@ -171,13 +199,8 @@ fn fetch_app_details(app_id: &str, raw_name: &str, transport: &dyn HttpTransport
     media.source = String::from("Steam");
     media.genre = genre;
     media.description = desc;
-    media.hero_url = hero_url.clone();
-    media.poster_url = if header.is_empty() {
-        hero_url.clone()
-    } else {
-        header
-    };
-    media.logo_url = logo_url;
+    media.hero_url = header.clone();
+    media.poster_url = header;
     media.video_url = video_url.clone();
     media.video_type = if video_url.is_empty() {
         String::new()
@@ -194,7 +217,7 @@ fn fetch_app_details(app_id: &str, raw_name: &str, transport: &dyn HttpTransport
     };
     media.steam_lookup_result = format!("matched appId {app_id}");
     media.background_candidates.push(GameMediaImageCandidate {
-        url: hero_url,
+        url: hero_candidate_url,
         source: String::from("Steam"),
         is_panoramic_fallback: false,
         width: 1920,

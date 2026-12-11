@@ -38,7 +38,9 @@ impl MediaFailureKind {
             "RateLimited" => Self::RateLimited,
             "InvalidKey" => Self::InvalidKey,
             "NotAGame" => Self::NotAGame,
-            _ => Self::NotFound,
+            // BUG-078: unknown kinds are retryable Network, never a
+            // week-long NotFound block.
+            _ => Self::Network,
         }
     }
 
@@ -79,15 +81,34 @@ impl MediaFailureCache {
         if file.schema != FAILURE_CACHE_SCHEMA {
             return Self::default();
         }
+        // BUG-078: normalize keys to the canonical lowercase form so
+        // legacy mixed-case keys match is_blocked/clear_for_game.
         Self {
-            entries: file.entries,
+            entries: file
+                .entries
+                .into_iter()
+                .map(|(key, value)| (key.to_ascii_lowercase(), value))
+                .collect(),
         }
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        // BUG-078: prune expired entries on save so the file cannot
+        // grow monotonically forever.
+        let now = crate::time::SystemClock.now_unix_ms();
+        let entries: HashMap<String, FailureEntry> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| {
+                parse_iso_utc_ms(&entry.at).is_some_and(|at| {
+                    now.saturating_sub(at) < MediaFailureKind::from_str(&entry.kind).ttl_ms()
+                })
+            })
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         let payload = FailureFile {
             schema: FAILURE_CACHE_SCHEMA,
-            entries: self.entries.clone(),
+            entries,
         };
         write_pretty_json(path, &payload)
     }
@@ -119,7 +140,13 @@ impl MediaFailureCache {
         let entry = self.entries.get(&key)?;
         let kind = MediaFailureKind::from_str(&entry.kind);
         let at_ms = parse_iso_utc_ms(&entry.at)?;
-        let elapsed = clock.now_unix_ms().saturating_sub(at_ms);
+        // BUG-078: far-future timestamps (clock skew/corruption) must
+        // not extend a block by the skew; >5min ahead is not blocked.
+        let now = clock.now_unix_ms();
+        if at_ms > now + 5 * 60_000 {
+            return None;
+        }
+        let elapsed = now.saturating_sub(at_ms);
         let ttl = kind.ttl_ms();
         if elapsed < ttl {
             let remaining_hours = (ttl - elapsed) as f64 / 3_600_000.0;
@@ -149,5 +176,11 @@ impl MediaFailureCache {
 }
 
 fn make_key(unique_id: &str, source: &str) -> String {
-    format!("{}|{}", unique_id.trim(), source.trim())
+    // BUG-078: canonical lowercase keys (clear_for_game already assumed
+    // this form; is_blocked/record previously did not).
+    format!(
+        "{}|{}",
+        unique_id.trim().to_ascii_lowercase(),
+        source.trim().to_ascii_lowercase()
+    )
 }

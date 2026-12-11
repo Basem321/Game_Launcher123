@@ -1,5 +1,8 @@
-#[path = "igdb_mapper.rs"]
+﻿#[path = "igdb_mapper.rs"]
 mod igdb_mapper;
+#[path = "igdb_state.rs"]
+mod igdb_state;
+pub use igdb_state::IgdbClientState;
 
 use super::{classify_http_status, is_title_match, url_encode, SourceOutcome};
 use crate::failure_cache::MediaFailureKind;
@@ -8,132 +11,6 @@ use crate::time::Clock;
 use igdb_mapper::map_igdb_game;
 use radial_core::naming::{NameCandidate, NameCleaner};
 use serde_json::Value;
-
-const MIN_INTERVAL_MS: i64 = 250; // 4 requests/sec max
-const BACKOFF_MS: [i64; 2] = [300, 900];
-
-#[derive(Debug, Default)]
-pub struct IgdbClientState {
-    token: Option<String>,
-    token_client_id: Option<String>,
-    token_expires_ms: i64,
-    last_request_ms: Option<i64>,
-    pub request_timestamps_ms: Vec<i64>,
-}
-
-impl IgdbClientState {
-    pub fn invalidate_token(&mut self) {
-        self.token = None;
-        self.token_client_id = None;
-        self.token_expires_ms = 0;
-    }
-
-    pub fn ensure_token(
-        &mut self,
-        client_id: &str,
-        client_secret: &str,
-        clock: &dyn Clock,
-        transport: &dyn HttpTransport,
-    ) -> Result<String, (MediaFailureKind, String)> {
-        let id = client_id.trim();
-        let sec = client_secret.trim();
-        let now = clock.now_unix_ms();
-        if let (Some(tok), Some(bound_id)) = (&self.token, &self.token_client_id) {
-            if bound_id == id && now < self.token_expires_ms {
-                return Ok(tok.clone());
-            }
-        }
-        let body = format!(
-            "client_id={}&client_secret={}&grant_type=client_credentials",
-            url_encode(id),
-            url_encode(sec)
-        );
-        let resp = transport
-            .post(
-                "https://id.twitch.tv/oauth2/token",
-                &[("Content-Type", "application/x-www-form-urlencoded")],
-                &body,
-            )
-            .map_err(|e| (MediaFailureKind::Network, e))?;
-        if resp.status >= 400 {
-            return Err(classify_http_status(resp.status));
-        }
-        let json: Value = serde_json::from_str(&resp.body).map_err(|_| {
-            (
-                MediaFailureKind::Network,
-                String::from("invalid token JSON"),
-            )
-        })?;
-        let token = json
-            .get("access_token")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        if token.is_empty() {
-            return Err((
-                MediaFailureKind::InvalidKey,
-                String::from("empty access_token"),
-            ));
-        }
-        let expires_in = json
-            .get("expires_in")
-            .and_then(Value::as_i64)
-            .unwrap_or(3600);
-        self.token = Some(token.clone());
-        self.token_client_id = Some(id.to_owned());
-        self.token_expires_ms = now + ((expires_in - 300).max(60) * 1000);
-        Ok(token)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn post_with_rate_limit(
-        &mut self,
-        url: &str,
-        body: &str,
-        client_id: &str,
-        token: &str,
-        clock: &dyn Clock,
-        sleep_fn: &dyn Fn(i64),
-        transport: &dyn HttpTransport,
-    ) -> Result<HttpResponse, (MediaFailureKind, String)> {
-        for attempt in 0..=BACKOFF_MS.len() {
-            let now = clock.now_unix_ms();
-            if let Some(prev) = self.last_request_ms {
-                let elapsed = now.saturating_sub(prev);
-                if elapsed < MIN_INTERVAL_MS {
-                    sleep_fn(MIN_INTERVAL_MS - elapsed);
-                }
-            }
-            let sent_at = clock.now_unix_ms();
-            self.last_request_ms = Some(sent_at);
-            self.request_timestamps_ms.push(sent_at);
-
-            let auth = format!("Bearer {token}");
-            let headers = [
-                ("Client-ID", client_id.trim()),
-                ("Authorization", auth.as_str()),
-            ];
-            let resp = transport
-                .post(url, &headers, body)
-                .map_err(|e| (MediaFailureKind::Network, e))?;
-            if resp.status == 429 {
-                if let Some(&delay) = BACKOFF_MS.get(attempt) {
-                    sleep_fn(delay);
-                    continue;
-                }
-                return Err((
-                    MediaFailureKind::RateLimited,
-                    String::from("rate limited (429 after retries)"),
-                ));
-            }
-            return Ok(resp);
-        }
-        Err((
-            MediaFailureKind::RateLimited,
-            String::from("rate limited (429 after retries)"),
-        ))
-    }
-}
 
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_igdb(
@@ -152,7 +29,7 @@ pub fn resolve_igdb(
         };
     }
 
-    let token = match state.ensure_token(
+    let mut token = match state.ensure_token(
         &creds.igdb_client_id,
         &creds.igdb_client_secret,
         clock,
@@ -167,14 +44,10 @@ pub fn resolve_igdb(
             let query = format!(
                 "fields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id;\nwhere id = {num_id};"
             );
-            let resp = match state.post_with_rate_limit(
-                "https://api.igdb.com/v4/games",
-                &query,
-                &creds.igdb_client_id,
-                &token,
-                clock,
-                sleep_fn,
-                transport,
+            // BUG-062: the override path gets the same 401-refresh
+            // treatment as the candidate path.
+            let resp = match post_games_with_refresh(
+                state, &query, creds, &mut token, clock, sleep_fn, transport,
             ) {
                 Ok(r) => r,
                 Err((kind, reason)) => return SourceOutcome::Failed { kind, reason },
@@ -194,6 +67,7 @@ pub fn resolve_igdb(
         }
     }
 
+    let mut first_failure: Option<(MediaFailureKind, String)> = None;
     for candidate in candidates.iter().take(6) {
         let clean = NameCleaner::clean(&candidate.name);
         if clean.len() < 2 {
@@ -203,42 +77,23 @@ pub fn resolve_igdb(
         let query = format!(
             "search \"{escaped}\";\nfields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id;\nwhere version_parent = null;\nlimit 5;"
         );
-        let mut resp = match state.post_with_rate_limit(
-            "https://api.igdb.com/v4/games",
-            &query,
-            &creds.igdb_client_id,
-            &token,
-            clock,
-            sleep_fn,
-            transport,
+        let resp = match post_games_with_refresh(
+            state, &query, creds, &mut token, clock, sleep_fn, transport,
         ) {
             Ok(r) => r,
-            Err((kind, reason)) => return SourceOutcome::Failed { kind, reason },
-        };
-        if resp.status == 401 {
-            state.invalidate_token();
-            if let Ok(fresh_token) = state.ensure_token(
-                &creds.igdb_client_id,
-                &creds.igdb_client_secret,
-                clock,
-                transport,
-            ) {
-                if let Ok(retry_resp) = state.post_with_rate_limit(
-                    "https://api.igdb.com/v4/games",
-                    &query,
-                    &creds.igdb_client_id,
-                    &fresh_token,
-                    clock,
-                    sleep_fn,
-                    transport,
-                ) {
-                    resp = retry_resp;
+            Err((kind, reason)) => {
+                if first_failure.is_none() {
+                    first_failure = Some((kind, reason));
                 }
+                continue;
             }
-        }
+        };
         if resp.status >= 400 {
-            let (kind, reason) = classify_http_status(resp.status);
-            return SourceOutcome::Failed { kind, reason };
+            // BUG-077: remember and try the next candidate.
+            if first_failure.is_none() {
+                first_failure = Some(classify_http_status(resp.status));
+            }
+            continue;
         }
         let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&resp.body) else {
             continue;
@@ -259,9 +114,60 @@ pub fn resolve_igdb(
         }
     }
 
-    SourceOutcome::Failed {
-        kind: MediaFailureKind::NotFound,
-        reason: String::from("no IGDB candidate match"),
+    match first_failure {
+        Some((kind, reason)) => SourceOutcome::Failed { kind, reason },
+        None => SourceOutcome::Failed {
+            kind: MediaFailureKind::NotFound,
+            reason: String::from("no IGDB candidate match"),
+        },
+    }
+}
+
+/// Posts a games query, refreshing the OAuth token once on 401 and
+/// updating the caller's token so later candidates reuse the fresh
+/// token instead of re-401ing per candidate (BUG-062).
+#[allow(clippy::too_many_arguments)]
+fn post_games_with_refresh(
+    state: &mut IgdbClientState,
+    query: &str,
+    creds: &MediaCredentials,
+    token: &mut String,
+    clock: &dyn Clock,
+    sleep_fn: &dyn Fn(i64),
+    transport: &dyn HttpTransport,
+) -> Result<HttpResponse, (MediaFailureKind, String)> {
+    let resp = state.post_with_rate_limit(
+        "https://api.igdb.com/v4/games",
+        query,
+        &creds.igdb_client_id,
+        token,
+        clock,
+        sleep_fn,
+        transport,
+    )?;
+    if resp.status != 401 {
+        return Ok(resp);
+    }
+    state.invalidate_token();
+    let fresh = state.ensure_token(
+        &creds.igdb_client_id,
+        &creds.igdb_client_secret,
+        clock,
+        transport,
+    )?;
+    *token = fresh;
+    match state.post_with_rate_limit(
+        "https://api.igdb.com/v4/games",
+        query,
+        &creds.igdb_client_id,
+        token,
+        clock,
+        sleep_fn,
+        transport,
+    ) {
+        Ok(retry_resp) => Ok(retry_resp),
+        // Keep the original 401 so the caller classifies it accurately.
+        Err(_) => Ok(resp),
     }
 }
 

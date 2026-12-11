@@ -1,4 +1,4 @@
-use super::common::game;
+use super::common::{game, percent_encode};
 use super::GameProvider;
 use crate::registry::{enum_subkeys, read_reg_string};
 use radial_core::models::DetectedGame;
@@ -27,7 +27,7 @@ impl GameProvider for UbisoftProvider {
                 Some(game(
                     &name,
                     "Ubisoft",
-                    &format!("uplay://launch/{id}/0"),
+                    &format!("uplay://launch/{}/0", percent_encode(&id)),
                     &install,
                     "",
                     "",

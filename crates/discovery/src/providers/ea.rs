@@ -1,4 +1,6 @@
-use super::common::{child_dirs, find_named_dirs, first_exe, game, path_string, program_files};
+use super::common::{
+    child_dirs, find_named_dirs, first_exe, game, path_string, percent_encode, program_files,
+};
 use super::GameProvider;
 use crate::registry::{enum_subkeys, read_reg_string};
 use radial_core::models::DetectedGame;
@@ -41,7 +43,7 @@ impl GameProvider for EaProvider {
                 games.push(game(
                     &name,
                     "EA",
-                    &format!("origin://launchgame/{id}"),
+                    &format!("origin://launchgame/{}", percent_encode(&id)),
                     &install,
                     &exe,
                     "",

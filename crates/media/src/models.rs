@@ -180,6 +180,8 @@ pub struct MediaCredentials {
 pub struct HttpResponse {
     pub status: u16,
     pub body: String,
+    /// Parsed `Retry-After` seconds when the server sent one (BUG-061).
+    pub retry_after_secs: Option<u64>,
 }
 
 pub trait HttpTransport: Send + Sync {
@@ -191,9 +193,26 @@ pub trait HttpTransport: Send + Sync {
 #[derive(Debug, Default)]
 pub struct UreqTransport;
 
+/// Shared agent with explicit bounded timeouts (BUG-059). Previously
+/// `ureq::get/post` built a fresh Agent per call (new TLS handshake
+/// per candidate) with ureq's defaults: 30s connect but NO read,
+/// write, or overall timeout — a slow-drip endpoint hung resolve()
+/// forever. TLS verification stays on (rustls/webpki defaults).
+fn shared_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(std::time::Duration::from_secs(5))
+            .timeout_read(std::time::Duration::from_secs(10))
+            .timeout_write(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+    })
+}
+
 impl HttpTransport for UreqTransport {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse, String> {
-        let mut req = ureq::get(url);
+        let mut req = shared_agent().get(url);
         for (k, v) in headers {
             req = req.set(k, v);
         }
@@ -206,7 +225,7 @@ impl HttpTransport for UreqTransport {
         headers: &[(&str, &str)],
         body: &str,
     ) -> Result<HttpResponse, String> {
-        let mut req = ureq::post(url);
+        let mut req = shared_agent().post(url);
         for (k, v) in headers {
             req = req.set(k, v);
         }
@@ -214,17 +233,30 @@ impl HttpTransport for UreqTransport {
     }
 }
 
+fn retry_after_secs(resp: &ureq::Response) -> Option<u64> {
+    resp.header("Retry-After")
+        .and_then(|v| v.trim().parse::<u64>().ok())
+}
+
 fn map_ureq(res: Result<ureq::Response, ureq::Error>) -> Result<HttpResponse, String> {
+    // BUG-060: body read errors (oversize >10MiB, truncated reads)
+    // surface as Err — previously swallowed as an empty body with the
+    // original status, which sources then cached as NotFound.
+    let read_body = |resp: ureq::Response| -> Result<HttpResponse, String> {
+        let status = resp.status();
+        let retry_after_secs = retry_after_secs(&resp);
+        let body = resp
+            .into_string()
+            .map_err(|e| format!("network: reading response body failed: {e}"))?;
+        Ok(HttpResponse {
+            status,
+            body,
+            retry_after_secs,
+        })
+    };
     match res {
-        Ok(resp) => {
-            let status = resp.status();
-            let body = resp.into_string().unwrap_or_default();
-            Ok(HttpResponse { status, body })
-        }
-        Err(ureq::Error::Status(status, resp)) => {
-            let body = resp.into_string().unwrap_or_default();
-            Ok(HttpResponse { status, body })
-        }
+        Ok(resp) => read_body(resp),
+        Err(ureq::Error::Status(_status, resp)) => read_body(resp),
         Err(e) => Err(format!("network: {e}")),
     }
 }

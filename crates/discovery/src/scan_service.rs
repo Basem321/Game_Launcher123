@@ -1,4 +1,4 @@
-//! Discovery scan service matching the established rescan semantics:
+﻿//! Discovery scan service matching the established rescan semantics:
 //! per-provider timeouts, cancellation, merging cached games on provider failure,
 //! and atomic `library.json` v2 cache persistence.
 
@@ -30,9 +30,15 @@ pub fn merge_preserving_failed_provider_games(
 ) -> (Vec<DetectedGame>, Vec<String>) {
     let mut all_batches = fresh_batches;
     if !failed_sources.is_empty() {
+        // BUG-070: source matching is case-insensitive (a legacy cache
+        // entry with source "steam" must survive provider "Steam").
+        let failed_lower: HashSet<String> = failed_sources
+            .iter()
+            .map(|s| s.to_ascii_lowercase())
+            .collect();
         let preserved: Vec<DetectedGame> = previous_cached
             .iter()
-            .filter(|game| failed_sources.contains(&game.source))
+            .filter(|game| failed_lower.contains(&game.source.to_ascii_lowercase()))
             .cloned()
             .collect();
         if !preserved.is_empty() {
@@ -60,13 +66,17 @@ pub fn discover_with_timeouts(
         }
         let name = provider.name().to_owned();
         let (tx, rx) = mpsc::channel();
+        // BUG-070: per-provider cooperative cancellation token.
+        let provider_cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let thread_cancel = std::sync::Arc::clone(&provider_cancel);
         std::thread::spawn(move || {
-            let result = provider.discover();
+            let result = provider.discover_cancellable(&thread_cancel);
             let _ = tx.send(result);
         });
         let deadline = Instant::now() + per_provider_timeout;
         loop {
             if cancel.load(Ordering::Relaxed) {
+                provider_cancel.store(true, Ordering::Relaxed);
                 failed_sources.insert(name.clone());
                 diagnostics.push(format!("provider {name} cancelled"));
                 break;
@@ -76,11 +86,27 @@ pub fn discover_with_timeouts(
                 .min(Duration::from_millis(50));
             match rx.recv_timeout(wait) {
                 Ok(games) => {
-                    batches.push(games);
+                    // BUG-070: a fast empty return against a populated
+                    // cache for this source is treated like a failure
+                    // (transient registry/manifest read errors must not
+                    // wipe the library). Genuine uninstalls still win
+                    // via timeouts/full rescan semantics of the caller.
+                    let had_cached = previous_cached
+                        .iter()
+                        .any(|g| g.source.eq_ignore_ascii_case(&name));
+                    if games.is_empty() && had_cached {
+                        failed_sources.insert(name.clone());
+                        diagnostics.push(format!(
+                            "provider {name} returned no games; preserving cached games"
+                        ));
+                    } else {
+                        batches.push(games);
+                    }
                     break;
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => continue,
                 Err(_) => {
+                    provider_cancel.store(true, Ordering::Relaxed);
                     failed_sources.insert(name.clone());
                     diagnostics.push(format!(
                         "provider {name} timed out/failed; preserving cached games"
@@ -101,18 +127,32 @@ pub fn load_library_cache(path: &Path) -> Vec<DetectedGame> {
     let Ok(raw) = fs::read_to_string(path) else {
         return Vec::new();
     };
+    // BUG-082: tolerate a BOM-prefixed cache instead of discarding it.
+    let raw = raw.trim_start_matches('\u{feff}');
     if raw.trim_start().starts_with('{') {
-        serde_json::from_str::<LibraryV2Cache>(&raw)
+        serde_json::from_str::<LibraryV2Cache>(raw)
             .map(|c| if c.schema == 2 { c.games } else { Vec::new() })
             .unwrap_or_default()
     } else {
-        serde_json::from_str::<Vec<DetectedGame>>(&raw).unwrap_or_default()
+        serde_json::from_str::<Vec<DetectedGame>>(raw).unwrap_or_default()
     }
 }
 
 pub fn save_library_cache_atomic(path: &Path, games: &[DetectedGame]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
+    }
+    // BUG-082: preserve an existing corrupt cache verbatim before any
+    // overwrite, so a later save cannot destroy the only copy.
+    if let Ok(existing) = fs::read(path) {
+        let parseable = serde_json::from_slice::<LibraryV2Cache>(&existing)
+            .map(|c| c.schema == 2)
+            .unwrap_or(false)
+            || serde_json::from_slice::<Vec<DetectedGame>>(&existing).is_ok();
+        if !parseable {
+            let backup = path.with_extension("json.bak");
+            let _ = write_bytes_atomic(&backup, &existing);
+        }
     }
     let payload = LibraryV2Cache {
         schema: 2,
@@ -121,9 +161,61 @@ pub fn save_library_cache_atomic(path: &Path, games: &[DetectedGame]) -> std::io
     };
     let json = serde_json::to_vec_pretty(&payload)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    let tmp = PathBuf::from(format!("{}.tmp", path.display()));
-    fs::write(&tmp, json)?;
-    fs::rename(&tmp, path)
+    write_bytes_atomic(path, &json)
+}
+
+/// Unique-temp + fsync + rename (BUG-058): the previous fixed
+/// `{path}.tmp` name raced between concurrent writers and had no
+/// durability sync before the rename.
+fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("library.json");
+    let mut tmp_path = None;
+    let mut tmp_file = None;
+    for _ in 0..100 {
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate =
+            path.with_file_name(format!("{file_name}.tmp-{}-{seq}", std::process::id()));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                tmp_path = Some(candidate);
+                tmp_file = Some(file);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    let tmp_path = tmp_path.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not reserve a unique temp file",
+        )
+    })?;
+    let cleanup = TempCleanup(tmp_path.clone());
+    let mut file = tmp_file.expect("temp reserved above");
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp_path, path)?;
+    drop(cleanup);
+    Ok(())
+}
+
+struct TempCleanup(PathBuf);
+impl Drop for TempCleanup {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }
 
 /// Current UTC time as `YYYY-MM-DDTHH:MM:SSZ` (no extra time dependency).
@@ -154,61 +246,5 @@ fn utc_now_iso8601() -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct SlowProvider;
-    impl GameProvider for SlowProvider {
-        fn name(&self) -> &'static str {
-            "SlowTest"
-        }
-        fn discover(&self) -> Vec<DetectedGame> {
-            std::thread::sleep(Duration::from_millis(300));
-            vec![]
-        }
-    }
-
-    #[test]
-    fn timed_out_provider_preserves_cached_games_and_atomic_cache_round_trips() {
-        let cached: Vec<DetectedGame> = vec![serde_json::from_value(serde_json::json!({
-            "Name": "Cached Title",
-            "Source": "SlowTest",
-            "UniqueId": "slow_1",
-            "LaunchTarget": r"C:\Games\Slow\game.exe",
-            "ExePath": r"C:\Games\Slow\game.exe",
-            "InstallDir": r"C:\Games\Slow",
-            "LaunchArgs": "",
-            "SteamAppId": ""
-        }))
-        .unwrap()];
-        let cancel = AtomicBool::new(false);
-        let (games, diags) = discover_with_timeouts(
-            vec![Box::new(SlowProvider)],
-            &cached,
-            Duration::from_millis(40),
-            &cancel,
-        );
-        assert_eq!(games.len(), 1);
-        assert_eq!(games[0].unique_id, "slow_1");
-        assert!(diags.iter().any(|d| d.contains("SlowTest")));
-
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../artifacts/test-data/rust-unit/scan-service");
-        let path = dir.join("library.json");
-        save_library_cache_atomic(&path, &games).unwrap();
-        let raw = fs::read_to_string(&path).unwrap();
-        let written: serde_json::Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(written["schema"], 2);
-        let generated_at = written["generatedAt"]
-            .as_str()
-            .expect("generatedAt written");
-        assert!(
-            generated_at.contains('T'),
-            "generatedAt must be ISO-8601: {generated_at}"
-        );
-        let reloaded = load_library_cache(&path);
-        assert_eq!(reloaded.len(), 1);
-        assert_eq!(reloaded[0].unique_id, "slow_1");
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
+#[path = "scan_service_tests.rs"]
+mod tests;
