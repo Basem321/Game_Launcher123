@@ -131,6 +131,11 @@ impl GameProvider for RegistryProvider {
                 let publisher = read_reg_string(root, &full, "Publisher").unwrap_or_default();
                 let install = read_reg_string(root, &full, "InstallLocation").unwrap_or_default();
                 let icon = read_reg_string(root, &full, "DisplayIcon").unwrap_or_default();
+                // Installer caches under %ProgramData%\Package Cache hold
+                // redistributable payloads (e.g. GameSDK.exe), never games.
+                if in_package_cache(&install) || in_package_cache(&icon) {
+                    continue;
+                }
                 // BUG-072: short publisher tokens ("EA", "2K") match as
                 // whole words only â€” substring matching made "Team17"
                 // an EA game via the "ea" inside "tEAM17"â†’"ea".
@@ -253,7 +258,28 @@ fn parse_display_icon(icon: &str) -> String {
     expanded
 }
 
+/// Whole path-component check: installer caches live under a
+/// literal `Package Cache` directory component.
+fn in_package_cache(path: &str) -> bool {
+    path.split(['\\', '/'])
+        .any(|component| component.eq_ignore_ascii_case("Package Cache"))
+}
+
 fn is_excluded_name(name: &str) -> bool {
+    // Registered services are not games: a standalone Service/Services
+    // word in the Uninstall DisplayName (e.g. "GameSDK Service",
+    // "Gaming Services") excludes the entry. Whole-word only, so
+    // titles like "Serviceborne" survive; discovery from folders or
+    // manual registration can still surface a genuine game whose
+    // registered name contains the word.
+    if name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| {
+            token.eq_ignore_ascii_case("service") || token.eq_ignore_ascii_case("services")
+        })
+    {
+        return true;
+    }
     EXCLUDED_LAUNCHERS
         .iter()
         .any(|value| name.trim().eq_ignore_ascii_case(value))
