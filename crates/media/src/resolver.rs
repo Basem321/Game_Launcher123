@@ -148,9 +148,16 @@ impl<'a> MediaResolver<'a> {
         // 2. Media Proxy (optional, before IGDB per contract)
         if !merged.has_image() || !merged.has_video() {
             let proxy_url = self.creds.media_proxy_url.clone();
+            let proxy_token = self.creds.media_proxy_token.clone();
             let transport = self.transport;
             self.run_source(unique_id, effective_name, "Proxy", &mut merged, |_, _| {
-                resolve_proxy(effective_name, &proxy_url, &candidates, transport)
+                resolve_proxy(
+                    effective_name,
+                    &proxy_url,
+                    &proxy_token,
+                    &candidates,
+                    transport,
+                )
             });
         }
 

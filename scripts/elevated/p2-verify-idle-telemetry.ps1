@@ -17,7 +17,7 @@ $cliBinary = Join-Path $installDir 'guard-cli.exe'
 $logPath = Join-Path $env:ProgramData 'RadialGuard\guard-service.log'
 $evidenceDir = Join-Path $repoRoot 'docs\BUILD_REPORTS\live'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$backupPath = Join-Path $env:TEMP "radialguard-service-$stamp.backup.exe"
+$backupPath = Join-Path $env:TEMP ("radialguard-service-" + [guid]::NewGuid().ToString('N') + ".backup.exe")
 $evidencePath = Join-Path $evidenceDir "P2_idle_telemetry_$stamp.txt"
 
 function Get-ServiceState {
@@ -78,6 +78,12 @@ try {
         Stop-GuardService
     }
     Copy-Item -LiteralPath $BinaryPath -Destination $serviceBinary -Force
+    # BUG-135: verify the copied binary is exactly the built one before
+    # trusting it as the LocalSystem service (repo dirs are user-writable).
+    $srcHash = (Get-FileHash -LiteralPath $BinaryPath -Algorithm SHA256).Hash
+    $dstHash = (Get-FileHash -LiteralPath $serviceBinary -Algorithm SHA256).Hash
+    if ($srcHash -ne $dstHash) { throw "Installed service binary hash mismatch (source $srcHash, installed $dstHash); aborting live check." }
+    Write-Host "Verified installed guard-service.exe SHA256 matches build: $srcHash"
     $newBinaryInstalled = $true
     Start-GuardService
 

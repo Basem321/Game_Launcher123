@@ -37,6 +37,17 @@ export default {
       return json({ error: "not found" }, 404);
     }
 
+    // ---- Optional deployment token (BUG-131) ---------------------------
+    // Set RADIAL_PROXY_TOKEN as a worker secret to require
+    // `X-Radial-Token` (sent by the launcher when configured). Without
+    // it the worker relies on the per-IP rate limit below.
+    if (env.RADIAL_PROXY_TOKEN) {
+      const presented = request.headers.get("X-Radial-Token") || "";
+      if (!tokenMatches(presented, env.RADIAL_PROXY_TOKEN)) {
+        return json({ error: "unauthorized" }, 401);
+      }
+    }
+
     // ---- Per-IP fixed-window rate limit --------------------------------
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     const limited = await rateLimited(ip, ctx);
@@ -45,9 +56,12 @@ export default {
     // ---- Cache ----------------------------------------------------------
     const rawName = url.searchParams.get("name") || "";
     const candidates = parseCandidates(url.searchParams.get("candidates"));
+    // BUG-133: the candidate set is part of the identity — a bare name
+    // key let the first caller poison the 24h entry for everyone else.
+    const candidateHash = simpleHash(candidates.map(normalize).join("|"));
     const cacheKey = new Request(
       url.origin + "/resolve?name=" + encodeURIComponent(normalize(rawName)) +
-      "&v=2", { method: "GET" });
+      "&c=" + candidateHash + "&v=3", { method: "GET" });
 
     let cache = caches.default;
     let cached = await cache.match(cacheKey);
@@ -235,8 +249,9 @@ async function getIgdbToken(env, ctx) {
   const data = await response.json();
   if (!data || !data.access_token) return null;
   const ttl = Math.max(300, (data.expires_in || 3600) - 300);
+  // BUG-133: OAuth bearer tokens must never sit in a public cache.
   const tokenResponse = new Response(JSON.stringify(data), {
-    headers: { "Cache-Control": "public, max-age=" + ttl },
+    headers: { "Cache-Control": "private, no-store, max-age=" + ttl },
   });
   ctx.waitUntil(cache.put(tokenCacheKey, tokenResponse.clone()));
   return data.access_token;
@@ -315,6 +330,11 @@ async function mapSteamGridDb(apiKey, gameId, matchedName) {
 
 // ---------------------------------------------------------------------------
 // Rate limiting (fixed window in the Cache API; approximate but dependency-free)
+// KNOWN LIMIT (BUG-132): Cache API counters are per-PoP and the
+// read-modify-write is not atomic, so parallel requests can slip past
+// and rotating edge locations resets the bucket. For strict limits
+// bind KV with expiry or a Durable Object counter instead. The
+// optional RADIAL_PROXY_TOKEN gate above is the primary abuse control.
 // ---------------------------------------------------------------------------
 async function rateLimited(ip, ctx) {
   const bucket = Math.floor(Date.now() / RATE_WINDOW_MS);
@@ -352,8 +372,27 @@ function json(payload, status) {
     status: status || 200,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Access-Control-Allow-Origin": "*",
+      // BUG-131: no wildcard CORS — the launcher is a native HTTP
+      // client and needs no cross-origin reads; browsers must not be
+      // able to spend this deployment's API quota from any website.
       "X-Cache": "MISS",
     },
   });
+}
+
+function simpleHash(text) {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) {
+    h = ((h << 5) + h + text.charCodeAt(i)) >>> 0;
+  }
+  return h.toString(36);
+}
+
+function tokenMatches(presented, expected) {
+  const a = String(presented || "");
+  const b = String(expected || "");
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }

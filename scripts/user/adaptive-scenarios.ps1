@@ -106,10 +106,13 @@ function Start-AudioLoader {
     $wav = Join-Path $work 'silence.wav'
     $script = Join-Path $work 'audio-load.ps1'
     $bytesFile = Join-Path $work 'audio-bytes.txt'
+    $wavSq = $wav -replace "'", "''"
+    $bytesFileSq = $bytesFile -replace "'", "''"
+    $urlSq = $url -replace "'", "''"
     @"
 `$ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-`$player = New-Object System.Media.SoundPlayer '$wav'
+`$player = New-Object System.Media.SoundPlayer '$wavSq'
 `$player.PlayLooping()
 `$buffer = New-Object byte[] 65536
 `$end = (Get-Date).AddSeconds($Seconds)
@@ -118,7 +121,7 @@ while ((Get-Date) -lt `$end) {
     try {
         # Proxy = `$null avoids the WPAD auto-detect stall and keeps the bytes
         # in this process, which also holds the active audio session.
-        `$request = [System.Net.HttpWebRequest]::Create('$url/__down?bytes=26214400')
+        `$request = [System.Net.HttpWebRequest]::Create('$urlSq/__down?bytes=26214400')
         `$request.Proxy = `$null
         `$request.Timeout = 30000
         `$request.ReadWriteTimeout = 30000
@@ -135,7 +138,7 @@ while ((Get-Date) -lt `$end) {
     }
 }
 `$player.Stop()
-[IO.File]::WriteAllText('$bytesFile', "`$total")
+[IO.File]::WriteAllText('$bytesFileSq', "`$total")
 "@ | Set-Content -LiteralPath $script -Encoding utf8
     $loader = Join-Path $work 'audio-load.exe'
     Copy-Item "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" $loader -Force
@@ -149,6 +152,9 @@ function Start-ForegroundLoader {
     param([int]$Seconds, [string]$ReadyFile)
     $script = Join-Path $work 'fg-load.ps1'
     $bytesFile = Join-Path $work 'fg-bytes.txt'
+    $bytesFileSq = $bytesFile -replace "'", "''"
+    $readyFileSq = $ReadyFile -replace "'", "''"
+    $urlSq = $url -replace "'", "''"
     @"
 `$ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -186,7 +192,7 @@ function Force-Foreground {
     [void]`$form.Activate()
 }
 Force-Foreground
-[IO.File]::WriteAllText('$ReadyFile', 'form=' + `$form.Handle + ' foreground=' + [RgFg]::GetForegroundWindow() + ' pid=' + `$PID)
+[IO.File]::WriteAllText('$readyFileSq', 'form=' + `$form.Handle + ' foreground=' + [RgFg]::GetForegroundWindow() + ' pid=' + `$PID)
 `$buffer = New-Object byte[] 65536
 `$end = (Get-Date).AddSeconds($Seconds)
 `$total = 0L
@@ -198,7 +204,7 @@ while ((Get-Date) -lt `$end) {
         `$nextHold = (Get-Date).AddMilliseconds(500)
     }
     try {
-        `$request = [System.Net.HttpWebRequest]::Create('$url/__down?bytes=26214400')
+        `$request = [System.Net.HttpWebRequest]::Create('$urlSq/__down?bytes=26214400')
         `$request.Proxy = `$null
         `$request.Timeout = 30000
         `$request.ReadWriteTimeout = 30000
@@ -220,7 +226,7 @@ while ((Get-Date) -lt `$end) {
         Start-Sleep -Milliseconds 200
     }
 }
-[IO.File]::WriteAllText('$bytesFile', "`$total")
+[IO.File]::WriteAllText('$bytesFileSq', "`$total")
 `$form.Close()
 "@ | Set-Content -LiteralPath $script -Encoding utf8
     $loader = Join-Path $work 'fg-load.exe'

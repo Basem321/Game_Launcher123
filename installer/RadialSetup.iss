@@ -45,14 +45,16 @@ UninstallDisplayName=Radial Launcher
 SetupIconFile=..\crates\launcher-ui\icons\icon.ico
 UninstallDisplayIcon={app}\launcher-ui.exe
 
+; BUG-126: payloads extract to a TEMP staging dir, never directly into
+; {app}. install.ps1 (ssPostInstall) stops the running service/agent
+; and validates the journal BEFORE it copies anything over {app}, so
+; an upgrade can never overwrite binaries under a running service.
 [Files]
-Source: "{#StageDir}\launcher-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\guard-service.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\guard-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\guard-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
-; Kept under {app} so the uninstaller can still run uninstall.ps1 before the
-; install directory is removed (uninstall.ps1 deletes {app} itself at the end).
-Source: "install.ps1"; DestDir: "{app}"; DestName: "RadialGuard.Install.ps1"; Flags: ignoreversion
+Source: "{#StageDir}\launcher-ui.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags: ignoreversion
+Source: "{#StageDir}\guard-service.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags: ignoreversion
+Source: "{#StageDir}\guard-cli.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags: ignoreversion
+Source: "{#StageDir}\guard-agent.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags: ignoreversion
+Source: "install.ps1"; DestDir: "{tmp}\RadialGuardStage"; DestName: "RadialGuard.Install.ps1"; Flags: ignoreversion
 Source: "uninstall.ps1"; DestDir: "{app}"; DestName: "RadialGuard.Uninstall.ps1"; Flags: ignoreversion
 
 [Icons]
@@ -83,7 +85,10 @@ var
   ResultCode: Integer;
 begin
   ResultCode := 0;
-  if not Exec('powershell.exe',
+  ; BUG-125: absolute inbox PowerShell path — a bare 'powershell.exe'
+  ; would resolve next to the downloaded Setup.exe first (plantable
+  ; by a standard user) and run elevated instead of the system copy.
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '" ' + Params,
       '', SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
     Result := 1
@@ -98,12 +103,13 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    Script := ExpandConstant('{app}\RadialGuard.Install.ps1');
-    Code := RunPowerShellScript(Script, '-SourceDir "' + ExpandConstant('{app}') + '"');
+    Script := ExpandConstant('{tmp}\RadialGuardStage\RadialGuard.Install.ps1');
+    Code := RunPowerShellScript(Script, '-SourceDir "' + ExpandConstant('{tmp}\RadialGuardStage') + '"');
     if Code <> 0 then
     begin
       MsgBox('RadialGuard installation step failed (exit code ' + IntToStr(Code) + '). ' +
-        'The previous installation was left untouched where possible by install.ps1. ' +
+        'install.ps1 stops the existing service before replacing any files in the install folder, ' +
+        'so a failure before that point leaves the previous installation untouched. ' +
         'See the error above, then re-run Setup or uninstall Radial Launcher.', mbError, MB_OK);
       Abort('RadialGuard.Install.ps1 failed with exit code ' + IntToStr(Code) + '.');
     end;
@@ -124,7 +130,7 @@ begin
       if Code <> 0 then
       begin
         MsgBox('Uninstall was refused by RadialGuard.Uninstall.ps1 (exit code ' +
-          IntToStr(Code) + '). The service and its data were preserved; ' +
+          IntToStr(Code) + '). No installed files were removed yet; ' +
           'finish the pending Guard rollback, then run uninstall again.', mbError, MB_OK);
         Abort('RadialGuard.Uninstall.ps1 failed with exit code ' + IntToStr(Code) + '.');
       end;

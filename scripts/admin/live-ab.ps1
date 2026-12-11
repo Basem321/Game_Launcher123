@@ -73,8 +73,11 @@ try {
         $name = $name.Trim()
         if (-not $loads.ContainsKey($name)) { throw "Unknown candidate '$name'" }
         $started = Get-Date
-        $enable = "& '$setCandidate' -Candidate $name -Action Enable"
-        $disable = "& '$setCandidate' -Candidate $name -Action Disable"
+        # BUG-138: escape single quotes in the repo path for the
+        # single-quoted command strings built below.
+        $setCandidateSq = $setCandidate -replace "'", "''"
+        $enable = "& '$setCandidateSq' -Candidate $name -Action Enable"
+        $disable = "& '$setCandidateSq' -Candidate $name -Action Disable"
         $outcome = [PSCustomObject]@{
             candidate = $name
             load = $loads[$name]

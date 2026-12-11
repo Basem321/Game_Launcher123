@@ -4,7 +4,7 @@
 #>
 param(
     [string]$TestJobName = 'RadialGuardM1Test',
-    [string]$TemporaryDownloadPath = (Join-Path $env:TEMP 'radialguard_m1_bits_test.bin')
+    [string]$TemporaryDownloadPath = (Join-Path $env:TEMP ("radialguard_m1_bits_test-" + [guid]::NewGuid().ToString('N') + ".bin"))
 )
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot

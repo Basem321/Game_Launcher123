@@ -15,7 +15,15 @@ node_modules/
 !*Secrets.example.rs
 keys.json
 *.pfx
+*.pem
+*.key
+*.p12
 .env
+*.env
+.dev.vars
+.dev.vars.*
+.wrangler/
+*.log
 settings.json
 !crates/**/settings.json
 !.vscode/settings.json

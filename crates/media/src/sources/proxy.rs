@@ -6,6 +6,7 @@ use radial_core::naming::NameCandidate;
 pub fn resolve_proxy(
     raw_name: &str,
     proxy_base_url: &str,
+    proxy_token: &str,
     candidates: &[NameCandidate],
     transport: &dyn HttpTransport,
 ) -> SourceOutcome {
@@ -35,7 +36,13 @@ pub fn resolve_proxy(
         url_encode(raw_name),
         url_encode(&joined)
     );
-    let resp = match transport.get(&url, &[]) {
+    let token = proxy_token.trim();
+    let headers: Vec<(&str, &str)> = if token.is_empty() {
+        Vec::new()
+    } else {
+        vec![("X-Radial-Token", token)]
+    };
+    let resp = match transport.get(&url, &headers) {
         Ok(r) => r,
         Err(e) => {
             return SourceOutcome::Failed {
