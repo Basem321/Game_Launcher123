@@ -1931,6 +1931,7 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "ureq",
  "windows 0.62.2",
 ]
 

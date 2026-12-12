@@ -1,0 +1,52 @@
+use super::*;
+
+#[test]
+fn steam_capsule_rejects_spacewar_and_non_numeric_ids() {
+    assert!(steam_capsule_url("480").is_none());
+    assert!(steam_capsule_url("0480").is_none());
+    assert!(steam_capsule_url("").is_none());
+    assert!(steam_capsule_url("abc").is_none());
+    assert_eq!(
+        steam_capsule_url(" 1245620 ").as_deref(),
+        Some("https://cdn.akamai.steamstatic.com/steam/apps/1245620/library_600x900.jpg")
+    );
+}
+
+#[test]
+fn image_validation_uses_magic_bytes_and_rejects_small_payloads() {
+    let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+    jpeg.resize(1024, 0);
+    assert_eq!(image_extension(&jpeg), Some("jpg"));
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    png.resize(1024, 0);
+    assert_eq!(image_extension(&png), Some("png"));
+    let mut webp = b"RIFF".to_vec();
+    webp.extend_from_slice(&[0; 4]);
+    webp.extend_from_slice(b"WEBP");
+    webp.resize(1024, 0);
+    assert_eq!(image_extension(&webp), Some("webp"));
+    assert_eq!(image_extension(b"<html>not an image</html>"), None);
+    assert_eq!(image_extension(&[0xff, 0xd8, 0xff]), None);
+}
+
+#[test]
+fn grid_selection_prefers_portrait_near_two_thirds() {
+    let candidates = vec![
+        ("wide.jpg".to_owned(), 1920, 620, 10.0),
+        ("thin.jpg".to_owned(), 300, 900, 1.0),
+        ("portrait.jpg".to_owned(), 600, 900, 0.5),
+        ("tiny.jpg".to_owned(), 100, 150, 9.0),
+    ];
+    assert_eq!(
+        select_grid_url(&candidates).as_deref(),
+        Some("portrait.jpg")
+    );
+    assert_eq!(select_grid_url(&candidates[..1]), None);
+}
+
+#[test]
+fn cache_stem_is_stable_and_case_insensitive() {
+    assert_eq!(cache_stem("Steam:123"), cache_stem("steam:123"));
+    assert_ne!(cache_stem("Game A"), cache_stem("Game B"));
+    assert_eq!(cache_stem("Game A").len(), 16);
+}

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent_bridge;
+mod artwork_commands;
 mod audio;
 mod command_manifest;
 mod features;
@@ -111,6 +112,7 @@ fn main() {
             library_commands::get_play_history,
             library_commands::get_imported_playtime,
             library_commands::get_local_game_art,
+            artwork_commands::get_card_artwork,
             icon_commands::get_game_icon,
             media_commands::get_cached_media,
             media_commands::get_media_credential_status,

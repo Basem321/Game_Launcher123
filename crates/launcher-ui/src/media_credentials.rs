@@ -104,7 +104,7 @@ fn strip_legacy_keys(value: &mut serde_json::Value, clear_igdb: bool, clear_sgdb
     }
 }
 
-pub(super) fn load_media_credentials() -> radial_media::models::MediaCredentials {
+pub(crate) fn load_media_credentials() -> radial_media::models::MediaCredentials {
     let mut credentials = radial_media::default_credentials();
     let path = data_dir().join("settings.json");
     let Some(object) = std::fs::read_to_string(path)

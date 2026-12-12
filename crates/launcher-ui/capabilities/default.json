@@ -26,6 +26,7 @@
     "allow-get-play-history",
     "allow-get-imported-playtime",
     "allow-get-local-game-art",
+    "allow-get-card-artwork",
     "allow-get-game-icon",
     "allow-get-cached-media",
     "allow-get-media-credential-status",

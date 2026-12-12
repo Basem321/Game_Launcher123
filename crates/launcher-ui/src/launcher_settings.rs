@@ -19,6 +19,22 @@ pub struct LauncherSettings {
     pub slide_artwork: bool,
     pub game_guard_enabled: bool,
     pub media_proxy_url: String,
+    /// Library display mode: "wheel" (default) or "cards".
+    #[serde(default = "default_display_mode")]
+    pub display_mode: String,
+}
+
+fn default_display_mode() -> String {
+    "wheel".to_owned()
+}
+
+/// Normalize a stored/user display mode; anything unknown is "wheel".
+pub fn normalize_display_mode(value: &str) -> String {
+    if value.eq_ignore_ascii_case("cards") {
+        "cards".to_owned()
+    } else {
+        "wheel".to_owned()
+    }
 }
 
 impl Default for LauncherSettings {
@@ -38,6 +54,7 @@ impl Default for LauncherSettings {
             slide_artwork: true,
             game_guard_enabled: false,
             media_proxy_url: String::new(),
+            display_mode: default_display_mode(),
         }
     }
 }
@@ -92,6 +109,9 @@ impl LauncherSettings {
         if let Some(url) = obj.get("MediaProxyUrl").and_then(Value::as_str) {
             settings.media_proxy_url = url.to_owned();
         }
+        if let Some(mode) = obj.get("DisplayMode").and_then(Value::as_str) {
+            settings.display_mode = normalize_display_mode(mode);
+        }
         settings.sound_volume = settings.sound_volume.clamp(0.0, 1.0);
         settings.ui_volume = settings.ui_volume.clamp(0.0, 1.0);
         settings.wheel_volume = settings.wheel_volume.clamp(0.0, 1.0);
@@ -133,6 +153,10 @@ impl LauncherSettings {
             obj.insert(
                 "MediaProxyUrl".into(),
                 Value::String(self.media_proxy_url.trim().to_owned()),
+            );
+            obj.insert(
+                "DisplayMode".into(),
+                Value::String(normalize_display_mode(&self.display_mode)),
             );
             Ok(())
         })?;
@@ -199,6 +223,33 @@ mod tests {
             "unknown keys are preserved: {raw}"
         );
         assert!(raw.contains("\"WheelVolume\": 0.6"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn display_mode_defaults_to_wheel_and_round_trips_cards() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-ui/display-mode");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Legacy file without DisplayMode loads as wheel.
+        fs::write(dir.join("settings.json"), r#"{"SoundsEnabled":true}"#).unwrap();
+        assert_eq!(LauncherSettings::load(&dir).display_mode, "wheel");
+        // Unknown stored values normalize to wheel instead of breaking.
+        fs::write(dir.join("settings.json"), r#"{"DisplayMode":"grid"}"#).unwrap();
+        assert_eq!(LauncherSettings::load(&dir).display_mode, "wheel");
+
+        let cards = LauncherSettings {
+            display_mode: "cards".to_owned(),
+            ..Default::default()
+        };
+        cards.save(&dir).unwrap();
+        assert_eq!(LauncherSettings::load(&dir).display_mode, "cards");
+        let raw = fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(
+            raw.contains("\"DisplayMode\": \"cards\""),
+            "saved mode: {raw}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }
