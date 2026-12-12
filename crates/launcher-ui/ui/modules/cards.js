@@ -57,15 +57,13 @@ function matchesSearch(game, query) {
   return hay.some((x) => x.includes(q)) || (!!qc && hay.some((x) => normCompact(x).includes(qc)));
 }
 function inTimeWindow(game, w) {
-  // "today" = current local calendar day; 7d/30d = rolling windows.
-  // Matches on last-played time only (see card-filters.js).
+  // "today" = local calendar day; 7d/30d = rolling windows (card-filters.js).
   return timeMatches(lastPlayedTime(game), w);
 }
 function sortCards(list) {
   const seen = state.firstSeen || {};
   const seenTs = (g) => { const v = Number(seen[gameKey(g)] || 0); return Number.isFinite(v) && v > 0 ? v : null; };
-  const byName = (a, b) => String(a.Name || "").localeCompare(String(b.Name || ""), undefined, { sensitivity: "base" });
-  const lp = (g) => lastPlayedTime(g), pt = (g) => playtimeMinutes(g);
+  const byName = (a, b) => String(a.Name || "").localeCompare(String(b.Name || ""), undefined, { sensitivity: "base" }); const lp = (g) => lastPlayedTime(g), pt = (g) => playtimeMinutes(g);
   const sorts = {
     recent: (a, b) => (lp(b) - lp(a)) || byName(a, b),
     most: (a, b) => (pt(b) - pt(a)) || (lp(b) - lp(a)) || byName(a, b),
@@ -88,10 +86,8 @@ export function applyFiltered({ preserve = true, render = true } = {}) {
   const prevId = preserve ? gameKey(displayedDetailsGame()) : "";
   const baseCount = (state.wheelItems?.length ? state.wheelItems : state.games).length;
   state.visibleGames = computeFilteredGames();
-  let idx = prevId ? state.visibleGames.findIndex((g) => gameKey(g) === prevId) : -1;
-  if (idx < 0) idx = 0;
-  state.page = Math.floor(idx / PAGE_SIZE); state.selected = idx % PAGE_SIZE;
-  state.hoveredIndex = null; state.hoveredFranchise = null;
+  let idx = prevId ? state.visibleGames.findIndex((g) => gameKey(g) === prevId) : -1; if (idx < 0) idx = 0;
+  state.page = Math.floor(idx / PAGE_SIZE); state.selected = idx % PAGE_SIZE; state.hoveredIndex = null; state.hoveredFranchise = null;
   syncTileSelection();
   el("cardsCount").textContent = state.visibleGames.length ? `Showing ${state.visibleGames.length} of ${baseCount} games` : "";
   if (render && prevId !== gameKey(state.visibleGames[idx])) handlers?.renderDetails();
@@ -156,15 +152,21 @@ function observeTiles() {
   document.querySelectorAll(".game-tile").forEach((t) => artObserver.observe(t));
 }
 const initials = (name) => String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "?";
+/// Deterministic bundled-fallback hue (0-359) for a game identity,
+/// so every game gets a distinguishable offline placeholder —
+/// same game, same colors, every launch; no network involved.
+export function fallbackHueFor(key) {
+  let hash = 0; for (const ch of String(key || "")) hash = ((hash * 31) + ch.codePointAt(0)) >>> 0; return hash % 360;
+}
 function buildTile(game, idx) {
   const tile = h("article", "game-tile"); tile.dataset.idx = String(idx); tile.dataset.key = gameKey(game);
   tile.tabIndex = 0; tile.setAttribute("role", "button"); tile.setAttribute("aria-label", `Select ${game.Name || "game"}`);
   const media = mediaFor(game), art = h("div", "tile-art");
   const img = h("img", "tile-art-img"); img.alt = ""; img.draggable = false; img.hidden = true; img.loading = "lazy";
   const placeholder = h("div", "tile-placeholder", initials(game.Name));
+  const hue = fallbackHueFor(gameKey(game)); placeholder.style.background = `linear-gradient(160deg, hsl(${hue} 42% 27%), hsl(${(hue + 45) % 360} 48% 15%))`;
   img.addEventListener("error", () => { img.hidden = true; placeholder.hidden = false; }, { once: true });
-  const direct = mediaArtUrl(game);
-  if (direct) { img.src = direct; img.hidden = false; placeholder.hidden = true; }
+  const direct = mediaArtUrl(game); if (direct) { img.src = direct; img.hidden = false; placeholder.hidden = true; }
   art.append(img, placeholder);
   if (isPinned(game)) art.appendChild(h("span", "tile-pin", "📌 Pinned"));
   // No developer/publisher field exists in the data model, so the
@@ -172,8 +174,7 @@ function buildTile(game, idx) {
   // "Registry"/"FolderScan" are intentionally not displayed).
   const subtitle = media.Genre || game.Genre || "";
   const sub = h("p", "tile-sub", subtitle); sub.hidden = !subtitle;
-  const meta = h("div", "tile-meta");
-  const minutes = playtimeMinutes(game);
+  const meta = h("div", "tile-meta"); const minutes = playtimeMinutes(game);
   if (minutes > 0) { const hrs = minutes / 60; meta.appendChild(h("span", null, `🕒 ${hrs >= 1 ? `${hrs >= 10 ? Math.round(hrs) : hrs.toFixed(1)}h` : `${Math.round(minutes)}m`} played`)); }
   const last = lastPlayedTime(game);
   if (last > 0 && state.features.playtime_lastplayed !== false) meta.appendChild(h("span", null, `Last played ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(last)}`));
@@ -185,13 +186,12 @@ function buildTile(game, idx) {
   const actions = h("div", "tile-actions", null); actions.append(play, menuBtn);
   const body = h("div", "tile-body", null); body.append(h("h3", null, game.Name || "Unknown game"), sub, meta, actions);
   tile.append(art, body);
-  tile.addEventListener("click", () => selectGame(game));
+  tile.addEventListener("click", () => selectGame(game)); tile.addEventListener("focus", () => selectGame(game));
   // Hover/focus selects like the wheel's hover preview: standing on
   // a card shows that game on the right. The movement guard keeps
   // scroll-induced mouseenter (cursor stationary) from thrashing
   // the selection while the grid scrolls under the pointer.
   tile.addEventListener("mouseenter", (e) => { if (e.movementX || e.movementY) selectGame(game); });
-  tile.addEventListener("focus", () => selectGame(game));
   tile.addEventListener("contextmenu", (e) => { e.preventDefault(); selectGame(game); openMenu(game, e.clientX, e.clientY); });
   tile.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tile) { e.preventDefault(); e.stopPropagation(); selectGame(game); } });
   return tile;

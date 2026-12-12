@@ -185,6 +185,22 @@ test("hovering a card (real mouse movement) selects it for the right panel", () 
   assert.equal(state.selected, 1, "focus selects the tile");
 });
 
+test("bundled fallback hue is deterministic, in range, and distinct per game", () => {
+  const { fallbackHueFor } = cards;
+  assert.equal(typeof fallbackHueFor, "function");
+  assert.equal(fallbackHueFor("Steam_570"), fallbackHueFor("Steam_570"), "same identity, same hue");
+  const hues = new Set(["Steam_570", "Reg_valorant", "FolderScan_x", "a", "b", "Bloodborne"].map(fallbackHueFor));
+  assert.ok(hues.size >= 4, `expected variety across games, got ${[...hues]}`);
+  for (const hue of hues) assert.ok(hue >= 0 && hue < 360);
+  assert.equal(fallbackHueFor(""), 0);
+  // Tiles built by renderCards carry the deterministic fallback
+  // background on their placeholder (offline, no network needed).
+  const placeholders = createdEls.filter((el) => el.className === "tile-placeholder");
+  assert.ok(placeholders.length >= 3, "tile placeholders were built");
+  assert.ok(placeholders.every((el) => String(el.style.background || "").includes("hsl(")),
+    "every placeholder has a deterministic fallback background");
+});
+
 test("Tab and Q/E are left for app.js collection cycling", () => {
   for (const key of ["Tab", "q", "E"]) {
     const e = dispatch(key);

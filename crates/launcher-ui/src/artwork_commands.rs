@@ -36,13 +36,67 @@ pub(super) fn agent() -> &'static ureq::Agent {
 /// Steam vertical capsule URL for a usable AppID, else None.
 /// AppID 480 (Spacewar) is rejected numerically so "0480" cannot slip.
 pub(crate) fn steam_capsule_url(app_id: &str) -> Option<String> {
+    steam_asset_url(app_id, "library_600x900.jpg")
+}
+
+/// Steam header (460x215) URL — keyless fallback when an app has no
+/// library capsule (older apps, demos). Verified by download like
+/// every other candidate; never assumed to exist.
+pub(crate) fn steam_header_url(app_id: &str) -> Option<String> {
+    steam_asset_url(app_id, "header.jpg")
+}
+
+fn steam_asset_url(app_id: &str, file: &str) -> Option<String> {
     let numeric = app_id.trim().parse::<u64>().ok()?;
     if numeric == 0 || numeric == 480 {
         return None;
     }
     Some(format!(
-        "https://cdn.akamai.steamstatic.com/steam/apps/{numeric}/library_600x900.jpg"
+        "https://cdn.akamai.steamstatic.com/steam/apps/{numeric}/{file}"
     ))
+}
+
+/// Negative-cache TTL: a game whose every artwork source failed is
+/// not retried against the network for 24h (per-session frontend
+/// dedup already covers in-session repeats). A change in key
+/// availability (user adds/removes the optional SGDB key) voids
+/// the record immediately.
+const FAIL_TTL_MS: u64 = 24 * 3600 * 1000;
+
+pub(crate) fn should_skip_retry(
+    failed_at_ms: u64,
+    had_sgdb_key_then: bool,
+    has_sgdb_key_now: bool,
+    now_ms: u64,
+) -> bool {
+    failed_at_ms > 0
+        && now_ms >= failed_at_ms
+        && now_ms - failed_at_ms < FAIL_TTL_MS
+        && had_sgdb_key_then == has_sgdb_key_now
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn read_fail_record(dir: &Path, stem: &str) -> Option<(u64, bool)> {
+    let raw = std::fs::read_to_string(dir.join(format!("{stem}.fail.json"))).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    Some((
+        value.get("atMs")?.as_u64()?,
+        value.get("hadSgdbKey")?.as_bool()?,
+    ))
+}
+
+fn write_fail_record(dir: &Path, stem: &str, had_sgdb_key: bool) {
+    let record = serde_json::json!({
+        "atMs": now_ms(),
+        "hadSgdbKey": had_sgdb_key,
+    });
+    let _ = std::fs::write(dir.join(format!("{stem}.fail.json")), record.to_string());
 }
 
 /// Extension for a payload whose magic bytes identify a raster image.
@@ -154,12 +208,23 @@ pub async fn get_card_artwork(
             return Ok(cached.to_string_lossy().into_owned());
         }
 
+        let credentials = crate::media_commands::media_credentials::load_media_credentials();
+        let has_sgdb_key = !credentials.steam_grid_db_api_key.trim().is_empty();
+        // Negative cache: don't hammer providers for a game whose
+        // sources all failed recently (same key configuration).
+        if let Some((failed_at, had_key)) = read_fail_record(&dir, &stem) {
+            if should_skip_retry(failed_at, had_key, has_sgdb_key, now_ms()) {
+                return Err("no verified artwork available (recently failed)".to_owned());
+            }
+        }
         let mut attempts: Vec<(&'static str, String)> = Vec::new();
         if let Some(url) = steam_capsule_url(&steam_app_id) {
             attempts.push(("Steam", url));
         }
-        let credentials = crate::media_commands::media_credentials::load_media_credentials();
-        if !credentials.steam_grid_db_api_key.trim().is_empty() && !name.trim().is_empty() {
+        if let Some(url) = steam_header_url(&steam_app_id) {
+            attempts.push(("Steam", url));
+        }
+        if has_sgdb_key && !name.trim().is_empty() {
             if let Some(url) = sgdb::sgdb_grid_url(&name, &credentials.steam_grid_db_api_key) {
                 attempts.push(("SteamGridDB", url));
             }
@@ -181,8 +246,10 @@ pub async fn get_card_artwork(
                 e.to_string()
             })?;
             write_sidecar(&dir, &stem, source, &url);
+            let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
             return Ok(final_path.to_string_lossy().into_owned());
         }
+        write_fail_record(&dir, &stem, has_sgdb_key);
         Err("no verified artwork available".to_owned())
     })
     .await

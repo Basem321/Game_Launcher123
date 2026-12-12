@@ -70,6 +70,36 @@ fn sgdb_strict_match_rejects_editions_and_ambiguity() {
 }
 
 #[test]
+fn steam_header_url_validates_appid_like_capsule() {
+    assert!(steam_header_url("480").is_none());
+    assert!(steam_header_url("0480").is_none());
+    assert!(steam_header_url("").is_none());
+    assert_eq!(
+        steam_header_url("570").as_deref(),
+        Some("https://cdn.akamai.steamstatic.com/steam/apps/570/header.jpg")
+    );
+}
+
+#[test]
+fn negative_cache_skip_rules() {
+    let hour = 3_600_000u64;
+    let day = 24 * hour;
+    let t0 = 1_000_000_000_000u64;
+    // Fresh failure, same key configuration: skip.
+    assert!(should_skip_retry(t0, false, false, t0 + hour));
+    assert!(should_skip_retry(t0, true, true, t0 + day - 1));
+    // Key added/removed since the failure: retry (new source available).
+    assert!(!should_skip_retry(t0, false, true, t0 + hour));
+    assert!(!should_skip_retry(t0, true, false, t0 + hour));
+    // Expired record: retry.
+    assert!(!should_skip_retry(t0, false, false, t0 + day));
+    assert!(!should_skip_retry(t0, false, false, t0 + 30 * day));
+    // Malformed/future records never skip.
+    assert!(!should_skip_retry(0, false, false, t0));
+    assert!(!should_skip_retry(t0 + hour, false, false, t0));
+}
+
+#[test]
 fn cache_stem_is_stable_and_case_insensitive() {
     assert_eq!(cache_stem("Steam:123"), cache_stem("steam:123"));
     assert_ne!(cache_stem("Game A"), cache_stem("Game B"));
