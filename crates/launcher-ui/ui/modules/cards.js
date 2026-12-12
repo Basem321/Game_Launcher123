@@ -169,8 +169,10 @@ function buildTile(game, idx) {
   if (direct) { img.src = direct; img.hidden = false; placeholder.hidden = true; }
   art.append(img, placeholder);
   if (isPinned(game)) art.appendChild(h("span", "tile-pin", "📌 Pinned"));
-  // No developer/publisher field exists in the data model; genre/source are shown honestly.
-  const subtitle = [media.Genre || game.Genre || "", game.Source || ""].filter(Boolean).join(" · ");
+  // No developer/publisher field exists in the data model, so the
+  // subtitle shows genre only (source labels like "Steam"/
+  // "Registry"/"FolderScan" are intentionally not displayed).
+  const subtitle = media.Genre || game.Genre || "";
   const sub = h("p", "tile-sub", subtitle); sub.hidden = !subtitle;
   const meta = h("div", "tile-meta");
   const minutes = playtimeMinutes(game);
