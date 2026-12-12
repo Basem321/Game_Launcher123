@@ -125,6 +125,11 @@ this session (see D).
   cache-stem stability, DisplayMode persistence, first-seen
   merge/migration/persistence; plus manifest/CSP/capability
   agreement tests for every new command).
+- `node --test tools/test-cards-keyboard.mjs` — **9 passed**
+  (exercises the actual cards.js capture handler: W/Tab/Q/E pass
+  through to app.js, Space/S/digits/G/C/T stay intercepted,
+  arrows navigate, form-field targets untouched; mutation-checked
+  against the pre-fix handler).
 - `node --test tools/test-card-filters.mjs` — **9 passed**
   (calendar-day Today boundaries, rolling 7d/30d boundaries,
   missing/invalid/future timestamps, seconds/ms/ISO

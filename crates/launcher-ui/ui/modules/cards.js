@@ -268,9 +268,12 @@ export function initCards(wheelHandlers) {
   document.addEventListener("keydown", (e) => {
     if (mode !== "cards" || el("modalOverlay").style.display !== "none" || e.target.matches?.("input, select, textarea")) return;
     // Wheel-only shortcuts must not fire against the hidden wheel
-    // (digits/Enter launch, Space/S spin, G/C/T/W synthetic wheels).
-    // Arrows, Tab/Q/E collection cycling stay live via app.js.
-    const wheelOnly = e.key === " " || /^[1-9]$/.test(e.key) || ["s", "g", "c", "t", "w"].includes(e.key.toLowerCase());
+    // (digits launch, Space/S spin, G/C/T drive the wheel stage).
+    // W is intentionally NOT intercepted: Gaming Wrapped is an
+    // application-wide shortcut owned by app.js (openWrapped),
+    // which must work in Cards View too. Arrows navigate cards;
+    // Tab/Q/E collection cycling stay live via app.js.
+    const wheelOnly = e.key === " " || /^[1-9]$/.test(e.key) || ["s", "g", "c", "t"].includes(e.key.toLowerCase());
     if (wheelOnly && !e.target.closest?.("button")) { e.preventDefault(); e.stopPropagation(); return; }
     const delta = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 0;
     if (!delta || !state.visibleGames.length) return;
