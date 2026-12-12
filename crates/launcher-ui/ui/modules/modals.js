@@ -147,6 +147,7 @@ export async function saveModal(callbacks) {
         slideArtwork: document.getElementById("optArtwork").checked,
         gameGuardEnabled: document.getElementById("optGuard").checked,
         mediaProxyUrl: document.getElementById("optProxy").value.trim(),
+        displayMode: state.prefs.displayMode || localStorage.getItem("radial-display-mode") || "wheel",
       };
       const nextFeatures = { ...state.features };
       document.querySelectorAll("[data-feature]").forEach((input) => {

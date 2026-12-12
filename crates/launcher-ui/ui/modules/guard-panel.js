@@ -35,15 +35,24 @@ document.addEventListener("click", async (event) => {
 });
 
 export async function openTab(tab) {
+  // Legacy names ("guard"/"dryrun"/"telemetry") map onto Guard sections.
+  if (tab === "guard") tab = "overview";
+  else if (tab === "dryrun") tab = "preview";
+  else if (tab === "telemetry") tab = "network";
   const previousTab = state.currentTab;
   state.currentTab = tab;
+  document.querySelectorAll("[data-guard-section]").forEach((button) => {
+    const active = button.dataset.guardSection === tab;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
   if (previousTab !== tab) {
     if (previousTab === "launcher" && tab !== "launcher") sfx("panel_expand");
     else if (tab === "launcher") sfx("panel_collapse");
     else sfx("navigation_switch");
   }
   document.querySelectorAll(".nav-tab").forEach((button) => {
-    const active = button.dataset.tab === tab;
+    const active = tab === "launcher" ? button.dataset.tab === "launcher" : button.dataset.tab === "guard";
     button.classList.toggle("active", active);
     // BUG-124: plain nav buttons use aria-current, not tab semantics.
     if (active) button.setAttribute("aria-current", "page");
@@ -75,41 +84,42 @@ export async function refreshGuardPanel(tab = state.currentTab) {
   const profileSelect = document.getElementById("dryRunProfile");
   const stopBtn = document.getElementById("guardStopBtn");
   const interactive = !!state.features.guard_controls;
-  const titles = { guard: "Guard Settings", dryrun: "Dry-Run Dialog", telemetry: "Telemetry" };
+  const sect = tab === "guard" ? "overview" : tab === "dryrun" ? "preview" : tab === "telemetry" ? "network" : tab;
+  const titles = { overview: "Guard Overview", preview: "Guard Preview", network: "Guard Network" };
   const subtitles = {
-    guard: "Current protection state reported by the Radial Guard agent.",
-    dryrun: "Preview the changes a Guard profile would apply before enabling it.",
-    telemetry: "Live network measurements for processes observed by Radial Guard."
+    overview: "Current protection state reported by the Radial Guard agent. If the agent is not installed or connected, protection is not active.",
+    preview: "Preview the changes a Guard profile would apply before enabling it. This is a genuine dry run: nothing is changed on the system.",
+    network: "Live network measurements for processes observed by Radial Guard."
   };
-  document.getElementById("panelTitle").textContent = titles[tab];
-  document.getElementById("panelEyebrow").textContent = tab === "guard" ? "PROTECTION" : tab === "dryrun" ? "SAFE PREVIEW" : "LIVE METRICS";
-  document.getElementById("panelSub").textContent = subtitles[tab];
-  profileSelect.hidden = !(tab === "dryrun" || (interactive && tab === "guard"));
+  document.getElementById("panelTitle").textContent = titles[sect];
+  document.getElementById("panelEyebrow").textContent = sect === "overview" ? "PROTECTION" : sect === "preview" ? "SAFE PREVIEW" : "LIVE METRICS";
+  document.getElementById("panelSub").textContent = subtitles[sect];
+  profileSelect.hidden = !(sect === "preview" || (interactive && sect === "overview"));
   stopBtn.hidden = true;
   structured.hidden = !interactive;
   out.hidden = interactive;
   out.textContent = "Querying Radial Guard…";
   summary.textContent = "Connecting to Guard…";
   try {
-    if (interactive && tab === "guard") {
+    if (interactive && sect === "overview") {
       const savedProfile = await invoke("get_guard_profile", {});
       if (savedProfile) profileSelect.value = savedProfile;
     }
-    const cmd = tab === "guard" ? "guard_status" : tab === "dryrun" ? "guard_dry_run" : "guard_metrics";
-    const args = tab === "dryrun" ? { profile: profileSelect.value || "balanced" } : {};
+    const cmd = sect === "overview" ? "guard_status" : sect === "preview" ? "guard_dry_run" : "guard_metrics";
+    const args = sect === "preview" ? { profile: profileSelect.value || "balanced" } : {};
     // The dry-run is the real Guard scan: loop only while it is in flight.
-    if (tab === "dryrun") startNamedLoop("guard_scan", "guard_scan");
+    if (sect === "preview") startNamedLoop("guard_scan", "guard_scan");
     let response;
     try {
       response = await invoke(cmd, args);
     } finally {
-      if (tab === "dryrun" && (isCurrent() || state.currentTab !== "dryrun")) {
+      if (sect === "preview" && (isCurrent() || state.currentTab !== "preview")) {
         stopNamedLoop("guard_scan", true);
       }
     }
     if (!isCurrent()) return;
     out.textContent = JSON.stringify(response, null, 2);
-    if (tab === "guard" && response?.type === "Status") {
+    if (sect === "overview" && response?.type === "Status") {
       const active = !!response.active;
       if (state.lastGuardActive !== undefined && active !== state.lastGuardActive) {
         sfx(active ? "guard_activate" : "guard_deactivate");
@@ -133,13 +143,13 @@ export async function refreshGuardPanel(tab = state.currentTab) {
         }
         structured.innerHTML = renderGuardStatusHtml(response);
       }
-    } else if (tab === "dryrun" && response?.type === "DryRunReport") {
+    } else if (sect === "preview" && response?.type === "DryRunReport") {
       sfx(response.warnings?.length ? "guard_warning" : "guard_success");
       const changes = response.would_touch || [];
       const skipped = response.skipped || [];
       summary.textContent = `${changes.length} planned change${changes.length === 1 ? "" : "s"} · ${skipped.length} protected or skipped · ${response.warnings?.length || 0} warning${response.warnings?.length === 1 ? "" : "s"}`;
       if (interactive) structured.innerHTML = renderGuardDryRunHtml(response);
-    } else if (tab === "telemetry" && response?.type === "Metrics") {
+    } else if (sect === "network" && response?.type === "Metrics") {
       const rows = response.per_process_bps || [];
       summary.textContent = `${rows.length} process${rows.length === 1 ? "" : "es"} measured${response.ping_ms == null ? "" : ` · ${Number(response.ping_ms).toFixed(0)} ms ping`}`;
       if (interactive) structured.innerHTML = renderGuardTelemetryHtml(response);
@@ -232,6 +242,7 @@ export function returnToBaseWheel() {
 }
 export function syncNavAfterBack() { if (!state.wheelHistory.length) markActiveNav((b) => b.dataset.tab === "launcher"); }
 
+document.querySelectorAll("[data-guard-section]").forEach((button) => button.addEventListener("click", () => openTab(button.dataset.guardSection)));
 document.querySelectorAll(".nav-tab").forEach((button) => button.addEventListener("click", () => {
   if (button.dataset.navAction) return;
   // No press click here: the panel transition sound in openTab is the feedback.

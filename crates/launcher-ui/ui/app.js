@@ -9,6 +9,7 @@ import {
   cycleCollection, goBackWheel, launchGame, launchSelected, nextPage,
   openGamble, openTimeline, openWrapped, rescanLibrary, setPage, stepSelection, surpriseMe, toggleSort,
 } from "./modules/navigation.js";
+import { initCards } from "./modules/cards.js";
 
 const wheelHandlers = {
   setPage,
@@ -125,7 +126,7 @@ document.getElementById("settingsBtn").addEventListener("click", openSettingsMod
 document.getElementById("guardPill").addEventListener("click", () => openTab("guard"));
 document.getElementById("panelRefreshBtn").addEventListener("click", () => refreshGuardPanel());
 document.getElementById("dryRunProfile").addEventListener("change", async (e) => {
-  if (state.features.guard_controls && state.currentTab === "guard") {
+  if (state.features.guard_controls && (state.currentTab === "overview" || state.currentTab === "preview")) {
     try { await invoke("set_guard_profile", { profile: e.target.value }); } catch {}
   }
   refreshGuardPanel();
@@ -291,4 +292,5 @@ async function initialize() {
   }
 }
 
+initCards(wheelHandlers);
 initialize();
