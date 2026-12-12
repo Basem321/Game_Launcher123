@@ -36,6 +36,7 @@ pub const APP_COMMANDS: &[&str] = &[
     "import_settings",
     "poll_gamepad",
     "discover_games",
+    "get_cached_games",
     "load_startup_wheel",
     "load_sub_wheel",
     "launch_game",

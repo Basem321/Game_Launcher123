@@ -103,6 +103,7 @@ fn main() {
             settings_commands::import_settings,
             settings_commands::poll_gamepad,
             library_commands::discover_games,
+            library_commands::get_cached_games,
             library_commands::load_startup_wheel,
             library_commands::load_sub_wheel,
             library_commands::launch_game,

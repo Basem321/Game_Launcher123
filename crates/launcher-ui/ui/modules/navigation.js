@@ -10,6 +10,26 @@ function wheelHandlers() {
   return { setPage, launchSelected, launchGame, showItemMenu: (g, x, y) => showItemMenu(g, x, y, wheelHandlers()) };
 }
 
+/// Replace library contents after a live scan (startup background
+/// refresh), preserving the displayed game's selection by identity.
+export function applyScannedGames(foundGames, handlers, keepId) {
+  state.games.length = 0;
+  for (const game of foundGames || []) state.games.push(game);
+  state.libraryUpdatedAt = Date.now();
+  if (!state.activeWheel.isLibraryHub) return;
+  state.collectionBase = { ...state.collectionBase, items: state.games, isLibraryHub: true };
+  state.activeWheel = state.collectionBase;
+  state.wheelItems = state.games;
+  refreshAutoCollections(true, handlers.setPage);
+  if (!keepId) return;
+  const idx = state.visibleGames.findIndex((g) => g.UniqueId === keepId);
+  if (idx < 0) return;
+  state.page = Math.floor(idx / PAGE_SIZE);
+  state.selected = idx % PAGE_SIZE;
+  handlers.renderWheel();
+  handlers.renderDetails();
+}
+
 export function setPage(next) {
   const pages = Math.max(1, Math.ceil(state.visibleGames.length / PAGE_SIZE));
   state.page = (next + pages) % pages;

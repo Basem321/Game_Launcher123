@@ -34,6 +34,30 @@ pub async fn discover_games() -> Result<Vec<DetectedGame>, String> {
         .map_err(|err| err.to_string())
 }
 
+/// Cached library (`library.json`) for instant first paint at
+/// startup; the live `discover_games` scan replaces it in the
+/// background. Applies the same hidden/Spacewar filtering as the
+/// scan tail (the cache was written post-filter, so this is a
+/// belt-and-braces pass for hand-edited caches).
+#[tauri::command]
+pub async fn get_cached_games() -> Result<Vec<DetectedGame>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let hidden = read_id_list(&data_dir().join("hidden.json"));
+        Ok(
+            radial_discovery::scan_service::load_library_cache(&data_dir().join("library.json"))
+                .into_iter()
+                .filter(|game| {
+                    let is_spacewar = game.steam_app_id.trim() == "480"
+                        || radial_core::naming::NameNormalizer::normalize(&game.name) == "spacewar";
+                    !is_spacewar && !contains_id(&hidden, &game.unique_id)
+                })
+                .collect::<Vec<DetectedGame>>(),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
 pub(crate) fn discover_games_sync() -> Vec<DetectedGame> {
     let hidden = read_id_list(&data_dir().join("hidden.json"));
     let (games, diagnostics) = discover_and_deduplicate_with_diagnostics();

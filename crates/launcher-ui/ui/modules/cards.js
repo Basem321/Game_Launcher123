@@ -32,8 +32,7 @@ async function loadFirstSeen() {
     const legacy = JSON.parse(localStorage.getItem("radial-first-seen-v1") || "{}");
     const entries = Object.fromEntries(Object.entries(legacy).filter(([, v]) => Number(v) > 0));
     if (Object.keys(entries).length) {
-      state.firstSeen = (await invoke("record_first_seen", { entries })) || state.firstSeen;
-      localStorage.removeItem("radial-first-seen-v1");
+      state.firstSeen = (await invoke("record_first_seen", { entries })) || state.firstSeen; localStorage.removeItem("radial-first-seen-v1");
     }
   } catch { /* migration is best-effort; backend data is authoritative */ }
   firstSeenLoaded = true;
@@ -46,8 +45,7 @@ function registerFirstSeen() {
     if (k && !state.firstSeen[k]) fresh[k] = Date.now();
   }
   if (!Object.keys(fresh).length) return;
-  invoke("record_first_seen", { entries: fresh })
-    .then((merged) => { if (merged) state.firstSeen = merged; })
+  invoke("record_first_seen", { entries: fresh }).then((merged) => { if (merged) state.firstSeen = merged; })
     .catch(() => { /* next poll retries; sorting falls back to name order meanwhile */ });
 }
 
@@ -205,7 +203,8 @@ export function renderCards() {
   el("cardsEmpty").hidden = state.visibleGames.length > 0;
   grid.hidden = state.visibleGames.length === 0;
   if (!state.visibleGames.length) {
-    el("cardsEmptyText").textContent = filters.query ? `No games match “${filters.query}”.`
+    el("cardsEmptyText").textContent = !state.games.length && !state.libraryUpdatedAt ? "Discovering games…"
+      : filters.query ? `No games match “${filters.query}”.`
       : filters.time !== "all" ? "No games were played in this period. Play history may be unavailable for older entries."
       : "No games discovered yet. Use Rescan to search your PC.";
   }
@@ -242,15 +241,13 @@ export function setDisplayMode(next, { save = true } = {}) {
 }
 function clearFilters() {
   Object.assign(filters, { query: "", sort: "recent", time: "all" });
-  el("cardSearch").value = ""; el("cardSearchClear").hidden = true;
-  el("cardSort").value = "recent"; el("cardTime").value = "all";
+  el("cardSearch").value = ""; el("cardSearchClear").hidden = true; el("cardSort").value = "recent"; el("cardTime").value = "all";
   applyFiltered({ preserve: true, render: true });
   if (mode === "cards") renderCards();
 }
 function signature() {
-  return [mode, state.games.length, state.wheelItems?.length || 0, state.collectionCursor, state.pinnedIds.length,
-    Object.keys(state.mediaCache).length, Object.keys(state.firstSeen || {}).length,
-    state.libraryUpdatedAt || 0, state.autoCollections.map((c) => c.name).join("|")].join("#");
+  return [mode, state.games.length, state.wheelItems?.length || 0, state.collectionCursor, state.pinnedIds.length, Object.keys(state.mediaCache).length,
+    Object.keys(state.firstSeen || {}).length, state.libraryUpdatedAt || 0, state.autoCollections.map((c) => c.name).join("|")].join("#");
 }
 // Lightweight sync with wheel-side state (library load/rescan,
 // Tab/Q/E collection cycling, pin toggles, media resolution); the
@@ -292,7 +289,9 @@ export function initCards(wheelHandlers) {
   let stored = null; try { stored = localStorage.getItem("radial-display-mode"); } catch { /* ignore */ }
   if (stored === "cards") setDisplayMode("cards", { save: false });
   setInterval(() => {
-    registerFirstSeen(); syncCollectionSelect();
+    // Each sync step is isolated: a failure in first-seen or the
+    // collection selector must never block the render sync below.
+    try { registerFirstSeen(); } catch { /* retried next tick */ } try { syncCollectionSelect(); } catch { /* retried next tick */ }
     if (!userSwitchedMode && state.prefs?.displayMode && norm(state.prefs.displayMode) !== mode) setDisplayMode(state.prefs.displayMode, { save: false });
     const sig = signature();
     if (sig !== lastSig) { lastSig = sig; if (cardsActivated) { applyFiltered({ preserve: true, render: false }); if (mode === "cards") renderCards(); } }

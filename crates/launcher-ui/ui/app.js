@@ -6,7 +6,7 @@ import { openTab, refreshGuardPanel, returnToBaseWheel, syncNavAfterBack } from 
 import { renderDetails, renderWheel } from "./modules/wheel-render.js";
 import { closeModal, openFixMatchModal, openSettingsModal, saveModal, showItemMenu } from "./modules/modals.js";
 import {
-  cycleCollection, goBackWheel, launchGame, launchSelected, nextPage,
+  applyScannedGames, cycleCollection, goBackWheel, launchGame, launchSelected, nextPage,
   openGamble, openTimeline, openWrapped, rescanLibrary, setPage, stepSelection, surpriseMe, toggleSort,
 } from "./modules/navigation.js";
 import { initCards } from "./modules/cards.js";
@@ -245,22 +245,23 @@ window.addEventListener("keyup", (event) => {
 async function initialize() {
   try {
     [state.prefs, state.features, state.pinnedIds, state.playHistory, state.importedPlaytime, state.mediaCredentialStatus, state.uiTheme] = await Promise.all([
-      invoke("get_launcher_settings", {}), invoke("get_features", {}), invoke("get_pinned_ids", {}),
-      invoke("get_play_history", {}), invoke("get_imported_playtime", {}), invoke("get_media_credential_status", {}), invoke("get_ui_theme", {}),
+      invoke("get_launcher_settings", {}), invoke("get_features", {}), invoke("get_pinned_ids", {}), invoke("get_play_history", {}),
+      invoke("get_imported_playtime", {}), invoke("get_media_credential_status", {}), invoke("get_ui_theme", {}),
     ]);
     state.prefs ||= {}; state.features ||= {}; state.pinnedIds ||= []; state.playHistory ||= {};
-    state.importedPlaytime ||= {}; state.mediaCredentialStatus ||= { igdbCredentialsConfigured: false, steamGridDbKeyConfigured: false };
-    applyUiTheme(state.uiTheme);
-    const savedHover = localStorage.getItem("radial-hover-sound");
-    state.hoverSound = ["game_hover", "ui_hover", "button_hover", "menu_item_hover"].includes(savedHover) ? savedHover : "game_hover";
-    document.body.classList.toggle("cinematic-mode", !!state.features.cinematic_mode);
-    if (state.prefs.startupSoundEnabled !== false) sfx("application_startup");
-    sfx("loading_start");
-    const [foundGames, cached, startupWheel] = await Promise.all([
-      invoke("discover_games", {}), invoke("get_cached_media", {}), invoke("load_startup_wheel", {}).catch(() => null),
+    state.importedPlaytime ||= {}; state.mediaCredentialStatus ||= { igdbCredentialsConfigured: false, steamGridDbKeyConfigured: false }; applyUiTheme(state.uiTheme);
+    const savedHover = localStorage.getItem("radial-hover-sound"); state.hoverSound = ["game_hover", "ui_hover", "button_hover", "menu_item_hover"].includes(savedHover) ? savedHover : "game_hover";
+    document.body.classList.toggle("cinematic-mode", !!state.features.cinematic_mode); if (state.prefs.startupSoundEnabled !== false) sfx("application_startup"); sfx("loading_start");
+    // First paint from local caches, then refresh with the live
+    // scan in the background. Previously discover_games (full
+    // multi-provider scan) gated the first render, leaving an
+    // empty launcher until the scan finished.
+    const [cached, startupWheel, cachedGames] = await Promise.all([
+      invoke("get_cached_media", {}), invoke("load_startup_wheel", {}).catch(() => null), invoke("get_cached_games", {}).catch(() => []),
     ]);
-    state.libraryUpdatedAt = Date.now(); for (const game of foundGames || []) state.games.push(game);
     Object.assign(state.mediaCache, cached || {});
+    for (const game of cachedGames || []) state.games.push(game);
+    if (state.games.length) state.libraryUpdatedAt = Date.now();
     state.activeWheel = !startupWheel?.items?.length
       ? { name: "Games", source: "", center: "gamble", items: state.games, isLibraryHub: true }
       : startupWheel;
@@ -285,6 +286,8 @@ async function initialize() {
       dom.descEl().textContent = "Welcome to Radial Launcher. Hover a game, right-click for actions, or press S to spin.";
     }
     state.gamepadTimer = setInterval(pollGamepad, 120);
+    try { applyScannedGames(await invoke("discover_games", {}), wheelHandlers, displayedDetailsGame()?.UniqueId || ""); }
+    catch (error) { dom.descEl().textContent = `Library scan failed: ${String(error)}`; }
   } catch (error) {
     sfx("notification_error");
     dom.titleEl().textContent = "Launcher failed to initialize";
