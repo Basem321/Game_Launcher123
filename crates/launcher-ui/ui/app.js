@@ -38,7 +38,7 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
   }
   if (event.target.closest("[data-test-connections]")) {
     const statusEl = document.getElementById("providerTestStatus");
-    statusEl.textContent = "Testing media provider keysâ€¦";
+    statusEl.textContent = "Testing media provider keys…";
     try {
       const result = await invoke("test_media_connections", {
         igdbClientId: document.getElementById("optIgdbId").value.trim(),
@@ -58,7 +58,7 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
     const provider = document.getElementById("fixProvider").value;
     const label = provider === "steam" ? "Steam" : provider === "igdb" ? "IGDB" : "SteamGridDB";
     const resultsEl = document.getElementById("fixResults");
-    resultsEl.textContent = `Searching ${label}â€¦`;
+    resultsEl.textContent = `Searching ${label}…`;
     try {
       const results = await invoke("search_media_matches", { query, provider });
       resultsEl.replaceChildren();
@@ -66,7 +66,7 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
         const button = document.createElement("button");
         button.type = "button";
         button.className = "sec-btn";
-        button.textContent = `${result.name} Â· ${result.id}`;
+        button.textContent = `${result.name} · ${result.id}`;
         button.addEventListener("click", () => {
           document.getElementById("fixTitle").value = result.name;
           document.getElementById("fixMatchId").value = result.id;
@@ -223,7 +223,7 @@ window.addEventListener("keydown", async (event) => {
 
 window.addEventListener("keyup", (event) => {
   if (event.key.toLowerCase() !== "v") return;
-  // BUG-118: same context guard as keydown â€” releasing V while typing
+  // BUG-118: same context guard as keydown — releasing V while typing
   // in a modal/input must not stop recognition or navigate the wheel.
   if (dom.modalOverlay().style.display !== "none") return;
   if (event.target.matches?.("input,textarea,select")) return;
@@ -238,7 +238,7 @@ window.addEventListener("keyup", (event) => {
       renderDetails(setPage);
       return;
     }
-    dom.descEl().textContent = `No game matched â€œ${phrase}â€.`;
+    dom.descEl().textContent = `No game matched “${phrase}”.`;
   }).catch(() => {});
 });
 

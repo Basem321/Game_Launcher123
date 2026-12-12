@@ -38,7 +38,7 @@ export async function launchSelected() {
 let launchInProgress = false;
 export async function launchGame(game) {
   if (!game) return;
-  // BUG-115: single-flight â€” rapid double-click/Enter/gamepad edges
+  // BUG-115: single-flight — rapid double-click/Enter/gamepad edges
   // must not fire duplicate backend launches.
   if (launchInProgress) return;
   launchInProgress = true;
@@ -47,7 +47,7 @@ export async function launchGame(game) {
   try {
   sfx("game_launch");
   window.RadialBridge.stopVideo();
-  button.textContent = "Launchingâ€¦";
+  button.textContent = "Launching…";
     await invoke("launch_game", {
       launchTarget: game.LaunchTarget || "",
       launchArgs: game.LaunchArgs || "",
@@ -62,7 +62,7 @@ export async function launchGame(game) {
   } catch (error) {
     sfx("game_launch_failed");
     dom.descEl().textContent = `Could not launch ${game.Name}: ${String(error)}`;
-    button.textContent = "â–¶ Play Game";
+    button.textContent = "▶ Play Game";
   } finally {
     launchInProgress = false;
     button.disabled = false;
@@ -98,7 +98,7 @@ export function openWrapped() { return openWrappedImpl(setPage); }
 export async function rescanLibrary() {
   const button = document.getElementById("rescanBtn");
   button.disabled = true;
-  button.textContent = "Scanningâ€¦";
+  button.textContent = "Scanning…";
   sfx("library_refresh");
   try {
     const found = await invoke("discover_games", {});
@@ -123,7 +123,7 @@ export async function rescanLibrary() {
     dom.descEl().textContent = `Library scan failed: ${String(error)}`;
   } finally {
     button.disabled = false;
-    button.textContent = "â†» Rescan";
+    button.textContent = "Rescan";
   }
 }
 

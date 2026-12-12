@@ -12,11 +12,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const elementsById = new Map();
+const createdEls = [];
 function makeEl(id = "") {
   return {
     id,
     style: {},
     dataset: {},
+    listeners: {},
     children: [],
     textContent: "",
     value: "",
@@ -24,7 +26,7 @@ function makeEl(id = "") {
     scrollTop: 0,
     tabIndex: 0,
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-    addEventListener() {},
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
     setAttribute() {},
     getAttribute: () => null,
     append() {},
@@ -50,7 +52,7 @@ globalThis.document = {
     if (!elementsById.has(id)) elementsById.set(id, makeEl(id));
     return elementsById.get(id);
   },
-  createElement: () => makeEl(),
+  createElement: () => { const el = makeEl(); createdEls.push(el); return el; },
   createElementNS: () => makeEl(),
   activeElement: null,
   body: makeEl("body"),
@@ -164,6 +166,23 @@ test("Arrow keys navigate/select games in Cards View", () => {
   assert.ok(renderDetailsCalls > before2, "right panel re-render requested");
   dispatch("ArrowLeft");
   assert.equal(state.selected, 0, "selection moved back");
+});
+
+test("hovering a card (real mouse movement) selects it for the right panel", () => {
+  const tiles = createdEls.filter((el) => el.className === "game-tile");
+  assert.ok(tiles.length >= 3, "tiles were built by renderCards");
+  const fire = (tile, type, ev) => (tile.listeners[type] || []).forEach((fn) => fn(ev));
+  state.page = 0; state.selected = 0;
+  const beforeHover = renderDetailsCalls;
+  fire(tiles[2], "mouseenter", { movementX: 5, movementY: 0 });
+  assert.equal(state.selected, 2, "hover committed the hovered card as selected");
+  assert.ok(renderDetailsCalls > beforeHover, "right panel re-render requested on hover");
+  // Scroll-induced mouseenter (stationary cursor): must not select.
+  fire(tiles[0], "mouseenter", { movementX: 0, movementY: 0 });
+  assert.equal(state.selected, 2, "stationary-cursor mouseenter is ignored");
+  // Keyboard focus selects too (accessibility parity with wheel slices).
+  fire(tiles[1], "focus", {});
+  assert.equal(state.selected, 1, "focus selects the tile");
 });
 
 test("Tab and Q/E are left for app.js collection cycling", () => {

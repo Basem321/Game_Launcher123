@@ -188,6 +188,12 @@ function buildTile(game, idx) {
   const body = h("div", "tile-body", null); body.append(h("h3", null, game.Name || "Unknown game"), sub, meta, actions);
   tile.append(art, body);
   tile.addEventListener("click", () => selectGame(game));
+  // Hover/focus selects like the wheel's hover preview: standing on
+  // a card shows that game on the right. The movement guard keeps
+  // scroll-induced mouseenter (cursor stationary) from thrashing
+  // the selection while the grid scrolls under the pointer.
+  tile.addEventListener("mouseenter", (e) => { if (e.movementX || e.movementY) selectGame(game); });
+  tile.addEventListener("focus", () => selectGame(game));
   tile.addEventListener("contextmenu", (e) => { e.preventDefault(); selectGame(game); openMenu(game, e.clientX, e.clientY); });
   tile.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tile) { e.preventDefault(); e.stopPropagation(); selectGame(game); } });
   return tile;
