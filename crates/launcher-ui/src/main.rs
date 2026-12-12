@@ -5,6 +5,7 @@ mod artwork_commands;
 mod audio;
 mod command_manifest;
 mod features;
+mod first_seen;
 mod guard_commands;
 mod icon_commands;
 mod json_store;
@@ -110,6 +111,8 @@ fn main() {
             library_commands::hide_game,
             library_commands::open_game_location,
             library_commands::get_play_history,
+            first_seen::get_first_seen,
+            first_seen::record_first_seen,
             library_commands::get_imported_playtime,
             library_commands::get_local_game_art,
             artwork_commands::get_card_artwork,

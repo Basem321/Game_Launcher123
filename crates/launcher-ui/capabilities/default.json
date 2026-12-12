@@ -24,6 +24,8 @@
     "allow-hide-game",
     "allow-open-game-location",
     "allow-get-play-history",
+    "allow-get-first-seen",
+    "allow-record-first-seen",
     "allow-get-imported-playtime",
     "allow-get-local-game-art",
     "allow-get-card-artwork",

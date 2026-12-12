@@ -1,3 +1,4 @@
+use super::sgdb::{select_grid_url, unique_strict_match_id};
 use super::*;
 
 #[test]
@@ -42,6 +43,30 @@ fn grid_selection_prefers_portrait_near_two_thirds() {
         Some("portrait.jpg")
     );
     assert_eq!(select_grid_url(&candidates[..1]), None);
+}
+
+#[test]
+fn sgdb_strict_match_rejects_editions_and_ambiguity() {
+    let results = vec![
+        ("Elden Ring".to_owned(), 1u64),
+        ("Elden Ring Remastered".to_owned(), 2u64),
+        ("ELDEN RING".to_owned(), 1u64),
+    ];
+    // Exact (case/punctuation-insensitive) match, duplicates of the
+    // same id are fine.
+    assert_eq!(unique_strict_match_id(&results, "elden ring"), Some(1));
+    assert_eq!(unique_strict_match_id(&results, "Elden Ring!"), Some(1));
+    // Edition variants never match the base title.
+    assert_eq!(
+        unique_strict_match_id(&results, "Elden Ring Remastered"),
+        Some(2)
+    );
+    assert_eq!(unique_strict_match_id(&results, "Elden Ring 2"), None);
+    assert_eq!(unique_strict_match_id(&results, "Dark Souls"), None);
+    // Two distinct ids for the same strict title = ambiguous.
+    let ambiguous = vec![("Hades".to_owned(), 10u64), ("Hades".to_owned(), 20u64)];
+    assert_eq!(unique_strict_match_id(&ambiguous, "Hades"), None);
+    assert_eq!(unique_strict_match_id(&[], "Hades"), None);
 }
 
 #[test]

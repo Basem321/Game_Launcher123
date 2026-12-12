@@ -4,6 +4,7 @@ import { applyAutoCollection, isPinned, lastPlayedTime, playtimeMinutes } from "
 import { itemIcon, mediaFor, requestGameIcon, requestMedia } from "./hero-media.js";
 import { launchGame } from "./navigation.js";
 import { showItemMenu } from "./modals.js";
+import { inTimeWindow as timeMatches } from "./card-filters.js";
 
 // Cards View replaces ONLY the wheel stage. Selection lives in the
 // shared state (page/selected over `visibleGames`), so the existing
@@ -17,15 +18,37 @@ const normCompact = (v) => norm(v).replace(/[^a-z0-9]/g, "");
 const gameKey = (g) => String(g?.UniqueId || g?.Name || "");
 function h(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 
-// First-seen registry: DetectedGame has no added-date field, so the
-// first observation in this build is recorded for "Date Added".
-function firstSeenMap() { try { return JSON.parse(localStorage.getItem("radial-first-seen-v1") || "{}"); } catch { return {}; } }
+// First Seen registry: DetectedGame has no authoritative
+// date-added field, so this records when Radial Launcher FIRST
+// observed each game — never presented as a historical install
+// date. Persisted durably in the backend `first_seen.json`
+// (locked/atomic JSON store, earliest timestamp wins). Legacy
+// localStorage entries (`radial-first-seen-v1`) migrate once
+// through the same earliest-wins merge, then are removed.
+let firstSeenLoaded = false;
+async function loadFirstSeen() {
+  try { state.firstSeen = (await invoke("get_first_seen", {})) || {}; } catch { state.firstSeen = {}; }
+  try {
+    const legacy = JSON.parse(localStorage.getItem("radial-first-seen-v1") || "{}");
+    const entries = Object.fromEntries(Object.entries(legacy).filter(([, v]) => Number(v) > 0));
+    if (Object.keys(entries).length) {
+      state.firstSeen = (await invoke("record_first_seen", { entries })) || state.firstSeen;
+      localStorage.removeItem("radial-first-seen-v1");
+    }
+  } catch { /* migration is best-effort; backend data is authoritative */ }
+  firstSeenLoaded = true;
+}
 function registerFirstSeen() {
-  const map = firstSeenMap(); let changed = false;
-  for (const game of [...state.games, ...state.wheelItems]) { const k = gameKey(game); if (k && !map[k]) { map[k] = Date.now(); changed = true; } }
-  if (!changed) return;
-  const entries = Object.entries(map); if (entries.length > 5000) entries.splice(0, entries.length - 5000);
-  try { localStorage.setItem("radial-first-seen-v1", JSON.stringify(Object.fromEntries(entries))); } catch { /* Date Added falls back to name order */ }
+  if (!firstSeenLoaded) return;
+  const fresh = {};
+  for (const game of [...state.games, ...state.wheelItems]) {
+    const k = gameKey(game);
+    if (k && !state.firstSeen[k]) fresh[k] = Date.now();
+  }
+  if (!Object.keys(fresh).length) return;
+  invoke("record_first_seen", { entries: fresh })
+    .then((merged) => { if (merged) state.firstSeen = merged; })
+    .catch(() => { /* next poll retries; sorting falls back to name order meanwhile */ });
 }
 
 // --- Real-data filtering/sorting over the current collection ---
@@ -36,12 +59,13 @@ function matchesSearch(game, query) {
   return hay.some((x) => x.includes(q)) || (!!qc && hay.some((x) => normCompact(x).includes(qc)));
 }
 function inTimeWindow(game, w) {
-  if (w === "all") return true;
-  const last = lastPlayedTime(game); if (!last) return false;
-  return Date.now() - last <= (w === "today" ? 1 : w === "7d" ? 7 : 30) * 86400e3;
+  // "today" = current local calendar day; 7d/30d = rolling windows.
+  // Matches on last-played time only (see card-filters.js).
+  return timeMatches(lastPlayedTime(game), w);
 }
 function sortCards(list) {
-  const seen = firstSeenMap();
+  const seen = state.firstSeen || {};
+  const seenTs = (g) => { const v = Number(seen[gameKey(g)] || 0); return Number.isFinite(v) && v > 0 ? v : null; };
   const byName = (a, b) => String(a.Name || "").localeCompare(String(b.Name || ""), undefined, { sensitivity: "base" });
   const lp = (g) => lastPlayedTime(g), pt = (g) => playtimeMinutes(g);
   const sorts = {
@@ -50,7 +74,10 @@ function sortCards(list) {
     // Unrecorded playtime sorts last for "least", never as a real 0.
     least: (a, b) => (!pt(a) && !pt(b)) ? byName(a, b) : !pt(a) ? 1 : !pt(b) ? -1 : (pt(a) - pt(b)) || byName(a, b),
     nameAsc: byName, nameDesc: (a, b) => byName(b, a),
-    added: (a, b) => ((seen[gameKey(b)] || 0) - (seen[gameKey(a)] || 0)) || byName(a, b),
+    // First Seen (not Date Added): missing timestamps always sort
+    // last in both directions — never treated as a real epoch date.
+    seenNew: (a, b) => { const [ta, tb] = [seenTs(a), seenTs(b)]; return ta == null && tb == null ? byName(a, b) : ta == null ? 1 : tb == null ? -1 : (tb - ta) || byName(a, b); },
+    seenOld: (a, b) => { const [ta, tb] = [seenTs(a), seenTs(b)]; return ta == null && tb == null ? byName(a, b) : ta == null ? 1 : tb == null ? -1 : (ta - tb) || byName(a, b); },
   };
   return list.sort(sorts[filters.sort] || sorts.recent);
 }
@@ -92,7 +119,11 @@ function openMenu(game, x, y) {
 // win), then verified backend cache, then exe icon, then placeholder.
 function mediaArtUrl(game) {
   const m = mediaFor(game);
-  return toMediaUrl(m.CoverUrl || m.PosterUrl || "") || toMediaUrl(state.localArtCache[gameKey(game)] || m.LocalHeroPath || "");
+  // Existing local/user artwork outranks remote covers; the wide
+  // local hero is only a last-resort crop for the portrait frame.
+  return toMediaUrl(state.localArtCache[gameKey(game)] || "")
+    || toMediaUrl(m.CoverUrl || m.PosterUrl || "")
+    || toMediaUrl(m.LocalHeroPath || "");
 }
 function showIconFallback(game, img, tile) {
   const box = tile.querySelector(".tile-placeholder");
@@ -156,7 +187,7 @@ function buildTile(game, idx) {
   tile.append(art, body);
   tile.addEventListener("click", () => selectGame(game));
   tile.addEventListener("contextmenu", (e) => { e.preventDefault(); selectGame(game); openMenu(game, e.clientX, e.clientY); });
-  tile.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tile) { e.preventDefault(); selectGame(game); } });
+  tile.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tile) { e.preventDefault(); e.stopPropagation(); selectGame(game); } });
   return tile;
 }
 export function renderCards() {
@@ -210,7 +241,8 @@ function clearFilters() {
 }
 function signature() {
   return [mode, state.games.length, state.wheelItems?.length || 0, state.collectionCursor, state.pinnedIds.length,
-    Object.keys(state.mediaCache).length, state.libraryUpdatedAt || 0, state.autoCollections.map((c) => c.name).join("|")].join("#");
+    Object.keys(state.mediaCache).length, Object.keys(state.firstSeen || {}).length,
+    state.libraryUpdatedAt || 0, state.autoCollections.map((c) => c.name).join("|")].join("#");
 }
 // Lightweight sync with wheel-side state (library load/rescan,
 // Tab/Q/E collection cycling, pin toggles, media resolution); the
@@ -235,11 +267,17 @@ export function initCards(wheelHandlers) {
   });
   document.addEventListener("keydown", (e) => {
     if (mode !== "cards" || el("modalOverlay").style.display !== "none" || e.target.matches?.("input, select, textarea")) return;
+    // Wheel-only shortcuts must not fire against the hidden wheel
+    // (digits/Enter launch, Space/S spin, G/C/T/W synthetic wheels).
+    // Arrows, Tab/Q/E collection cycling stay live via app.js.
+    const wheelOnly = e.key === " " || /^[1-9]$/.test(e.key) || ["s", "g", "c", "t", "w"].includes(e.key.toLowerCase());
+    if (wheelOnly && !e.target.closest?.("button")) { e.preventDefault(); e.stopPropagation(); return; }
     const delta = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 0;
     if (!delta || !state.visibleGames.length) return;
     e.preventDefault(); e.stopPropagation();
     selectGame(state.visibleGames[(selectedIndex() + delta + state.visibleGames.length) % state.visibleGames.length], { scroll: true });
   }, true);
+  loadFirstSeen();
   let stored = null; try { stored = localStorage.getItem("radial-display-mode"); } catch { /* ignore */ }
   if (stored === "cards") setDisplayMode("cards", { save: false });
   setInterval(() => {

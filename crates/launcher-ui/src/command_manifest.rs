@@ -44,6 +44,8 @@ pub const APP_COMMANDS: &[&str] = &[
     "hide_game",
     "open_game_location",
     "get_play_history",
+    "get_first_seen",
+    "record_first_seen",
     "get_imported_playtime",
     "get_local_game_art",
     "get_card_artwork",

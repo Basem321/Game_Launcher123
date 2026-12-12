@@ -68,15 +68,23 @@ commands (`guard_status`/`guard_dry_run`/`guard_metrics`) behind
   Rescan Media, Fix Match, Open Location, Hide, Settings).
 - **Search/sort/time**: real filters over library records
   (title/RawName/source/genre, case- and punctuation-insensitive),
-  sorts Recently/Most/Least Played, Name A–Z/Z–A, Date Added
-  (first-seen registry in localStorage, since no added-date field
-  exists); time filter applies to last-played timestamps
-  (Today/7d/30d) because per-period session playtime is not
-  recorded anywhere — lifetime playtime is shown separately and
-  never fabricated. Clear Search / Clear Filters and an empty
-  state are provided. Filters compose with the collection
-  selector; switching modes preserves the selected game (by
-  identity) and never reloads discovery.
+  sorts Recently/Most/Least Played, Name A–Z/Z–A, and First Seen
+  (Newest/Oldest) — the model has no authoritative date-added
+  field, so first-seen (when Radial Launcher first recorded the
+  game) is labeled honestly and persisted backend-side in
+  `first_seen.json` via the locked/atomic JSON store, earliest
+  timestamp wins; legacy localStorage entries migrate once
+  through the same merge. Missing timestamps always sort last.
+  Time filters match on **last-played** timestamps: Today is the
+  current local calendar day (system timezone, DST-safe via
+  `setHours(0,0,0,0)`), 7d/30d are rolling 24h windows; future or
+  malformed timestamps never match a window. Per-period playtime
+  is not recorded anywhere — lifetime playtime is shown separately
+  and never fabricated. Regression tests:
+  `node --test tools/test-card-filters.mjs`. Clear Search /
+  Clear Filters and an empty state are provided. Filters compose
+  with the collection selector; switching modes preserves the
+  selected game (by identity) and never reloads discovery.
 
 ## C. Artwork system
 
@@ -90,8 +98,10 @@ hero_adapter allowlist) fills gaps in order:
    `cdn.akamai.steamstatic.com/steam/apps/{id}/library_600x900.jpg`
    for numeric AppIDs (480 rejected numerically).
 2. SteamGridDB API v2 `grids/game/{id}` (portrait near 2:3
-   preferred) after an autocomplete search that must pass the
-   normalized title-match gate; ambiguous matches are rejected.
+   preferred) after an autocomplete search that must pass a
+   strict title gate (normalized equality without edition-word
+   stripping, so remasters/editions never match the base game;
+   zero or multiple distinct matches are rejected).
    Uses the existing DPAPI/env credential store server-side only;
    no key appears in the WebView, and the app works without one.
 
@@ -109,11 +119,17 @@ this session (see D).
 
 ## D. Testing (actually executed)
 
-- `cargo test --workspace --release` — **330 passed, 0 failed**
-  (includes 5 new tests: Steam capsule/AppID-480 rejection,
-  image magic-byte validation, SGDB grid selection, cache-stem
-  stability, DisplayMode persistence; plus manifest/CSP/capability
-  agreement tests for the new command).
+- `cargo test --workspace --release` — **334 passed, 0 failed**
+  (includes Steam capsule/AppID-480 rejection, image magic-byte
+  validation, SGDB grid selection + strict-match/ambiguity gates,
+  cache-stem stability, DisplayMode persistence, first-seen
+  merge/migration/persistence; plus manifest/CSP/capability
+  agreement tests for every new command).
+- `node --test tools/test-card-filters.mjs` — **9 passed**
+  (calendar-day Today boundaries, rolling 7d/30d boundaries,
+  missing/invalid/future timestamps, seconds/ms/ISO
+  normalization, DST-day invariants; deterministic local-time
+  fixtures).
 - `cargo clippy --workspace --all-targets --release -- -D warnings`
   — clean. `cargo fmt --all -- --check` — clean.
 - JS syntax-checked with Node `vm.SourceTextModule` (app.js,
@@ -135,7 +151,16 @@ this session (see D).
 Not tested: live Steam/SGDB downloads with real credentials,
 Guard agent/service live states, game launching, and interactive
 click-through of every control (headless session; GUI was only
-smoke-launched briefly). Those need a manual Windows pass.
+smoke-launched briefly — wheel-mode seed screenshot was
+inconclusive because cold discovery in a temp profile is slow).
+Those need a manual Windows pass. Follow-up fixes after the
+initial implementation: Today is now a true local calendar day,
+`lastPlayedTime` reads the real `lastLaunchedUtc` history key
+(it previously missed it and reported never-played), First Seen
+moved from localStorage to the backend JSON store with
+earliest-wins migration, tile Enter/Space no longer leak into
+wheel launch/spin shortcuts, and the SGDB gate no longer strips
+edition words.
 
 ## E. GitHub delivery
 

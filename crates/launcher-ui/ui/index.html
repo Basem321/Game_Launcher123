@@ -56,15 +56,16 @@
           <input id="cardSearch" type="search" placeholder="Search your games…" aria-label="Search games" autocomplete="off" />
           <button type="button" id="cardSearchClear" class="cards-search-clear" aria-label="Clear search" hidden>×</button>
         </div>
-        <select id="cardSort" aria-label="Sort games by" title="Sort games">
+        <select id="cardSort" aria-label="Sort games by" title="First Seen is when Radial Launcher first recorded the game — the library has no historical install date.">
           <option value="recent">Sort by: Recently Played</option>
           <option value="most">Sort by: Most Played</option>
           <option value="least">Sort by: Least Played</option>
           <option value="nameAsc">Sort by: Name A–Z</option>
           <option value="nameDesc">Sort by: Name Z–A</option>
-          <option value="added">Sort by: Date Added</option>
+          <option value="seenNew">Sort by: First Seen — Newest First</option>
+          <option value="seenOld">Sort by: First Seen — Oldest First</option>
         </select>
-        <select id="cardTime" aria-label="Time filter" title="Filter by when the game was last played (period playtime is not recorded)">
+        <select id="cardTime" aria-label="Time filter" title="Filter by last played date. This is not playtime earned in the period; lifetime playtime is shown on each card.">
           <option value="all">Time: All Time</option>
           <option value="today">Time: Today</option>
           <option value="7d">Time: Last 7 Days</option>

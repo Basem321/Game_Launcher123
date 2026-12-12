@@ -16,6 +16,7 @@ export const state = {
   pendingMedia: new Set(),
   visibleGames: [],
   playHistory: {},
+  firstSeen: {},
   importedPlaytime: {},
   mediaCredentialStatus: { igdbCredentialsConfigured: false, steamGridDbKeyConfigured: false },
   pinnedIds: [],
