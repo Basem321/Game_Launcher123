@@ -160,6 +160,46 @@ fn credential_change_clears_fail_records_but_keeps_positive_cache() {
 }
 
 #[test]
+fn stale_inflight_failure_write_is_rejected_after_rotation() {
+    let dir = std::env::temp_dir().join(format!(
+        "radiallauncher-artwork-race-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Request starts under invalid key A, captures revision R.
+    let start_revision = artwork_config_revision();
+    // User rotates A -> B: credential save clears fail records,
+    // which bumps the revision.
+    clear_artwork_fail_records(&dir);
+    assert_ne!(artwork_config_revision(), start_revision);
+    // The stale in-flight request finishes and tries to write its
+    // failure record: must be rejected, not resurrect the entry.
+    assert!(!write_fail_record_guarded(
+        &dir,
+        "gamea",
+        true,
+        start_revision
+    ));
+    assert!(read_fail_record(&dir, "gamea").is_none());
+    // A fresh request under the new configuration may write.
+    let fresh_revision = artwork_config_revision();
+    assert!(write_fail_record_guarded(
+        &dir,
+        "gamea",
+        true,
+        fresh_revision
+    ));
+    assert!(read_fail_record(&dir, "gamea").is_some());
+    // Positive cache untouched by all of the above.
+    std::fs::write(dir.join("gamea.jpg"), b"positive").unwrap();
+    clear_artwork_fail_records(&dir);
+    assert!(dir.join("gamea.jpg").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn cache_stem_is_stable_and_case_insensitive() {
     assert_eq!(cache_stem("Steam:123"), cache_stem("steam:123"));
     assert_ne!(cache_stem("Game A"), cache_stem("Game B"));

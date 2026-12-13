@@ -3,7 +3,8 @@ use crate::time::{format_iso_utc_ms, parse_iso_utc_ms, Clock};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const FAILURE_CACHE_SCHEMA: i32 = 2;
 pub const NOT_FOUND_TTL_MS: i64 = 7 * 24 * 3_600_000;
@@ -186,6 +187,33 @@ impl MediaFailureCache {
         self.entries.clear();
     }
 
+    /// Transactional read-modify-write of the shared failure cache.
+    ///
+    /// Atomic file replacement alone does NOT make concurrent
+    /// updates safe: two writers that stage-file from the same
+    /// loaded snapshot silently discard each other's changes.
+    /// This transaction holds a per-path lock for the WHOLE
+    /// load → mutate → save sequence, so every writer (resolver
+    /// failure recording/clearing, legacy identity-gate migration)
+    /// observes the latest committed state and merges its own
+    /// delta into it. The save still uses the existing atomic
+    /// write + TTL pruning.
+    ///
+    /// Scope: in-process. The launcher is single-instance by
+    /// default, and every writer lives in this process (guard
+    /// crates never touch this file); cross-process writers are
+    /// not a supported configuration.
+    pub fn update_transaction<F>(path: &Path, mutate: F) -> Result<(), String>
+    where
+        F: FnOnce(&mut MediaFailureCache) -> Result<(), String>,
+    {
+        let lock = path_lock(path);
+        let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut cache = Self::load(path);
+        mutate(&mut cache)?;
+        cache.save(path).map_err(|e| e.to_string())
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -193,6 +221,18 @@ impl MediaFailureCache {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+}
+
+static PATH_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+
+fn path_lock(path: &Path) -> Arc<Mutex<()>> {
+    let registry = PATH_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let mut guard = registry.lock().unwrap_or_else(|p| p.into_inner());
+    guard
+        .entry(key)
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
 }
 
 fn make_key(unique_id: &str, source: &str) -> String {

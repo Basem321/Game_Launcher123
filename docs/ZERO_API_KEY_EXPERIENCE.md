@@ -29,18 +29,28 @@ launch games, and missing keys never produce errors in the core UI.
   unrelated per-provider media failures (NotFound/Network/
   RateLimited/InvalidKey with their TTLs) are preserved, as are
   user hides in `hidden.json` and the Spacewar/480 exclusion.
-- **Bounded concurrent discovery:** all ten providers run
-  concurrently, each with a 20s deadline and cooperative
-  cancellation (FolderScan checks its token throughout; the scan
-  itself is serialized process-wide so rescans can't accumulate
-  workers). A timed-out/failed/empty provider preserves its
-  previously cached games instead of wiping them. Every scan
-  writes one structured line per provider to
-  `logs\discovery.log` (`provider <name> duration_ms=<n>
-/// games=<n> result=ok|timeout|cancelled|empty-preserved`), so a
-  slow source is identifiable at a glance. The merged result is
-  saved back to `library.json` atomically, keeping first paint
-  fresh. Scans are serialized with a process-wide lock.
+- **Bounded concurrent discovery:** all ten providers run through
+  a persistent worker manager (`worker_manager.rs`): at most one
+  worker thread per provider exists for the whole process
+  lifetime, reused across scans. Each dispatch carries its own
+  deadline (20s) and cooperative cancellation flag (FolderScan
+  checks its token throughout; other providers are short bounded
+  local reads). A timed-out/busy provider is never duplicated —
+  rescans against a still-running worker are rejected as `busy`
+  (diagnosed, cached games preserved), and a stuck worker recovers
+  automatically when its call eventually returns. Rust cannot
+  safely kill a thread, so a worker blocked in an uninterruptible
+  OS call stays marked busy until it returns; the total thread
+  count stays bounded by the provider count, never by rescan
+  count. Scans are serialized process-wide. Every scan writes one
+  structured line per provider to `logs\discovery.log`
+  (`provider <name> duration_ms=<n> games=<n>
+/// result=ok|timeout|cancelled|busy|shutdown|empty-preserved`),
+  so a slow source is identifiable at a glance (on the reference
+  machine FolderScan dominates at ~0.8–2.2s; all others ≤40ms).
+  The merged result is saved back to `library.json` atomically,
+  keeping first paint fresh. Closing the window signals all
+  workers to cancel and stop accepting work.
 - **Artwork (keyless sources first):** see the matrix below.
 - **Everything offline:** discovery, search/filter/sort, icons,
   fallbacks, launching, collections, pins, and first-seen don't
@@ -72,13 +82,29 @@ records (positive artwork is untouched), so replacing an invalid
 key with a valid one — or any key with a different key — retries
 artwork on the next tile render instead of waiting out the TTL.
 Fix Match and Rescan Media clear the single game's record the
-same way. Environment-variable credentials are merged in at load
-(key *presence* changes between restarts do void records); a
-same-presence env rotation between restarts can still wait out
-the remaining TTL (≤24h) — use Settings save or Rescan Media to
-force an immediate retry. In-flight requests are deduplicated per
-game in the frontend, downloads are lazy (visible tiles only),
-and nothing artwork-related runs in the launch or Guard paths.
+same way. A non-secret configuration revision is bumped on every
+invalidation: an artwork request that started under the old
+configuration refuses to write its failure record if the revision
+moved meanwhile, so stale in-flight work cannot resurrect a
+just-invalidated entry. Environment-variable credentials are
+merged in at load (key *presence* changes between restarts do
+void records); a same-presence env rotation between restarts can
+still wait out the remaining TTL (≤24h) — use Settings save or
+Rescan Media to force an immediate retry. In-flight requests are
+deduplicated per game in the frontend, downloads are lazy
+(visible tiles only), and nothing artwork-related runs in the
+launch or Guard paths.
+
+**Transactional failure cache:** every writer of
+`cache_failures.json` (resolver failure recording/clearing,
+legacy gate migration) goes through
+`MediaFailureCache::update_transaction`, which holds a per-path
+lock across the whole load → mutate → save sequence and merges
+each writer's delta into the latest committed file — concurrent
+updates can no longer overwrite each other (atomic rename alone
+never provided that guarantee). The lock is in-process; the
+launcher's single-instance architecture guarantees no second
+process writes this file.
 
 ## Optional providers
 

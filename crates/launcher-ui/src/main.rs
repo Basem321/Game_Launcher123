@@ -90,6 +90,15 @@ fn main() {
             tray_hotkey::init(app.handle(), &features_for_setup);
             Ok(())
         })
+        .on_window_event(|_window, event| {
+            // Stop the bounded discovery workers from accepting new
+            // work and signal in-flight runs to cancel. Workers in
+            // uninterruptible OS calls are not joined (they cannot
+            // be safely killed); they exit once their call returns.
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                radial_discovery::worker_manager::shutdown_discovery_workers();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             settings_commands::get_features,
             settings_commands::set_features,

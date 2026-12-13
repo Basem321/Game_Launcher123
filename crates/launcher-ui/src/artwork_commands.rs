@@ -98,7 +98,41 @@ fn read_fail_record(dir: &Path, stem: &str) -> Option<(u64, bool)> {
 /// immediately instead of waiting out the 24h TTL. Positive
 /// artwork files and sidecars are NOT touched. Returns the number
 /// of records removed.
+/// Provider-configuration revision, bumped whenever negative
+/// records are invalidated (credential save/clear, Fix Match,
+/// Rescan Media). In-flight artwork requests capture it at start
+/// and refuse to write a failure record if it changed meanwhile,
+/// so stale work started under old credentials cannot reintroduce
+/// a negative entry the newer configuration just invalidated.
+/// This is a plain counter — it never derives from secret material.
+static CONFIG_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn artwork_config_revision() -> u64 {
+    CONFIG_REVISION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn bump_artwork_config_revision() {
+    CONFIG_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Write a negative record only if the configuration revision is
+/// still the one the (possibly slow) request started under.
+/// Returns whether the record was written.
+pub(crate) fn write_fail_record_guarded(
+    dir: &Path,
+    stem: &str,
+    had_sgdb_key: bool,
+    start_revision: u64,
+) -> bool {
+    if artwork_config_revision() != start_revision {
+        return false;
+    }
+    write_fail_record(dir, stem, had_sgdb_key);
+    true
+}
+
 pub(crate) fn clear_artwork_fail_records(dir: &Path) -> usize {
+    bump_artwork_config_revision();
     let mut removed = 0;
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
@@ -114,6 +148,7 @@ pub(crate) fn clear_artwork_fail_records(dir: &Path) -> usize {
 
 /// Clear one game's negative record (Fix Match / Rescan Media).
 pub(crate) fn clear_artwork_fail_record(dir: &Path, stem: &str) {
+    bump_artwork_config_revision();
     let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
 }
 
@@ -236,6 +271,7 @@ pub async fn get_card_artwork(
 
         let credentials = crate::media_commands::media_credentials::load_media_credentials();
         let has_sgdb_key = !credentials.steam_grid_db_api_key.trim().is_empty();
+        let start_revision = artwork_config_revision();
         // Negative cache: don't hammer providers for a game whose
         // sources all failed recently (same key configuration).
         if let Some((failed_at, had_key)) = read_fail_record(&dir, &stem) {
@@ -275,7 +311,11 @@ pub async fn get_card_artwork(
             let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
             return Ok(final_path.to_string_lossy().into_owned());
         }
-        write_fail_record(&dir, &stem, has_sgdb_key);
+        // Guarded: if credentials changed (or this game was
+        // manually matched/rescanned) while our attempts ran, the
+        // invalidation already happened — don't resurrect the
+        // negative entry under the new configuration.
+        write_fail_record_guarded(&dir, &stem, has_sgdb_key, start_revision);
         Err("no verified artwork available".to_owned())
     })
     .await

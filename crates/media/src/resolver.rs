@@ -32,6 +32,10 @@ pub struct MediaResolver<'a> {
     pub igdb_state: IgdbClientState,
     pub cache: HashMap<String, MediaResult>,
     pub failures: MediaFailureCache,
+    /// Failure deltas recorded during this resolve, persisted via
+    /// one `update_transaction` at the end (never by overwriting
+    /// the file from this process's loaded snapshot).
+    pub pending_failure_records: Vec<(String, String, MediaFailureKind)>,
     pub overrides: HashMap<String, OverrideEntry>,
     pub resolutions: HashMap<String, CachedResolution>,
 }
@@ -57,6 +61,7 @@ impl<'a> MediaResolver<'a> {
             igdb_state: IgdbClientState::default(),
             cache,
             failures,
+            pending_failure_records: Vec::new(),
             overrides,
             resolutions,
         }
@@ -66,7 +71,10 @@ impl<'a> MediaResolver<'a> {
         self.creds = new_creds;
         self.igdb_state.invalidate_token();
         self.failures.clear_all();
-        let _ = self.failures.save(&self.paths.failure_cache_file);
+        let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
+            cache.clear_all();
+            Ok(())
+        });
         // BUG-056: drop cached no-artwork placeholders written by older
         // builds so new credentials can actually resolve artwork now.
         let before = self.cache.len();
@@ -81,7 +89,11 @@ impl<'a> MediaResolver<'a> {
         self.cache.remove(cache_key);
         self.failures.clear_for_game(unique_id);
         let _ = save_media_cache(&self.paths.cache_file, &self.cache);
-        let _ = self.failures.save(&self.paths.failure_cache_file);
+        let uid = unique_id.to_owned();
+        let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
+            cache.clear_for_game(&uid);
+            Ok(())
+        });
     }
 
     pub fn on_fix_match(
@@ -98,7 +110,11 @@ impl<'a> MediaResolver<'a> {
         self.failures.clear_for_game(unique_id);
         let _ = save_overrides(&self.paths.overrides_file, &self.overrides);
         let _ = save_media_cache(&self.paths.cache_file, &self.cache);
-        let _ = self.failures.save(&self.paths.failure_cache_file);
+        let uid = unique_id.to_owned();
+        let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
+            cache.clear_for_game(&uid);
+            Ok(())
+        });
         true
     }
 
@@ -254,7 +270,20 @@ impl<'a> MediaResolver<'a> {
             self.cache.insert(cache_key, merged.clone());
             let _ = save_media_cache(&self.paths.cache_file, &self.cache);
         }
-        let _ = self.failures.save(&self.paths.failure_cache_file);
+        // Persist only THIS resolve's failure deltas, merged into
+        // the latest committed file under the transaction lock —
+        // never a whole-snapshot overwrite from our loaded copy.
+        if !self.pending_failure_records.is_empty() {
+            let pending = std::mem::take(&mut self.pending_failure_records);
+            let clock = self.clock;
+            let _ =
+                MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
+                    for (uid, source, kind) in &pending {
+                        cache.record(uid, source, *kind, clock);
+                    }
+                    Ok(())
+                });
+        }
         merged
     }
 }

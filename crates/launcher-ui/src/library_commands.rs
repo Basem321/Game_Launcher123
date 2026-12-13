@@ -69,12 +69,19 @@ pub(crate) fn game_visible(game: &DetectedGame, hidden: &[String]) -> bool {
 /// records from `cache_failures.json`, preserving every unrelated
 /// per-provider media failure entry. Returns entries removed.
 fn migrate_legacy_identity_gate(path: &std::path::Path) -> usize {
-    let mut failures = radial_media::failure_cache::MediaFailureCache::load(path);
-    let removed = failures.remove_identity_gate_entries();
-    if removed > 0 {
-        let _ = failures.save(path);
-    }
-    removed
+    // Transactional: merges into the latest committed cache under
+    // the shared path lock, so a concurrent resolver failure
+    // record can never be lost (or resurrect gate entries).
+    let removed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = std::sync::Arc::clone(&removed);
+    let _ = radial_media::failure_cache::MediaFailureCache::update_transaction(path, |cache| {
+        counter.store(
+            cache.remove_identity_gate_entries(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        Ok(())
+    });
+    removed.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub(crate) fn discover_games_sync() -> Vec<DetectedGame> {
