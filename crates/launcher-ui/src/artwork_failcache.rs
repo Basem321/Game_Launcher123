@@ -16,8 +16,11 @@
 //! as the credentials it actually uses: the only possible skew is
 //! (new credentials, old revision), whose guarded write is safely
 //! suppressed by the revision mismatch. Positive artwork files are
-//! never touched here, and records contain only a timestamp and a
-//! key-presence boolean — never credential material.
+//! never touched here, and records contain only a timestamp, a
+//! key-presence boolean, and the plain generation counter —
+//! never credential material. The generation check (not just
+//! file deletion) decides validity, so a record whose deletion
+//! failed during invalidation is still logically dead.
 
 use std::path::Path;
 #[cfg(test)]
@@ -66,29 +69,75 @@ pub(crate) fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-pub(crate) fn read_fail_record(dir: &Path, stem: &str) -> Option<(u64, bool)> {
+/// `(failed_at_ms, had_sgdb_key, generation)`. Records without a
+/// generation (written by older builds) parse as `None`: treated
+/// as absent rather than trusted under an unknown generation.
+pub(crate) fn read_fail_record(dir: &Path, stem: &str) -> Option<(u64, bool, u64)> {
     let raw = std::fs::read_to_string(dir.join(format!("{stem}.fail.json"))).ok()?;
     let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
     Some((
         value.get("atMs")?.as_u64()?,
         value.get("hadSgdbKey")?.as_bool()?,
+        value.get("gen")?.as_u64()?,
     ))
 }
 
-/// Provider-configuration revision, bumped whenever negative
-/// records are invalidated (credential save/clear, Fix Match,
-/// Rescan Media). In-flight artwork requests capture it together
-/// with their credential snapshot (see below) and refuse to write
-/// a failure record if it changed meanwhile. This is a plain
-/// counter — it never derives from secret material.
-static CONFIG_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-pub(crate) fn artwork_config_revision() -> u64 {
-    CONFIG_REVISION.load(std::sync::atomic::Ordering::Relaxed)
+/// Whether a stored record may suppress retries for a request
+/// running under `revision`: generation must match exactly (a
+/// record whose deletion failed during invalidation still fails
+/// this check) AND the 24h/key-presence TTL rules must pass.
+pub(crate) fn fail_record_blocks_retry(
+    dir: &Path,
+    stem: &str,
+    revision: u64,
+    has_sgdb_key: bool,
+) -> bool {
+    let Some((failed_at, had_key, generation)) = read_fail_record(dir, stem) else {
+        return false;
+    };
+    generation == revision && should_skip_retry(failed_at, had_key, has_sgdb_key, now_ms())
 }
 
-fn bump_artwork_config_revision_locked() {
-    CONFIG_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+/// Provider-configuration revision/generation, bumped whenever
+/// negative records are invalidated (credential save/clear, Fix
+/// Match, Rescan Media). In-flight artwork requests capture it
+/// together with their credential snapshot (see below) and
+/// refuse to write a failure record if it changed meanwhile.
+/// The current value is also persisted (see `GEN_FILE`) so
+/// generation checks stay correct across restarts: records
+/// written under the last persisted generation remain valid
+/// (subject to TTL) until the next invalidation. This is a plain
+/// counter — it never derives from secret material.
+const GEN_FILE: &str = "negcache.gen";
+static CONFIG_REVISION: OnceLock<std::sync::atomic::AtomicU64> = OnceLock::new();
+
+fn revision_cell() -> &'static std::sync::atomic::AtomicU64 {
+    CONFIG_REVISION
+        .get_or_init(|| std::sync::atomic::AtomicU64::new(persisted_default_generation()))
+}
+
+fn persisted_default_generation() -> u64 {
+    let path = crate::launcher_settings::data_dir()
+        .join("artwork")
+        .join(GEN_FILE);
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+pub(crate) fn artwork_config_revision() -> u64 {
+    revision_cell().load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn bump_artwork_config_revision_locked(dir: &Path) {
+    let next = revision_cell().fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    // Best-effort persistence of the new generation BEFORE record
+    // deletions: if a deletion fails, the generation check alone
+    // keeps the stale record logically invalid in this process,
+    // and this file keeps it invalid after a restart.
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(dir.join(GEN_FILE), next.to_string());
 }
 
 /// Capture the credential snapshot and configuration revision
@@ -168,7 +217,7 @@ pub(crate) fn clear_artwork_fail_records(dir: &Path) -> usize {
 /// holding `lock_artwork_config()` (credential saves, which hold
 /// the lock across the settings write and this invalidation).
 pub(crate) fn clear_artwork_fail_records_locked(dir: &Path) -> usize {
-    bump_artwork_config_revision_locked();
+    bump_artwork_config_revision_locked(dir);
     let mut removed = 0;
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
@@ -186,13 +235,14 @@ pub(crate) fn clear_artwork_fail_records_locked(dir: &Path) -> usize {
 /// Atomic under `FAIL_RECORD_LOCK`, like the full clear.
 pub(crate) fn clear_artwork_fail_record(dir: &Path, stem: &str) {
     let _guard = lock_artwork_config();
-    bump_artwork_config_revision_locked();
+    bump_artwork_config_revision_locked(dir);
     let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
 }
 
 pub(crate) fn write_fail_record(dir: &Path, stem: &str, had_sgdb_key: bool) {
     let record = serde_json::json!({
         "atMs": now_ms(),
+        "gen": artwork_config_revision(),
         "hadSgdbKey": had_sgdb_key,
     });
     let _ = std::fs::write(dir.join(format!("{stem}.fail.json")), record.to_string());

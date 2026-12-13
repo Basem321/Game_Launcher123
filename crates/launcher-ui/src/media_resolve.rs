@@ -78,18 +78,15 @@ pub(super) fn set_media_credentials_sync(
 
         Ok(())
     })?;
-    // BUG-089: clearing in settings must also clear the legacy plaintext
-    // store, otherwise the load fallback resurrects the revoked key.
-    if clear_igdb || clear_sgdb {
-        super::media_credentials::clear_legacy_keys(clear_igdb, clear_sgdb)?;
-    }
-    // Credential rotation invalidation: whenever this save actually
-    // supplied or cleared a provider credential, stale artwork
-    // negative-cache records must not suppress retries for up to
-    // 24h (invalid key A -> valid key B keeps hadSgdbKey=true, so
-    // presence alone cannot detect the change). Positive artwork
-    // cache files are untouched. No secret material is read or
-    // logged here — only file presence is removed.
+    // Credential rotation invalidation MUST run before legacy
+    // cleanup: the settings write above has already succeeded, so
+    // the new configuration is live and stale negative records
+    // must be invalidated regardless of whether obsolete legacy
+    // storage cleanup succeeds. (Invalid key A -> valid key B
+    // keeps hadSgdbKey=true, so presence alone cannot detect the
+    // change; the generation bump does.) Positive artwork cache
+    // files are untouched. No secret material is read or logged
+    // here — only file presence is removed.
     let supplied = !igdb_client_id.trim().is_empty()
         || !igdb_client_secret.trim().is_empty()
         || !steam_grid_db_api_key.trim().is_empty();
@@ -98,6 +95,14 @@ pub(super) fn set_media_credentials_sync(
         // the locked variant so bump + deletions stay atomic with
         // the settings write.
         crate::artwork_commands::clear_artwork_fail_records_locked(&data_dir().join("artwork"));
+    }
+    // BUG-089: clearing in settings must also clear the legacy plaintext
+    // store, otherwise the load fallback resurrects the revoked key.
+    // Runs LAST: its error is reported to the caller, but it can no
+    // longer skip the invalidation above — credentials are saved
+    // and the negative cache is already generation-invalidated.
+    if clear_igdb || clear_sgdb {
+        super::media_credentials::clear_legacy_keys(clear_igdb, clear_sgdb)?;
     }
     Ok(())
 }
@@ -229,6 +234,10 @@ pub(super) fn media_sleep(millis: i64) {
         std::thread::sleep(std::time::Duration::from_millis(millis as u64));
     }
 }
+
+#[cfg(test)]
+#[path = "media_resolve_tests.rs"]
+mod tests;
 
 pub(super) fn normalize_proxy_url(raw: &str) -> String {
     let value = raw.trim();

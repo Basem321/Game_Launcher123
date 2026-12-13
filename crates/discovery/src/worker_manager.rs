@@ -1,37 +1,30 @@
 //! Persistent bounded discovery worker manager with panic recovery.
 //!
-//! At most ONE worker thread executes a provider at any moment for
-//! the lifetime of the manager. Workers are reused between scans;
-//! a request is dispatched only while the provider's worker is
-//! idle — a busy worker is never duplicated, and work is never
-//! queued behind it (dispatch itself is rejected while busy).
+//! At most ONE worker thread executes a provider at any moment.
+//! Workers are reused between scans; a request is dispatched only
+//! while the provider's worker is idle — busy work is rejected,
+//! never queued behind or duplicated.
 //!
-//! Lifecycle (per slot, guarded by `state`):
-//! - `Idle`: worker blocked on its mailbox, ready for one request.
-//! - `Busy`: claimed by dispatch, executing (possibly stuck in an
-//!   uninterruptible OS call, which stays bounded to this worker).
-//! - `Retiring`: the provider panicked; execution has unwound and
-//!   the result is being delivered, but the worker thread has not
-//!   exited yet. Dispatch reports `Busy` — no replacement yet.
-//! - `Dead`: the panicked worker has marked itself dead and is
-//!   exiting. Only now may the next dispatch retire the slot and
-//!   spawn exactly one replacement (serialized by the workers map
-//!   lock, so concurrent rescans cannot spawn duplicates).
-//!
-//! Provider execution runs under `catch_unwind`. A panic never
-//! leaves the slot busy: the outcome is reported to the caller as
-//! `WorkerOutcome::Panicked`, the slot transitions
-//! Busy -> Retiring -> Dead, and the worker thread exits (its
-//! provider object is dropped, never reused in a possibly
-//! inconsistent state). The next scan spawns one fresh worker.
+//! Slot lifecycle (`Idle`/`Busy`/`Retiring`/`Dead`): a panicked
+//! execution (caught via `catch_unwind`) goes Busy -> Retiring
+//! (result delivering, dispatch still `Busy`) -> Dead + thread
+//! exit; only then may the next dispatch spawn exactly one
+//! replacement under the workers lock. A worker stuck in an
+//! uninterruptible OS call stays `Busy` (bounded to that one
+//! worker, never replaced early; Rust cannot safely kill threads).
 //! Healthy providers are unaffected by another provider's panic.
 //!
-//! A worker stuck in an uninterruptible OS call stays `Busy`:
-//! scans report it busy, preserve its cached games, and move on.
-//! Rust cannot safely kill a thread, so no replacement is ever
-//! spawned for a busy provider; the total worker count is bounded
-//! by the provider count plus one replacement per crashed worker,
-//! never by the number of rescans.
+//! Shutdown linearization: dispatch (check + claim + cancel
+//! registration + mailbox publish) and `shutdown()` (flip +
+//! signal all registered cancels + drop slots) serialize on the
+//! `lifecycle` mutex, held only for those short non-blocking
+//! steps — never during provider execution. The flip is the
+//! linearization point: requests published before it are
+//! registered and get cancelled; the worker re-checks eligibility
+//! under the same lock before executing, so a queued request that
+//! has not started never starts after shutdown; dispatches after
+//! the flip return `Shutdown` and spawn nothing. `shutdown()`
+//! never joins workers, so a stuck OS call cannot block it.
 
 use crate::providers::GameProvider;
 use radial_core::models::DetectedGame;
@@ -43,6 +36,8 @@ use std::time::Instant;
 
 #[path = "worker_thread.rs"]
 mod worker_thread;
+
+use worker_thread::lock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SlotState {
@@ -63,6 +58,15 @@ pub enum WorkerOutcome {
     Ok(Vec<DetectedGame>),
     /// The provider panicked; the worker has been retired.
     Panicked,
+    /// Shutdown began before this request started; the provider
+    /// was never invoked.
+    Cancelled,
+}
+
+/// Accepting-vs-shutdown state. Guarded by the manager's
+/// `lifecycle` mutex — the linearization point for shutdown.
+pub(super) struct Lifecycle {
+    shutdown: bool,
 }
 
 pub struct ProviderResult {
@@ -76,20 +80,6 @@ struct WorkerSlot {
     tx: mpsc::SyncSender<WorkerRequest>,
     state: Arc<Mutex<SlotState>>,
     active_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
-}
-
-/// Clears the active-cancellation registration on drop, including
-/// abnormal exits, so shutdown never signals a finished request.
-struct CancelGuard {
-    slot: Arc<Mutex<Option<Arc<AtomicBool>>>>,
-}
-
-impl Drop for CancelGuard {
-    fn drop(&mut self) {
-        if let Ok(mut guard) = self.slot.lock() {
-            *guard = None;
-        }
-    }
 }
 
 /// A dispatched request whose result can be collected (or whose
@@ -113,6 +103,7 @@ pub enum Dispatch {
 
 pub struct DiscoveryWorkerManager {
     workers: Mutex<HashMap<String, WorkerSlot>>,
+    lifecycle: Arc<Mutex<Lifecycle>>,
     shutdown: AtomicBool,
     spawned: AtomicUsize,
     generation: AtomicU64,
@@ -124,14 +115,11 @@ impl Default for DiscoveryWorkerManager {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|p| p.into_inner())
-}
-
 impl DiscoveryWorkerManager {
     pub fn new() -> Self {
         Self {
             workers: Mutex::new(HashMap::new()),
+            lifecycle: Arc::new(Mutex::new(Lifecycle { shutdown: false })),
             shutdown: AtomicBool::new(false),
             spawned: AtomicUsize::new(0),
             generation: AtomicU64::new(0),
@@ -149,13 +137,21 @@ impl DiscoveryWorkerManager {
         self.shutdown.load(Ordering::Relaxed)
     }
 
-    /// Stop accepting work, signal every active request to cancel,
-    /// and drop all mailboxes so idle workers exit. Workers stuck
-    /// in uninterruptible calls are NOT joined (they cannot be
-    /// safely killed); they exit on their own once the call
-    /// returns and their result send finds no receiver. Never
-    /// blocks waiting for a stuck worker.
+    /// Stop accepting work, signal every registered request to
+    /// cancel, and drop all mailboxes so idle workers exit. The
+    /// lifecycle flip under the mutex is the linearization point:
+    /// every request dispatch published before it has its cancel
+    /// handle registered in its slot and is signalled here (same
+    /// critical section), and no dispatch can publish after it.
+    /// Workers stuck in uninterruptible calls are NOT joined;
+    /// they exit once the call returns. Idempotent. Never blocks
+    /// waiting for a stuck worker.
     pub fn shutdown(&self) {
+        let mut lifecycle = lock(&self.lifecycle);
+        if lifecycle.shutdown {
+            return;
+        }
+        lifecycle.shutdown = true;
         self.shutdown.store(true, Ordering::Relaxed);
         let mut workers = lock(&self.workers);
         for slot in workers.values() {
@@ -185,9 +181,10 @@ impl DiscoveryWorkerManager {
         let active_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>> = Arc::new(Mutex::new(None));
         let worker_state = Arc::clone(&state);
         let worker_cancel = Arc::clone(&active_cancel);
+        let worker_lifecycle = Arc::clone(&self.lifecycle);
         self.spawned.fetch_add(1, Ordering::Relaxed);
         std::thread::spawn(move || {
-            worker_thread::run_worker(provider, rx, worker_state, worker_cancel);
+            worker_thread::run_worker(provider, rx, worker_state, worker_cancel, worker_lifecycle);
         });
         let slot = WorkerSlot {
             tx,
@@ -198,22 +195,24 @@ impl DiscoveryWorkerManager {
         slot
     }
 
-    /// Dispatch one provider run to its persistent worker, if idle.
-    /// A slot whose worker died after a panic is retired and
-    /// replaced here — under the workers lock, so concurrent
-    /// dispatches create exactly one replacement.
+    /// Dispatch one provider run to its persistent worker, if
+    /// idle. The accept sequence (shutdown check, claim, cancel
+    /// registration, publish) runs under the lifecycle mutex
+    /// (order: lifecycle -> workers -> slot), so it cannot
+    /// interleave with `shutdown()`: every `Started` request has
+    /// its cancel registered before shutdown can scan, and none
+    /// is accepted after the linearization point. Panicked slots
+    /// are replaced here, exactly once.
     pub fn dispatch(&self, provider: Box<dyn GameProvider + Send>) -> Dispatch {
-        if self.is_shutdown() {
-            return Dispatch::Shutdown;
-        }
         let name = provider.name().to_owned();
-        let mut workers = lock(&self.workers);
+        let _lifecycle = lock(&self.lifecycle);
         if self.is_shutdown() {
             return Dispatch::Shutdown;
         }
+        let mut workers = lock(&self.workers);
         let slot = match workers.get(&name) {
             Some(existing) => {
-                let dead = matches!(*lock(&existing.state), SlotState::Dead) && !self.is_shutdown();
+                let dead = matches!(*lock(&existing.state), SlotState::Dead);
                 if dead {
                     workers.remove(&name);
                     self.spawn_locked(name.clone(), provider, &mut workers)
@@ -235,11 +234,22 @@ impl DiscoveryWorkerManager {
         }
         let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let cancel = Arc::new(AtomicBool::new(false));
+        // Register cancellation BEFORE publishing the request:
+        // shutdown (serialized by the lifecycle lock) can therefore
+        // never miss a queued request's handle.
+        if let Ok(mut active) = slot.active_cancel.lock() {
+            *active = Some(Arc::clone(&cancel));
+        }
         let (result_tx, rx) = mpsc::channel();
         let request = WorkerRequest {
             generation,
             cancel: Arc::clone(&cancel),
             result_tx,
+        };
+        let unregister = |slot: &WorkerSlot| {
+            if let Ok(mut active) = slot.active_cancel.lock() {
+                *active = None;
+            }
         };
         match slot.tx.try_send(request) {
             Ok(()) => Dispatch::Started(StartedRequest {
@@ -249,8 +259,8 @@ impl DiscoveryWorkerManager {
                 rx,
             }),
             Err(mpsc::TrySendError::Full(_)) => {
-                // Mailbox occupied means a request is already in
-                // flight for this slot: treat as busy, claim undone.
+                // Mailbox occupied: a request is already in flight.
+                unregister(&slot);
                 if let Ok(mut state) = slot.state.lock() {
                     *state = SlotState::Idle;
                 }
@@ -258,8 +268,9 @@ impl DiscoveryWorkerManager {
             }
             Err(mpsc::TrySendError::Disconnected(_)) => {
                 // Worker died without reporting (defensive; provider
-                // panics are caught above). Mark dead and evict so
-                // the NEXT scan spawns exactly one replacement.
+                // panics are caught in the worker). Mark dead and
+                // evict so the NEXT scan spawns one replacement.
+                unregister(&slot);
                 if let Ok(mut state) = slot.state.lock() {
                     *state = SlotState::Dead;
                 }
@@ -282,3 +293,7 @@ pub fn global_discovery_workers() -> &'static DiscoveryWorkerManager {
 pub fn shutdown_discovery_workers() {
     global_discovery_workers().shutdown();
 }
+
+#[cfg(test)]
+#[path = "worker_shutdown_tests.rs"]
+mod shutdown_tests;

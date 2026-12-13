@@ -207,11 +207,20 @@ impl MediaFailureCache {
     where
         F: FnOnce(&mut MediaFailureCache) -> Result<(), String>,
     {
+        #[cfg(test)]
+        fire_tx_hook(TxHookEvent::Attempted);
         let lock = path_lock(path);
         let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+        #[cfg(test)]
+        fire_tx_hook(TxHookEvent::Acquired);
         let mut cache = Self::load(path);
+        #[cfg(test)]
+        fire_tx_hook(TxHookEvent::Loaded);
         mutate(&mut cache)?;
-        cache.save(path).map_err(|e| e.to_string())
+        cache.save(path).map_err(|e| e.to_string())?;
+        #[cfg(test)]
+        fire_tx_hook(TxHookEvent::Saved);
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -220,6 +229,38 @@ impl MediaFailureCache {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+}
+
+/// Test-only `update_transaction` lifecycle events, fired at
+/// the actual production lock boundaries (attempted/acquired/
+/// loaded/saved) so tests prove ordering at the lock itself.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TxHookEvent {
+    Attempted,
+    Acquired,
+    Loaded,
+    Saved,
+}
+
+#[cfg(test)]
+type TxHook = Arc<dyn Fn(TxHookEvent) + Send + Sync>;
+
+#[cfg(test)]
+static TX_HOOK: Mutex<Option<TxHook>> = Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn set_transaction_hook_for_test(hook: Option<TxHook>) {
+    let mut guard = TX_HOOK.lock().unwrap_or_else(|p| p.into_inner());
+    *guard = hook;
+}
+
+#[cfg(test)]
+fn fire_tx_hook(event: TxHookEvent) {
+    let hook = TX_HOOK.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some(hook) = hook {
+        hook(event);
     }
 }
 
@@ -252,3 +293,7 @@ mod tests;
 #[cfg(test)]
 #[path = "failure_cache_concurrency_tests.rs"]
 mod concurrency_tests;
+
+#[cfg(test)]
+#[path = "failure_cache_lock_tests.rs"]
+mod lock_tests;

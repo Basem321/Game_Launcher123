@@ -144,7 +144,7 @@ fn credential_change_clears_fail_records_but_keeps_positive_cache() {
     assert!(read_fail_record(&dir, "gamea").is_none());
 
     // Records we write never contain credential material: only the
-    // timestamp and a presence boolean.
+    // timestamp, a presence boolean, and the plain generation.
     write_fail_record(&dir, "gamec", true);
     let raw = std::fs::read_to_string(dir.join("gamec.fail.json")).unwrap();
     let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
@@ -154,7 +154,7 @@ fn credential_change_clears_fail_records_but_keeps_positive_cache() {
         .keys()
         .map(String::as_str)
         .collect();
-    assert_eq!(keys, ["atMs", "hadSgdbKey"]);
+    assert_eq!(keys, ["atMs", "gen", "hadSgdbKey"]);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

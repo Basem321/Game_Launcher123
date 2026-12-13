@@ -1,0 +1,170 @@
+//! Credential-save ordering tests (FIX 3): persistence first,
+//! artwork invalidation second, legacy cleanup last — a legacy
+//! cleanup failure must never skip invalidation, and a failed
+//! persistence must never invalidate.
+
+use super::set_media_credentials_sync;
+use crate::artwork_commands::{
+    artwork_config_revision, clear_artwork_fail_records, fail_record_blocks_retry,
+    read_fail_record, write_fail_record, write_fail_record_guarded,
+};
+use std::path::{Path, PathBuf};
+
+/// Points `RADIAL_LAUNCHER_DATA_DIR` at a disposable profile for
+/// the duration of the test, restoring the previous value after.
+struct DataDirGuard {
+    previous: Option<std::ffi::OsString>,
+}
+
+impl DataDirGuard {
+    fn new(profile: &Path) -> Self {
+        let previous = std::env::var_os("RADIAL_LAUNCHER_DATA_DIR");
+        std::env::set_var("RADIAL_LAUNCHER_DATA_DIR", profile);
+        Self { previous }
+    }
+}
+
+impl Drop for DataDirGuard {
+    fn drop(&mut self) {
+        match &self.previous {
+            Some(value) => std::env::set_var("RADIAL_LAUNCHER_DATA_DIR", value),
+            None => std::env::remove_var("RADIAL_LAUNCHER_DATA_DIR"),
+        }
+    }
+}
+
+fn profile_dir(tag: &str) -> PathBuf {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "radiallauncher-credflow-{tag}-{}-{seq}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("artwork")).unwrap();
+    dir
+}
+
+fn seed_artwork(dir: &Path) {
+    write_fail_record(dir, "gamea", false);
+    std::fs::write(dir.join("gamea.jpg"), b"positive").unwrap();
+}
+
+#[test]
+fn credential_save_ordering_under_cleanup_and_persistence_failures() {
+    let profile = profile_dir("order");
+    let artwork = profile.join("artwork");
+    let _env = DataDirGuard::new(&profile);
+    std::fs::write(profile.join("settings.json"), "{}").unwrap();
+    std::fs::write(profile.join("keys.json"), "{}").unwrap();
+
+    // Scenario 1: save succeeds, legacy cleanup succeeds.
+    seed_artwork(&artwork);
+    let rev_before = artwork_config_revision();
+    let result =
+        set_media_credentials_sync(String::new(), String::new(), String::new(), false, true);
+    assert!(result.is_ok(), "{result:?}");
+    assert_ne!(artwork_config_revision(), rev_before);
+    assert!(read_fail_record(&artwork, "gamea").is_none());
+    assert!(artwork.join("gamea.jpg").exists(), "positive preserved");
+
+    // Scenario 2: save succeeds, legacy cleanup FAILS (corrupt
+    // legacy file). Invalidation must already have happened.
+    seed_artwork(&artwork);
+    let rev_before = artwork_config_revision();
+    std::fs::write(profile.join("keys.json"), "{ not json").unwrap();
+    let result =
+        set_media_credentials_sync(String::new(), String::new(), String::new(), false, true);
+    assert!(
+        result.is_err(),
+        "cleanup error must be reported: {result:?}"
+    );
+    let rev_after = artwork_config_revision();
+    assert_ne!(
+        rev_after, rev_before,
+        "generation bumped despite cleanup error"
+    );
+    assert!(
+        read_fail_record(&artwork, "gamea").is_none(),
+        "negative record invalidated despite cleanup error"
+    );
+    assert!(artwork.join("gamea.jpg").exists(), "positive preserved");
+
+    // Even if the stale record file somehow survives/resurrects
+    // on disk, its old generation must keep it logically invalid.
+    let resurrected = serde_json::json!({
+        "atMs": crate::artwork_commands::now_ms(),
+        "gen": rev_before,
+        "hadSgdbKey": false,
+    });
+    std::fs::write(artwork.join("gamea.fail.json"), resurrected.to_string()).unwrap();
+    assert!(
+        !fail_record_blocks_retry(&artwork, "gamea", rev_after, false),
+        "stale-generation record must not block retries"
+    );
+
+    // Scenario 3: persistence FAILS (corrupt settings). Nothing
+    // may be invalidated: the seeded record remains intact.
+    std::fs::write(profile.join("keys.json"), "{}").unwrap();
+    seed_artwork(&artwork);
+    let (_, _, seeded_gen) = read_fail_record(&artwork, "gamea").unwrap();
+    std::fs::write(profile.join("settings.json"), "{ broken").unwrap();
+    let result =
+        set_media_credentials_sync(String::new(), String::new(), String::new(), false, true);
+    assert!(result.is_err(), "corrupt settings must refuse the update");
+    let settings_raw = std::fs::read_to_string(profile.join("settings.json")).unwrap();
+    assert_eq!(settings_raw, "{ broken", "corrupt settings preserved");
+    assert!(
+        fail_record_blocks_retry(&artwork, "gamea", seeded_gen, false),
+        "failed persistence leaves the existing record logically valid"
+    );
+    assert!(artwork.join("gamea.jpg").exists());
+
+    let _ = std::fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn generation_check_ignores_resurrected_stale_records() {
+    let dir = std::env::temp_dir().join(format!("radiallauncher-gen-check-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    write_fail_record(&dir, "gamea", true);
+    let (_, _, seeded_gen) = read_fail_record(&dir, "gamea").unwrap();
+    assert!(fail_record_blocks_retry(&dir, "gamea", seeded_gen, true));
+
+    // Invalidation deletes the record and bumps generation.
+    clear_artwork_fail_records(&dir);
+    let current_rev = artwork_config_revision();
+    assert_ne!(current_rev, seeded_gen);
+    assert!(read_fail_record(&dir, "gamea").is_none());
+
+    // Simulate a failed deletion: the old file reappears verbatim.
+    let stale = serde_json::json!({
+        "atMs": crate::artwork_commands::now_ms(),
+        "gen": seeded_gen,
+        "hadSgdbKey": true,
+    });
+    std::fs::write(dir.join("gamea.fail.json"), stale.to_string()).unwrap();
+    assert!(
+        !fail_record_blocks_retry(&dir, "gamea", current_rev, true),
+        "generation mismatch alone must invalidate the record"
+    );
+
+    // A record written under the current generation is valid.
+    // (Re-capture on rejection: parallel tests may bump the
+    // process-wide generation between capture and write, which
+    // is exactly the stale-revision case the guard rejects.)
+    let mut written_rev = current_rev;
+    for _ in 0..50 {
+        if write_fail_record_guarded(&dir, "gamea", true, written_rev) {
+            break;
+        }
+        written_rev = artwork_config_revision();
+    }
+    let (_, _, written_gen) = read_fail_record(&dir, "gamea").unwrap();
+    assert_eq!(written_gen, written_rev);
+    assert!(fail_record_blocks_retry(&dir, "gamea", written_rev, true));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

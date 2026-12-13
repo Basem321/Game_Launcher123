@@ -132,6 +132,15 @@ pub fn discover_with_timeouts_managed(
                     progressed = true;
                     let name = &names[index];
                     match result.outcome {
+                        crate::worker_manager::WorkerOutcome::Cancelled => {
+                            // Shutdown began before this request
+                            // started; provider never ran. Cached
+                            // games preserved like other failures.
+                            failed_sources.insert(name.clone());
+                            diagnostics.push(format!(
+                                "provider {name} duration_ms={elapsed_ms} games=0 result=cancelled"
+                            ));
+                        }
                         crate::worker_manager::WorkerOutcome::Panicked => {
                             // Worker retired by the manager; cached
                             // games are preserved via failed_sources.

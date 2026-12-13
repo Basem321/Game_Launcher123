@@ -62,11 +62,12 @@ mod failcache;
 pub(crate) use failcache::set_fail_write_hook_for_test;
 #[cfg(test)]
 pub(crate) use failcache::{
-    artwork_config_revision, clear_artwork_fail_records, write_fail_record,
+    artwork_config_revision, clear_artwork_fail_records, now_ms, read_fail_record,
+    should_skip_retry, write_fail_record,
 };
 pub(crate) use failcache::{
     capture_credentials_snapshot, clear_artwork_fail_record, clear_artwork_fail_records_locked,
-    lock_artwork_config, now_ms, read_fail_record, should_skip_retry, write_fail_record_guarded,
+    fail_record_blocks_retry, lock_artwork_config, write_fail_record_guarded,
 };
 
 /// Extension for a payload whose magic bytes identify a raster image.
@@ -187,11 +188,12 @@ pub async fn get_card_artwork(
         let (credentials, start_revision) = capture_credentials_snapshot();
         let has_sgdb_key = !credentials.steam_grid_db_api_key.trim().is_empty();
         // Negative cache: don't hammer providers for a game whose
-        // sources all failed recently (same key configuration).
-        if let Some((failed_at, had_key)) = read_fail_record(&dir, &stem) {
-            if should_skip_retry(failed_at, had_key, has_sgdb_key, now_ms()) {
-                return Err("no verified artwork available (recently failed)".to_owned());
-            }
+        // sources all failed recently under THIS configuration
+        // generation (same key configuration + generation match;
+        // a stale-generation record never blocks, even if its
+        // deletion during invalidation failed).
+        if fail_record_blocks_retry(&dir, &stem, start_revision, has_sgdb_key) {
+            return Err("no verified artwork available (recently failed)".to_owned());
         }
         let mut attempts: Vec<(&'static str, String)> = Vec::new();
         if let Some(url) = steam_capsule_url(&steam_app_id) {
