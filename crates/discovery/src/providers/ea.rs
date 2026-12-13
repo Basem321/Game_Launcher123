@@ -4,6 +4,7 @@ use super::common::{
 use super::GameProvider;
 use crate::registry::{enum_subkeys, read_reg_string};
 use radial_core::models::DetectedGame;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 
 const REGISTRY_PATHS: &[&str] = &[
@@ -19,10 +20,19 @@ impl GameProvider for EaProvider {
         "EA"
     }
     fn discover(&self) -> Vec<DetectedGame> {
+        self.discover_cancellable(&AtomicBool::new(false))
+    }
+    fn discover_cancellable(&self, cancel: &AtomicBool) -> Vec<DetectedGame> {
         let mut games = Vec::new();
         let mut seen = Vec::new();
         for root in REGISTRY_PATHS {
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
             for id in enum_subkeys(HKEY_LOCAL_MACHINE, root) {
+                if cancel.load(Ordering::Relaxed) {
+                    return games;
+                }
                 let key = format!("{root}\\{id}");
                 let Some(install) = read_reg_string(HKEY_LOCAL_MACHINE, &key, "Install Dir")
                     .or_else(|| read_reg_string(HKEY_LOCAL_MACHINE, &key, "Install Directory"))
@@ -58,7 +68,13 @@ impl GameProvider for EaProvider {
         roots.extend(find_named_dirs("Origin Games"));
         roots.extend(find_named_dirs("EA Games"));
         for root in roots {
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
             for dir in child_dirs(&root) {
+                if cancel.load(Ordering::Relaxed) {
+                    return games;
+                }
                 let path = path_string(&dir);
                 if seen
                     .iter()

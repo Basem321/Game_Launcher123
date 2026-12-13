@@ -1,6 +1,7 @@
 use super::GameProvider;
 use radial_core::models::DetectedGame;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct ManualProvider;
 
@@ -9,6 +10,14 @@ impl GameProvider for ManualProvider {
         "Manual"
     }
     fn discover(&self) -> Vec<DetectedGame> {
+        self.discover_cancellable(&AtomicBool::new(false))
+    }
+    fn discover_cancellable(&self, cancel: &AtomicBool) -> Vec<DetectedGame> {
+        // Single small file read: nothing to interrupt mid-read,
+        // but never start the read once cancellation is signalled.
+        if cancel.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
         let Some(dir) = std::env::var_os("RADIAL_LAUNCHER_DATA_DIR")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)

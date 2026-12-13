@@ -248,3 +248,7 @@ fn make_key(unique_id: &str, source: &str) -> String {
 #[cfg(test)]
 #[path = "failure_cache_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "failure_cache_concurrency_tests.rs"]
+mod concurrency_tests;

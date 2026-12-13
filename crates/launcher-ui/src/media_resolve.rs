@@ -13,6 +13,11 @@ pub(super) fn set_media_credentials_sync(
     clear_sgdb: bool,
 ) -> Result<(), String> {
     let path = data_dir().join("settings.json");
+    // Hold the artwork configuration lock across the settings write
+    // AND the negative-cache invalidation below, so an in-flight
+    // artwork request can never capture new credentials with the
+    // old revision (or vice versa). Released at function exit.
+    let _config_guard = crate::artwork_commands::lock_artwork_config();
     // BUG-090: locked atomic read-modify-write; corrupt settings refuse
     // the update (preserved) instead of being reset and losing every
     // stored credential, including the DPAPI blobs in this same file.
@@ -89,7 +94,10 @@ pub(super) fn set_media_credentials_sync(
         || !igdb_client_secret.trim().is_empty()
         || !steam_grid_db_api_key.trim().is_empty();
     if supplied || clear_igdb || clear_sgdb {
-        crate::artwork_commands::clear_artwork_fail_records(&data_dir().join("artwork"));
+        // Already holding the configuration lock (see above): use
+        // the locked variant so bump + deletions stay atomic with
+        // the settings write.
+        crate::artwork_commands::clear_artwork_fail_records_locked(&data_dir().join("artwork"));
     }
     Ok(())
 }

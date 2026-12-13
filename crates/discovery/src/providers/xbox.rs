@@ -1,6 +1,7 @@
 use super::common::{child_dirs, contained_join, find_named_dirs, first_exe, game, path_string};
 use super::GameProvider;
 use radial_core::models::DetectedGame;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct XboxProvider;
 
@@ -9,16 +10,27 @@ impl GameProvider for XboxProvider {
         "Xbox"
     }
     fn discover(&self) -> Vec<DetectedGame> {
+        self.discover_cancellable(&AtomicBool::new(false))
+    }
+    fn discover_cancellable(&self, cancel: &AtomicBool) -> Vec<DetectedGame> {
         let mut roots = find_named_dirs("XboxGames");
         if let Some(program_files) = std::env::var_os("ProgramFiles").map(std::path::PathBuf::from)
         {
             roots.push(program_files.join("XboxGames"));
         }
-        roots
-            .into_iter()
-            .flat_map(|root| child_dirs(&root))
-            .filter_map(|dir| {
-                let dir_name = dir.file_name()?.to_string_lossy().into_owned();
+        let mut games = Vec::new();
+        for root in roots {
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
+            for dir in child_dirs(&root) {
+                if cancel.load(Ordering::Relaxed) {
+                    return games;
+                }
+                let Some(dir_name) = dir.file_name().map(|n| n.to_string_lossy().into_owned())
+                else {
+                    continue;
+                };
                 if [
                     "GamingServices",
                     "XboxGameOverlay",
@@ -30,7 +42,7 @@ impl GameProvider for XboxProvider {
                 .iter()
                 .any(|value| value.eq_ignore_ascii_case(&dir_name))
                 {
-                    return None;
+                    continue;
                 }
                 let config = [
                     dir.join("MicrosoftGame.config"),
@@ -69,18 +81,22 @@ impl GameProvider for XboxProvider {
                             .bytes()
                             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
                 });
-                let target = pfn_safe
+                let Some(target) = pfn_safe
                     .map(|family| format!(r"shell:AppsFolder\{family}!{app_id}"))
-                    .or_else(|| exe.as_ref().map(|path| path_string(path)))?;
+                    .or_else(|| exe.as_ref().map(|path| path_string(path)))
+                else {
+                    continue;
+                };
                 let install = path_string(&dir);
                 let exe = exe.map(|path| path_string(&path)).unwrap_or_default();
                 let uid = format!(
                     "Xbox_{}",
                     radial_core::naming::NameNormalizer::normalize(&dir_name)
                 );
-                Some(game(&title, "Xbox", &target, &install, &exe, "", &uid))
-            })
-            .collect()
+                games.push(game(&title, "Xbox", &target, &install, &exe, "", &uid));
+            }
+        }
+        games
     }
 }
 

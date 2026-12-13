@@ -56,109 +56,18 @@ fn steam_asset_url(app_id: &str, file: &str) -> Option<String> {
     ))
 }
 
-/// Negative-cache TTL: a game whose every artwork source failed is
-/// not retried against the network for 24h (per-session frontend
-/// dedup already covers in-session repeats). A change in key
-/// availability (user adds/removes the optional SGDB key) voids
-/// the record immediately.
-const FAIL_TTL_MS: u64 = 24 * 3600 * 1000;
-
-pub(crate) fn should_skip_retry(
-    failed_at_ms: u64,
-    had_sgdb_key_then: bool,
-    has_sgdb_key_now: bool,
-    now_ms: u64,
-) -> bool {
-    failed_at_ms > 0
-        && now_ms >= failed_at_ms
-        && now_ms - failed_at_ms < FAIL_TTL_MS
-        && had_sgdb_key_then == has_sgdb_key_now
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
-fn read_fail_record(dir: &Path, stem: &str) -> Option<(u64, bool)> {
-    let raw = std::fs::read_to_string(dir.join(format!("{stem}.fail.json"))).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    Some((
-        value.get("atMs")?.as_u64()?,
-        value.get("hadSgdbKey")?.as_bool()?,
-    ))
-}
-
-/// Delete every artwork negative-cache record in `dir`. Called
-/// when provider credentials are saved/changed/cleared and on
-/// manual Fix Match / media rescan, so a corrected key (invalid →
-/// valid, valid → different valid, or removed) retries artwork
-/// immediately instead of waiting out the 24h TTL. Positive
-/// artwork files and sidecars are NOT touched. Returns the number
-/// of records removed.
-/// Provider-configuration revision, bumped whenever negative
-/// records are invalidated (credential save/clear, Fix Match,
-/// Rescan Media). In-flight artwork requests capture it at start
-/// and refuse to write a failure record if it changed meanwhile,
-/// so stale work started under old credentials cannot reintroduce
-/// a negative entry the newer configuration just invalidated.
-/// This is a plain counter — it never derives from secret material.
-static CONFIG_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-pub(crate) fn artwork_config_revision() -> u64 {
-    CONFIG_REVISION.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub(crate) fn bump_artwork_config_revision() {
-    CONFIG_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Write a negative record only if the configuration revision is
-/// still the one the (possibly slow) request started under.
-/// Returns whether the record was written.
-pub(crate) fn write_fail_record_guarded(
-    dir: &Path,
-    stem: &str,
-    had_sgdb_key: bool,
-    start_revision: u64,
-) -> bool {
-    if artwork_config_revision() != start_revision {
-        return false;
-    }
-    write_fail_record(dir, stem, had_sgdb_key);
-    true
-}
-
-pub(crate) fn clear_artwork_fail_records(dir: &Path) -> usize {
-    bump_artwork_config_revision();
-    let mut removed = 0;
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.ends_with(".fail.json") && std::fs::remove_file(entry.path()).is_ok() {
-                removed += 1;
-            }
-        }
-    }
-    removed
-}
-
-/// Clear one game's negative record (Fix Match / Rescan Media).
-pub(crate) fn clear_artwork_fail_record(dir: &Path, stem: &str) {
-    bump_artwork_config_revision();
-    let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
-}
-
-fn write_fail_record(dir: &Path, stem: &str, had_sgdb_key: bool) {
-    let record = serde_json::json!({
-        "atMs": now_ms(),
-        "hadSgdbKey": had_sgdb_key,
-    });
-    let _ = std::fs::write(dir.join(format!("{stem}.fail.json")), record.to_string());
-}
+#[path = "artwork_failcache.rs"]
+mod failcache;
+#[cfg(test)]
+pub(crate) use failcache::set_fail_write_hook_for_test;
+#[cfg(test)]
+pub(crate) use failcache::{
+    artwork_config_revision, clear_artwork_fail_records, write_fail_record,
+};
+pub(crate) use failcache::{
+    capture_credentials_snapshot, clear_artwork_fail_record, clear_artwork_fail_records_locked,
+    lock_artwork_config, now_ms, read_fail_record, should_skip_retry, write_fail_record_guarded,
+};
 
 /// Extension for a payload whose magic bytes identify a raster image.
 pub(crate) fn image_extension(bytes: &[u8]) -> Option<&'static str> {
@@ -269,9 +178,14 @@ pub async fn get_card_artwork(
             return Ok(cached.to_string_lossy().into_owned());
         }
 
-        let credentials = crate::media_commands::media_credentials::load_media_credentials();
+        // Atomic credential/revision snapshot: both are read under
+        // the fail-record lock, so the revision always matches the
+        // configuration the credentials came from (a credential
+        // save holds the same lock across its settings write and
+        // invalidation). The lock is released before any network
+        // work; only the final guarded write re-acquires it.
+        let (credentials, start_revision) = capture_credentials_snapshot();
         let has_sgdb_key = !credentials.steam_grid_db_api_key.trim().is_empty();
-        let start_revision = artwork_config_revision();
         // Negative cache: don't hammer providers for a game whose
         // sources all failed recently (same key configuration).
         if let Some((failed_at, had_key)) = read_fail_record(&dir, &stem) {
@@ -308,7 +222,11 @@ pub async fn get_card_artwork(
                 e.to_string()
             })?;
             write_sidecar(&dir, &stem, source, &url);
+            // Serialize with guarded writes/invalidations (positive
+            // artwork itself is never revision-guarded or removed).
+            let _lock = lock_artwork_config();
             let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
+            drop(_lock);
             return Ok(final_path.to_string_lossy().into_owned());
         }
         // Guarded: if credentials changed (or this game was

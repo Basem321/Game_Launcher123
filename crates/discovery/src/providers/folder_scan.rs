@@ -13,7 +13,7 @@ mod tests;
 
 use support::{
     child_exes, exe_resembles_folder, is_excluded, is_excluded_shortcut, is_game_container,
-    known_folder_path, push_unique_dir,
+    known_folder_path, push_unique_dir, scan_lnk,
 };
 
 pub struct FolderScanProvider;
@@ -71,6 +71,9 @@ impl GameProvider for FolderScanProvider {
             containers.push(local.join("Games"));
         }
         for root in fixed_drive_roots() {
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
             if let Ok(entries) = std::fs::read_dir(root) {
                 containers.extend(
                     entries
@@ -94,7 +97,7 @@ impl GameProvider for FolderScanProvider {
                 if cancel.load(Ordering::Relaxed) {
                     return games;
                 }
-                self.scan_game_dir(&dir, &mut games, &mut seen, false);
+                self.scan_game_dir(&dir, &mut games, &mut seen, false, cancel);
             }
         }
         games
@@ -123,10 +126,13 @@ impl FolderScanProvider {
             if is_game_container(name) {
                 self.scan_shortcuts(&dir, games, seen, cancel);
                 for child in child_dirs(&dir) {
-                    self.scan_game_dir(&child, games, seen, false);
+                    if cancel.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    self.scan_game_dir(&child, games, seen, false, cancel);
                 }
             } else {
-                self.scan_game_dir(&dir, games, seen, true);
+                self.scan_game_dir(&dir, games, seen, true, cancel);
             }
         }
     }
@@ -137,14 +143,18 @@ impl FolderScanProvider {
         games: &mut Vec<DetectedGame>,
         seen: &mut Vec<String>,
         require_resemblance: bool,
+        cancel: &AtomicBool,
     ) {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
         let Some(raw) = dir.file_name().and_then(|value| value.to_str()) else {
             return;
         };
         if is_excluded(raw) {
             return;
         }
-        let candidates = child_exes(dir, 2);
+        let candidates = child_exes(dir, 2, cancel);
         let Some(exe) = super::common::select_primary_exe(candidates, Some(raw)) else {
             return;
         };
@@ -196,7 +206,7 @@ impl FolderScanProvider {
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
             {
-                self.scan_lnk(&path, games, seen);
+                scan_lnk(&path, games, seen);
                 continue;
             }
             if !path
@@ -243,56 +253,5 @@ impl FolderScanProvider {
             found.raw_name = Some(name.to_owned());
             games.push(found);
         }
-    }
-
-    fn scan_lnk(&self, path: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
-        let Some(name) = path.file_stem().and_then(|value| value.to_str()) else {
-            return;
-        };
-        if is_excluded_shortcut(name) {
-            return;
-        }
-        let Some(target) = super::lnk::target(path) else {
-            return;
-        };
-        // BUG-068/069: exe targets only; UNC skips the is_file probe
-        // (dead shares hang on SMB timeouts) but keeps the ext check.
-        let is_unc = path_string(&target).starts_with("\\\\");
-        if !target
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-            || (!is_unc && !target.is_file())
-        {
-            return;
-        }
-        // Normalize separators so the forward-slash spelling cannot bypass.
-        let target_lower = path_string(&target).replace('/', "\\").to_ascii_lowercase();
-        if target_lower.contains("\\windows\\") {
-            return;
-        }
-        let clean = NameCleaner::clean(name);
-        let clean = if clean.trim().is_empty() {
-            name
-        } else {
-            &clean
-        };
-        let uid = format!("LNK_{}", NameNormalizer::normalize(clean));
-        if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) {
-            return;
-        }
-        let exe = path_string(&target);
-        let install = target.parent().map(path_string).unwrap_or_default();
-        seen.push(uid.clone());
-        let mut found = game(
-            clean,
-            "FolderScan",
-            &path_string(path),
-            &install,
-            &exe,
-            "",
-            &uid,
-        );
-        found.raw_name = Some(name.to_owned());
-        games.push(found);
     }
 }

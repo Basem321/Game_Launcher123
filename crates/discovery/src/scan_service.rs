@@ -41,10 +41,12 @@ pub fn merge_preserving_failed_provider_games(
 /// repeat. Each dispatch carries its own deadline and cooperative
 /// cancellation flag; a timed-out or busy provider is marked
 /// failed, its cached games are preserved by the merge step, and
-/// no replacement thread is ever spawned for it. A structured
+/// no replacement thread is ever spawned for it. A provider that
+/// panics is reported as `result=panic`, its worker is retired,
+/// and the next scan spawns one replacement. A structured
 /// timing line is emitted per provider (`provider <name>
 /// duration_ms=<n> games=<n>
-/// result=ok|timeout|cancelled|busy|shutdown|empty-preserved`).
+/// result=ok|timeout|cancelled|busy|shutdown|panic|empty-preserved`).
 pub fn discover_with_timeouts_managed(
     manager: &crate::worker_manager::DiscoveryWorkerManager,
     providers: Vec<Box<dyn GameProvider + Send>>,
@@ -59,7 +61,7 @@ pub fn discover_with_timeouts_managed(
         cancel_flag: std::sync::Arc<AtomicBool>,
         started: Instant,
         generation: u64,
-        rx: mpsc::Receiver<(u64, u64, Vec<DetectedGame>)>,
+        rx: mpsc::Receiver<crate::worker_manager::ProviderResult>,
     }
 
     let mut diagnostics = Vec::new();
@@ -124,32 +126,58 @@ pub fn discover_with_timeouts_managed(
                 continue;
             };
             match p.rx.try_recv() {
-                Ok((generation, elapsed_ms, games)) if generation == p.generation => {
+                Ok(result) if result.generation == p.generation => {
+                    let elapsed_ms = result.elapsed_ms;
                     pending.remove(&index);
                     progressed = true;
                     let name = &names[index];
-                    let had_cached = previous_cached
-                        .iter()
-                        .any(|g| g.source.eq_ignore_ascii_case(name));
-                    if games.is_empty() && had_cached {
-                        // BUG-070 preserved: a fast empty return
-                        // against a populated cache looks like a
-                        // transient read failure, not a genuine
-                        // uninstall of everything.
-                        failed_sources.insert(name.clone());
-                        diagnostics.push(format!(
-                            "provider {name} duration_ms={elapsed_ms} games=0 result=empty-preserved"
-                        ));
-                    } else {
-                        diagnostics.push(format!(
-                            "provider {name} duration_ms={elapsed_ms} games={} result=ok",
-                            games.len()
-                        ));
-                        slots[index] = Some(games);
+                    match result.outcome {
+                        crate::worker_manager::WorkerOutcome::Panicked => {
+                            // Worker retired by the manager; cached
+                            // games are preserved via failed_sources.
+                            failed_sources.insert(name.clone());
+                            diagnostics.push(format!(
+                                "provider {name} duration_ms={elapsed_ms} games=0 result=panic"
+                            ));
+                        }
+                        crate::worker_manager::WorkerOutcome::Ok(games) => {
+                            let had_cached = previous_cached
+                                .iter()
+                                .any(|g| g.source.eq_ignore_ascii_case(name));
+                            if games.is_empty() && had_cached {
+                                // BUG-070 preserved: a fast empty return
+                                // against a populated cache looks like a
+                                // transient read failure, not a genuine
+                                // uninstall of everything.
+                                failed_sources.insert(name.clone());
+                                diagnostics.push(format!(
+                                    "provider {name} duration_ms={elapsed_ms} games=0 result=empty-preserved"
+                                ));
+                            } else {
+                                diagnostics.push(format!(
+                                    "provider {name} duration_ms={elapsed_ms} games={} result=ok",
+                                    games.len()
+                                ));
+                                slots[index] = Some(games);
+                            }
+                        }
                     }
                 }
                 Ok(_) => {} // stale generation from a timed-out run; ignore
-                Err(_) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    // Worker died without delivering a result (its
+                    // channel closed): retire promptly instead of
+                    // waiting out the full provider timeout.
+                    let elapsed = p.started.elapsed().as_millis();
+                    pending.remove(&index);
+                    progressed = true;
+                    let name = &names[index];
+                    failed_sources.insert(name.clone());
+                    diagnostics.push(format!(
+                        "provider {name} duration_ms={elapsed} games=0 result=panic"
+                    ));
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
             }
         }
         let now = Instant::now();
@@ -204,3 +232,7 @@ pub use crate::library_cache::{load_library_cache, save_library_cache_atomic};
 #[cfg(test)]
 #[path = "scan_service_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "scan_panic_tests.rs"]
+mod panic_tests;

@@ -159,32 +159,73 @@ fn credential_change_clears_fail_records_but_keeps_positive_cache() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn stale_inflight_failure_write_is_rejected_after_rotation() {
+/// Deterministic race: a guarded write is paused (test hook)
+/// after its revision check, while holding the fail-record lock;
+/// an invalidation (full credential clear, or single-game
+/// Fix Match / Rescan clear) attempts to run concurrently. The
+/// invalidation must not interleave between check and write:
+/// either it waits and then deletes the just-written record, or
+/// (without the lock) it would bump+delete during the pause and
+/// the writer would resurrect the stale record afterwards.
+fn run_write_vs_invalidation_race(suffix: &str, single_game: bool) {
+    // The write hook is process-global: serialize race tests.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let dir = std::env::temp_dir().join(format!(
-        "radiallauncher-artwork-race-{}",
+        "radiallauncher-artwork-race-{suffix}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("gamea.jpg"), b"positive").unwrap();
 
-    // Request starts under invalid key A, captures revision R.
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let hook_barrier = std::sync::Arc::clone(&barrier);
+    set_fail_write_hook_for_test(Some(std::sync::Arc::new(move || {
+        hook_barrier.wait();
+        hook_barrier.wait();
+    })));
+
+    // Old request captures revision R and reaches the guarded
+    // write, pausing inside the hook with the lock held.
     let start_revision = artwork_config_revision();
-    // User rotates A -> B: credential save clears fail records,
-    // which bumps the revision.
-    clear_artwork_fail_records(&dir);
-    assert_ne!(artwork_config_revision(), start_revision);
-    // The stale in-flight request finishes and tries to write its
-    // failure record: must be rejected, not resurrect the entry.
-    assert!(!write_fail_record_guarded(
-        &dir,
-        "gamea",
-        true,
-        start_revision
-    ));
-    assert!(read_fail_record(&dir, "gamea").is_none());
-    // A fresh request under the new configuration may write.
+    let writer_dir = dir.clone();
+    let writer = std::thread::spawn(move || {
+        write_fail_record_guarded(&writer_dir, "gamea", true, start_revision)
+    });
+    barrier.wait();
+
+    // Invalidation attempts to run while the write is paused.
+    let (attempt_tx, attempt_rx) = std::sync::mpsc::channel::<()>();
+    let invalidator_dir = dir.clone();
+    let invalidator = std::thread::spawn(move || {
+        let _ = attempt_tx.send(());
+        if single_game {
+            clear_artwork_fail_record(&invalidator_dir, "gamea");
+        } else {
+            clear_artwork_fail_records(&invalidator_dir);
+        }
+    });
+    attempt_rx.recv().unwrap();
+
+    // Release the writer: with the lock it writes first, then the
+    // invalidation bumps + deletes. Without the lock the order
+    // would be invalidation-then-stale-write (record survives).
+    barrier.wait();
+    let written = writer.join().unwrap();
+    invalidator.join().unwrap();
+    set_fail_write_hook_for_test(None);
+
+    assert!(written, "guarded write under captured revision completes");
+    assert!(
+        read_fail_record(&dir, "gamea").is_none(),
+        "no stale negative record may survive the invalidation"
+    );
+    assert!(dir.join("gamea.jpg").exists(), "positive cache preserved");
+
+    // A fresh request under the new configuration may still write.
     let fresh_revision = artwork_config_revision();
+    assert_ne!(fresh_revision, start_revision);
     assert!(write_fail_record_guarded(
         &dir,
         "gamea",
@@ -192,11 +233,18 @@ fn stale_inflight_failure_write_is_rejected_after_rotation() {
         fresh_revision
     ));
     assert!(read_fail_record(&dir, "gamea").is_some());
-    // Positive cache untouched by all of the above.
-    std::fs::write(dir.join("gamea.jpg"), b"positive").unwrap();
-    clear_artwork_fail_records(&dir);
     assert!(dir.join("gamea.jpg").exists());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stale_write_cannot_survive_concurrent_full_invalidation() {
+    run_write_vs_invalidation_race("full", false);
+}
+
+#[test]
+fn stale_write_cannot_survive_concurrent_single_game_invalidation() {
+    run_write_vs_invalidation_race("single", true);
 }
 
 #[test]
