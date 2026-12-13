@@ -121,12 +121,12 @@ function mediaArtUrl(game) {
 }
 function showIconFallback(game, img, tile) {
   const box = tile.querySelector(".tile-placeholder");
-  const show = (u) => { if (u && img.isConnected) { img.src = u; img.hidden = false; box.hidden = true; } };
+  const show = (u) => { if (u && img.isConnected) { img.src = u; img.hidden = false; box.hidden = true; tile.querySelector(".tile-art").style.setProperty("--tile-art-bg", `url("${String(u).replace(/"/g, "%22")}")`); } };
   if (!show(itemIcon(game))) requestGameIcon(game, () => show(itemIcon(game)));
 }
 function ensureArtwork(game, img, tile) {
   const key = gameKey(game), box = tile.querySelector(".tile-placeholder");
-  const reveal = (u) => { if (u && img.isConnected) { img.src = u; img.hidden = false; box.hidden = true; } };
+  const reveal = (u) => { if (u && img.isConnected) { img.src = u; img.hidden = false; box.hidden = true; tile.querySelector(".tile-art").style.setProperty("--tile-art-bg", `url("${String(u).replace(/"/g, "%22")}")`); } };
   if (artCache[key]) return reveal(toMediaUrl(artCache[key]));
   const direct = mediaArtUrl(game);
   if (direct) return reveal(direct);
@@ -166,7 +166,7 @@ function buildTile(game, idx) {
   const placeholder = h("div", "tile-placeholder", initials(game.Name));
   const hue = fallbackHueFor(gameKey(game)); placeholder.style.background = `linear-gradient(160deg, hsl(${hue} 42% 27%), hsl(${(hue + 45) % 360} 48% 15%))`;
   img.addEventListener("error", () => { img.hidden = true; placeholder.hidden = false; }, { once: true });
-  const direct = mediaArtUrl(game); if (direct) { img.src = direct; img.hidden = false; placeholder.hidden = true; }
+  const direct = mediaArtUrl(game); if (direct) { img.src = direct; img.hidden = false; placeholder.hidden = true; art.style.setProperty("--tile-art-bg", `url("${String(direct).replace(/"/g, "%22")}")`); }
   art.append(img, placeholder);
   if (isPinned(game)) art.appendChild(h("span", "tile-pin", "📌 Pinned"));
   // No developer/publisher field exists in the data model, so the

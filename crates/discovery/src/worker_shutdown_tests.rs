@@ -2,7 +2,7 @@
 //! established with barriers/channels and a production-path
 //! worker gate hook — never with sleeps.
 
-use super::worker_thread::set_recv_gate_hook_for_test;
+use super::worker_thread::{set_post_send_hook_for_test, set_recv_gate_hook_for_test};
 use super::*;
 use crate::providers::GameProvider;
 use radial_core::models::DetectedGame;
@@ -275,3 +275,7 @@ fn repeated_shutdown_is_idempotent() {
     }
     assert_eq!(manager.spawned_count(), 1);
 }
+
+#[cfg(test)]
+#[path = "worker_guard_tests.rs"]
+mod guard_tests;

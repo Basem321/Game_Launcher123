@@ -41,13 +41,36 @@ pub(super) fn fail_record_lock() -> &'static Mutex<()> {
     FAIL_RECORD_LOCK.get_or_init(|| Mutex::new(()))
 }
 
+/// RAII handle for the artwork configuration lock. Fires the
+/// test `Released` event on drop (still the production mutex).
+pub(crate) struct ArtworkConfigGuard<'a>(MutexGuard<'a, ()>);
+
+impl Drop for ArtworkConfigGuard<'_> {
+    fn drop(&mut self) {
+        let _held = &self.0;
+        #[cfg(test)]
+        lockhook::fire_fail_lock_hook(FailLockEvent::Released);
+    }
+}
+
+#[path = "artwork_lockhook.rs"]
+mod lockhook;
+
+#[cfg(test)]
+pub(crate) use lockhook::{set_fail_lock_hook_for_test, FailLockEvent};
+
 /// Acquire the artwork configuration lock. Holders must not call
 /// the locking `clear_*`/`write_fail_record_guarded` functions
 /// (use the `_locked` variants) or the lock deadlocks.
-pub(crate) fn lock_artwork_config() -> MutexGuard<'static, ()> {
-    fail_record_lock()
+pub(crate) fn lock_artwork_config() -> ArtworkConfigGuard<'static> {
+    #[cfg(test)]
+    lockhook::fire_fail_lock_hook(FailLockEvent::Attempted);
+    let guard = fail_record_lock()
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(test)]
+    lockhook::fire_fail_lock_hook(FailLockEvent::Acquired);
+    ArtworkConfigGuard(guard)
 }
 
 pub(crate) fn should_skip_retry(
@@ -132,12 +155,23 @@ pub(crate) fn artwork_config_revision() -> u64 {
 
 fn bump_artwork_config_revision_locked(dir: &Path) {
     let next = revision_cell().fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    // Best-effort persistence of the new generation BEFORE record
-    // deletions: if a deletion fails, the generation check alone
-    // keeps the stale record logically invalid in this process,
-    // and this file keeps it invalid after a restart.
+    // Best-effort ATOMIC persistence of the new generation BEFORE
+    // record deletions (tmp write + rename, so a crash mid-write
+    // cannot leave a torn generation file): if a deletion then
+    // fails, the generation check alone keeps the stale record
+    // logically invalid in this process, and the persisted file
+    // keeps it invalid after a restart. Residual limitation: if
+    // BOTH this persist and the deletions fail in the same
+    // invalidation (compound disk failure), a stale record could
+    // become generation-valid again after restart — in-process
+    // it stays invalid via the bumped counter.
     let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(dir.join(GEN_FILE), next.to_string());
+    let tmp = dir.join(format!(".{GEN_FILE}.tmp-{}", std::process::id()));
+    if std::fs::write(&tmp, next.to_string()).is_ok()
+        && std::fs::rename(&tmp, dir.join(GEN_FILE)).is_err()
+    {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 /// Capture the credential snapshot and configuration revision
@@ -154,14 +188,20 @@ pub(crate) fn capture_credentials_snapshot() -> (radial_media::models::MediaCred
 }
 
 #[cfg(test)]
-static FAIL_WRITE_HOOK: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
+type FailWriteHook = Arc<dyn Fn(&Path) + Send + Sync>;
+
+#[cfg(test)]
+static FAIL_WRITE_HOOK: Mutex<Option<FailWriteHook>> = Mutex::new(None);
 
 /// Test-only hook invoked inside `write_fail_record_guarded`
 /// after the revision check passes and before the file write,
-/// while the lock is held. Lets deterministic race tests force
-/// an invalidation attempt to overlap the guarded write.
+/// while the lock is held. Receives the target dir so tests can
+/// pause ONLY their own writes (the hook is process-global;
+/// parallel tests' guarded writes must never be paused or
+/// counted). Lets deterministic race tests force an
+/// invalidation attempt to overlap the guarded write.
 #[cfg(test)]
-pub(crate) fn set_fail_write_hook_for_test(hook: Option<Arc<dyn Fn() + Send + Sync>>) {
+pub(crate) fn set_fail_write_hook_for_test(hook: Option<FailWriteHook>) {
     let mut guard = FAIL_WRITE_HOOK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -190,7 +230,7 @@ pub(crate) fn write_fail_record_guarded(
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         if let Some(hook) = hook {
-            hook();
+            hook(dir);
         }
     }
     write_fail_record(dir, stem, had_sgdb_key);

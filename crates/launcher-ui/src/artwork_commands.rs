@@ -58,12 +58,23 @@ fn steam_asset_url(app_id: &str, file: &str) -> Option<String> {
 
 #[path = "artwork_failcache.rs"]
 mod failcache;
+#[path = "artwork_thumb.rs"]
+mod thumb;
+
+/// Normalized-derivative path for a verified original, falling
+/// back to the original itself when generation is unavailable.
+fn card_artwork_path(dir: &Path, stem: &str, original: &Path) -> String {
+    thumb::ensure_card_thumbnail(dir, stem, original)
+        .unwrap_or_else(|| original.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
 #[cfg(test)]
 pub(crate) use failcache::set_fail_write_hook_for_test;
 #[cfg(test)]
 pub(crate) use failcache::{
     artwork_config_revision, clear_artwork_fail_records, now_ms, read_fail_record,
-    should_skip_retry, write_fail_record,
+    set_fail_lock_hook_for_test, should_skip_retry, write_fail_record, FailLockEvent,
 };
 pub(crate) use failcache::{
     capture_credentials_snapshot, clear_artwork_fail_record, clear_artwork_fail_records_locked,
@@ -176,7 +187,7 @@ pub async fn get_card_artwork(
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let stem = cache_stem(&identity);
         if let Some(cached) = find_cached(&dir, &stem) {
-            return Ok(cached.to_string_lossy().into_owned());
+            return Ok(card_artwork_path(&dir, &stem, &cached));
         }
 
         // Atomic credential/revision snapshot: both are read under
@@ -229,7 +240,9 @@ pub async fn get_card_artwork(
             let _lock = lock_artwork_config();
             let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
             drop(_lock);
-            return Ok(final_path.to_string_lossy().into_owned());
+            // Original stays preserved on disk (with its sidecar);
+            // cards render the normalized 440×550 derivative.
+            return Ok(card_artwork_path(&dir, &stem, &final_path));
         }
         // Guarded: if credentials changed (or this game was
         // manually matched/rescanned) while our attempts ran, the
@@ -245,3 +258,7 @@ pub async fn get_card_artwork(
 #[cfg(test)]
 #[path = "artwork_commands_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "artwork_race_tests.rs"]
+mod race_tests;

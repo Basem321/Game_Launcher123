@@ -38,18 +38,49 @@ pub(super) fn set_recv_gate_hook_for_test(hook: Option<RecvGateHook>) {
     *guard = hook;
 }
 
-/// Clears the active-cancellation registration on drop, including
-/// abnormal exits, so shutdown never signals a finished request.
+/// Clears THIS request's cancellation registration on drop,
+/// including abnormal exits. Identity-checked (Approach B): the
+/// slot is cleared only if it still holds this request's exact
+/// `Arc<AtomicBool>` — a successor request B registered by
+/// dispatch after this worker went `Idle` can never be erased by
+/// request A's late cleanup. The worker additionally drops the
+/// guard explicitly BEFORE the `Idle` transition and result send
+/// (Approach A), so by the time any successor can register, this
+/// registration is already gone; the identity check covers any
+/// residual path (e.g. unwinding).
 struct CancelGuard {
     slot: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    expected: Arc<AtomicBool>,
 }
 
 impl Drop for CancelGuard {
     fn drop(&mut self) {
         if let Ok(mut guard) = self.slot.lock() {
-            *guard = None;
+            if guard
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, &self.expected))
+            {
+                *guard = None;
+            }
         }
     }
+}
+
+#[cfg(test)]
+static POST_SEND_HOOK: Mutex<Option<RecvGateHook>> = Mutex::new(None);
+
+/// Test-only hook invoked on the worker right after a result is
+/// sent (and, in the fixed lifecycle, after this request's
+/// cancel guard has already been dropped). Lets the A → B
+/// registration race be forced deterministically: a guard that
+/// cleared the slot unconditionally at iteration end would erase
+/// B's handle exactly here.
+#[cfg(test)]
+pub(super) fn set_post_send_hook_for_test(hook: Option<RecvGateHook>) {
+    let mut guard = POST_SEND_HOOK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *guard = hook;
 }
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -76,8 +107,9 @@ pub(super) fn run_worker(
     while let Ok(req) = rx.recv() {
         // Registration was established by dispatch before publish;
         // this guard only clears it when the request is done.
-        let _cancel_guard = CancelGuard {
+        let cancel_guard = CancelGuard {
             slot: Arc::clone(&worker_cancel),
+            expected: Arc::clone(&req.cancel),
         };
         let started = Instant::now();
         let shutdown_begun = {
@@ -98,6 +130,12 @@ pub(super) fn run_worker(
         };
         let elapsed_ms = started.elapsed().as_millis() as u64;
         let panicked = matches!(outcome, WorkerOutcome::Panicked);
+        // Clear THIS request's registration BEFORE the Idle
+        // transition and result send, so no successor dispatch
+        // (enabled by the caller reacting to our result) can ever
+        // race this cleanup. Lock order: the slot mutex is taken
+        // and released here, never nested inside lifecycle/state.
+        drop(cancel_guard);
         // Transition BEFORE delivering the result: a caller
         // that acts on the result immediately can never
         // dispatch into a worker that is still marked Busy
@@ -116,6 +154,16 @@ pub(super) fn run_worker(
             elapsed_ms,
             outcome,
         });
+        #[cfg(test)]
+        {
+            let hook = POST_SEND_HOOK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            if let Some(hook) = hook {
+                hook(provider.name());
+            }
+        }
         if panicked {
             if let Ok(mut guard) = worker_state.lock() {
                 *guard = SlotState::Dead;

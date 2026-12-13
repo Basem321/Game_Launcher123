@@ -168,3 +168,41 @@ fn generation_check_ignores_resurrected_stale_records() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Compound-failure injection: persisting the generation fails
+/// (a directory sits at the generation-file path, so the atomic
+/// tmp+rename cannot land) AND the stale record file is
+/// resurrected afterwards. In-process the bumped counter still
+/// makes the stale record logically invalid. (Residual: after a
+/// restart in this exact double-failure state the persisted old
+/// generation would be reloaded — documented limitation.)
+#[test]
+fn generation_persist_failure_still_invalidates_in_process() {
+    let dir = std::env::temp_dir().join(format!(
+        "radiallauncher-gen-persist-fail-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(dir.join("negcache.gen")).unwrap();
+
+    write_fail_record(&dir, "gamea", true);
+    let (_, _, seeded_gen) = read_fail_record(&dir, "gamea").unwrap();
+    assert!(fail_record_blocks_retry(&dir, "gamea", seeded_gen, true));
+
+    clear_artwork_fail_records(&dir);
+    let current_rev = artwork_config_revision();
+    assert!(read_fail_record(&dir, "gamea").is_none());
+
+    let stale = serde_json::json!({
+        "atMs": crate::artwork_commands::now_ms(),
+        "gen": seeded_gen,
+        "hadSgdbKey": true,
+    });
+    std::fs::write(dir.join("gamea.fail.json"), stale.to_string()).unwrap();
+    assert!(
+        !fail_record_blocks_retry(&dir, "gamea", current_rev, true),
+        "in-memory generation must invalidate despite persist failure"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

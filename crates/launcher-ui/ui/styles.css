@@ -511,17 +511,23 @@ body::after {
 .cards-count { color: var(--text-muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .cards-view { container-type: inline-size; width: 100%; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-color: rgba(207,211,226,.26) transparent; scrollbar-width: thin; }
 .cards-view[hidden], .cards-grid[hidden] { display: none; }
-.cards-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.cards-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; grid-auto-rows: 1fr; }
 @container (max-width: 560px) { .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 360px) { .cards-grid { grid-template-columns: minmax(0, 1fr); } }
-.game-tile { min-width: 0; border: 1px solid rgba(222,226,240,.16); border-radius: 16px; background: var(--surface-card); box-shadow: 0 14px 36px rgba(0,0,0,.38); overflow: hidden; cursor: pointer; transition: transform .18s cubic-bezier(.22,1,.36,1), border-color .18s, box-shadow .2s; }
+.game-tile { min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid rgba(222,226,240,.16); border-radius: 16px; background: var(--surface-card); box-shadow: 0 14px 36px rgba(0,0,0,.38); overflow: hidden; cursor: pointer; transition: transform .18s cubic-bezier(.22,1,.36,1), border-color .18s, box-shadow .2s; }
 .game-tile:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .game-tile:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
 .game-tile.selected { border-color: var(--accent-bright); box-shadow: 0 0 0 1px var(--accent-bright), 0 14px 36px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* Compact tiles: the whole card (art + title + Play) fits the
    left column without scrolling at normal window heights. */
-.tile-art { position: relative; aspect-ratio: 4 / 5; overflow: hidden; background: linear-gradient(160deg, #272a35, #12141c); }
-.tile-art-img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.tile-art { position: relative; width: 100%; aspect-ratio: 4 / 5; flex: none; overflow: hidden; background: linear-gradient(160deg, #272a35, #12141c); }
+/* Normalized derivatives are exact-fit 4:5 canvases; direct
+   resolver/original images use contain so nothing is stretched
+   or cropped — the wrapper alone controls the frame geometry.
+   The blurred same-image backdrop fills any contain letterbox
+   subtly instead of leaving bars. */
+.tile-art::before { content: ""; position: absolute; inset: -24px; background-image: var(--tile-art-bg, none); background-size: cover; background-position: center; filter: blur(26px) brightness(.55) saturate(1.1); }
+.tile-art-img { position: relative; display: block; width: 100%; height: 100%; object-fit: contain; }
 .tile-art-img[hidden] { display: none; }
 /* NOTE: author `display: grid` below would override the UA
    `[hidden]` rule and keep the placeholder painted over loaded
@@ -529,11 +535,17 @@ body::after {
 .tile-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--accent-bright); font-size: 32px; font-weight: 800; letter-spacing: .04em; background: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 65%), linear-gradient(160deg, #232633, #12141c); }
 .tile-placeholder[hidden] { display: none !important; }
 .tile-pin { position: absolute; top: 8px; right: 8px; padding: 4px 9px; border-radius: 999px; color: #fff; background: rgba(10,11,17,.72); border: 1px solid var(--accent-border); font-size: 10.5px; font-weight: 700; }
-.tile-body { display: flex; flex-direction: column; gap: 3px; padding: 10px 11px 11px; }
-.tile-body h3 { color: #f5f5fa; font-size: 14px; font-weight: 750; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.tile-sub { color: var(--text-muted); font-size: 11.5px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile-meta { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; color: #c9ccd7; font-size: 11px; font-weight: 600; }
-.tile-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.tile-body { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 3px; padding: 10px 11px 11px; }
+/* Reserve exactly two title lines on every card (one-line titles
+   keep the same area) so row heights never depend on wrapping. */
+.tile-body h3 { color: #f5f5fa; font-size: 14px; font-weight: 750; line-height: 1.25; min-height: 2.5em; max-height: 2.5em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tile-sub { min-height: 1.4em; color: var(--text-muted); font-size: 11.5px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Missing genre keeps its reserved line instead of collapsing. */
+.tile-sub[hidden] { display: block; visibility: hidden; }
+/* Reserve two meta lines (played / last-played) on every card. */
+.tile-meta { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; min-height: 2.8em; color: #c9ccd7; font-size: 11px; font-weight: 600; }
+/* Pinned to the card bottom: buttons align across the whole row. */
+.tile-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; }
 .tile-play { flex: 1 1 auto; min-width: 0; min-height: 38px; padding: 0 14px; font-size: 13px; }
 .tile-menu-btn { width: 38px; min-height: 38px; padding: 0; font-size: 18px; flex: 0 0 auto; }
 .cards-empty { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 20px; text-align: center; color: var(--text-muted); font-size: 14px; }
