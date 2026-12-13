@@ -48,75 +48,139 @@ pub fn merge_preserving_failed_provider_games(
     dedup::merge_and_dedup_with_diagnostics(&all_batches)
 }
 
+/// Run every provider concurrently (bounded by the provider
+/// count, at most one worker thread per provider), each with its
+/// own deadline and cooperative cancellation flag. A slow provider
+/// can delay neither the others nor the caller past its deadline:
+/// it is marked failed, its cached games are preserved by the
+/// merge step, and a structured timing line is emitted for every
+/// provider (`provider <name> duration_ms=<n> games=<n>
+/// result=ok|timeout|cancelled|empty-preserved`) so slow sources
+/// are identifiable from the discovery log alone.
 pub fn discover_with_timeouts(
     providers: Vec<Box<dyn GameProvider + Send>>,
     previous_cached: &[DetectedGame],
     per_provider_timeout: Duration,
     cancel: &AtomicBool,
 ) -> (Vec<DetectedGame>, Vec<String>) {
-    let mut batches = Vec::new();
-    let mut failed_sources = HashSet::new();
-    let mut diagnostics = Vec::new();
+    use std::collections::HashMap as StdMap;
+    use std::sync::Arc;
 
-    for provider in providers {
+    struct Pending {
+        deadline: Instant,
+        cancel_flag: Arc<AtomicBool>,
+        started: Instant,
+    }
+
+    let mut diagnostics = Vec::new();
+    let mut failed_sources = HashSet::new();
+    // Results land by provider index so batch order (provider
+    // priority for dedup) is preserved despite completion order.
+    let mut slots: Vec<Option<Vec<DetectedGame>>> = providers.iter().map(|_| None).collect();
+    let (tx, rx) = mpsc::channel::<(usize, u64, Vec<DetectedGame>)>();
+    let mut pending: StdMap<usize, Pending> = StdMap::new();
+    let names: Vec<String> = providers.iter().map(|p| p.name().to_owned()).collect();
+    let scan_start = Instant::now();
+
+    for (index, provider) in providers.into_iter().enumerate() {
+        let name = names[index].clone();
         if cancel.load(Ordering::Relaxed) {
-            failed_sources.insert(provider.name().to_owned());
-            diagnostics.push(format!("discovery cancelled before {}", provider.name()));
+            failed_sources.insert(name.clone());
+            diagnostics.push(format!(
+                "provider {name} duration_ms={} games=0 result=cancelled",
+                scan_start.elapsed().as_millis()
+            ));
             continue;
         }
-        let name = provider.name().to_owned();
-        let (tx, rx) = mpsc::channel();
-        // BUG-070: per-provider cooperative cancellation token.
-        let provider_cancel = std::sync::Arc::new(AtomicBool::new(false));
-        let thread_cancel = std::sync::Arc::clone(&provider_cancel);
+        let provider_cancel = Arc::new(AtomicBool::new(false));
+        let thread_cancel = Arc::clone(&provider_cancel);
+        let thread_tx = tx.clone();
+        let started = Instant::now();
         std::thread::spawn(move || {
             let result = provider.discover_cancellable(&thread_cancel);
-            let _ = tx.send(result);
+            let elapsed = started.elapsed().as_millis() as u64;
+            let _ = thread_tx.send((index, elapsed, result));
         });
-        let deadline = Instant::now() + per_provider_timeout;
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                provider_cancel.store(true, Ordering::Relaxed);
+        pending.insert(
+            index,
+            Pending {
+                deadline: started + per_provider_timeout,
+                cancel_flag: provider_cancel,
+                started,
+            },
+        );
+    }
+    drop(tx);
+
+    while !pending.is_empty() {
+        if cancel.load(Ordering::Relaxed) {
+            for (index, p) in pending.drain() {
+                p.cancel_flag.store(true, Ordering::Relaxed);
+                let name = &names[index];
                 failed_sources.insert(name.clone());
-                diagnostics.push(format!("provider {name} cancelled"));
-                break;
+                diagnostics.push(format!(
+                    "provider {name} duration_ms={} games=0 result=cancelled",
+                    p.started.elapsed().as_millis()
+                ));
             }
-            let wait = deadline
-                .saturating_duration_since(Instant::now())
-                .min(Duration::from_millis(50));
-            match rx.recv_timeout(wait) {
-                Ok(games) => {
-                    // BUG-070: a fast empty return against a populated
-                    // cache for this source is treated like a failure
-                    // (transient registry/manifest read errors must not
-                    // wipe the library). Genuine uninstalls still win
-                    // via timeouts/full rescan semantics of the caller.
-                    let had_cached = previous_cached
-                        .iter()
-                        .any(|g| g.source.eq_ignore_ascii_case(&name));
-                    if games.is_empty() && had_cached {
-                        failed_sources.insert(name.clone());
-                        diagnostics.push(format!(
-                            "provider {name} returned no games; preserving cached games"
-                        ));
-                    } else {
-                        batches.push(games);
-                    }
-                    break;
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => continue,
-                Err(_) => {
-                    provider_cancel.store(true, Ordering::Relaxed);
+            break;
+        }
+        match rx.recv_timeout(Duration::from_millis(20)) {
+            Ok((index, elapsed_ms, games)) => {
+                pending.remove(&index);
+                let name = &names[index];
+                let had_cached = previous_cached
+                    .iter()
+                    .any(|g| g.source.eq_ignore_ascii_case(name));
+                if games.is_empty() && had_cached {
+                    // BUG-070 preserved: a fast empty return against
+                    // a populated cache looks like a transient read
+                    // failure, not a genuine uninstall of everything.
                     failed_sources.insert(name.clone());
                     diagnostics.push(format!(
-                        "provider {name} timed out/failed; preserving cached games"
+                        "provider {name} duration_ms={elapsed_ms} games=0 result=empty-preserved"
                     ));
-                    break;
+                } else {
+                    diagnostics.push(format!(
+                        "provider {name} duration_ms={elapsed_ms} games={} result=ok",
+                        games.len()
+                    ));
+                    slots[index] = Some(games);
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let now = Instant::now();
+                let expired: Vec<usize> = pending
+                    .iter()
+                    .filter(|(_, p)| now >= p.deadline)
+                    .map(|(i, _)| *i)
+                    .collect();
+                for index in expired {
+                    if let Some(p) = pending.remove(&index) {
+                        p.cancel_flag.store(true, Ordering::Relaxed);
+                        let name = &names[index];
+                        failed_sources.insert(name.clone());
+                        diagnostics.push(format!(
+                            "provider {name} duration_ms={} games=0 result=timeout",
+                            p.started.elapsed().as_millis()
+                        ));
+                    }
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                for (index, p) in pending.drain() {
+                    let name = &names[index];
+                    failed_sources.insert(name.clone());
+                    diagnostics.push(format!(
+                        "provider {name} duration_ms={} games=0 result=timeout",
+                        p.started.elapsed().as_millis()
+                    ));
                 }
             }
         }
     }
 
+    let batches: Vec<Vec<DetectedGame>> = slots.into_iter().flatten().collect();
     let (games, dedup_diags) =
         merge_preserving_failed_provider_games(batches, &failed_sources, previous_cached);
     diagnostics.extend(dedup_diags);

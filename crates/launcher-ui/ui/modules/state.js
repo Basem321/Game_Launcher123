@@ -111,7 +111,9 @@ export function currentPageGames() {
 
 export function selectedDetailsGame() {
   const parent = currentPageGames()[state.selected];
-  return state.hoveredFranchise?.parent === parent ? state.hoveredFranchise.child : parent;
+  // Guard `parent` truthiness: with an empty page both sides are
+  // undefined and the franchise branch would dereference null.
+  return parent && state.hoveredFranchise?.parent === parent ? state.hoveredFranchise.child : parent;
 }
 
 /// Game whose details/backdrop are currently displayed: the hovered slice
@@ -119,5 +121,5 @@ export function selectedDetailsGame() {
 /// committed selection. Hover never mutates `state.selected`.
 export function displayedDetailsGame() {
   const parent = currentPageGames()[state.hoveredIndex ?? state.selected];
-  return state.hoveredFranchise?.parent === parent ? state.hoveredFranchise.child : parent;
+  return parent && state.hoveredFranchise?.parent === parent ? state.hoveredFranchise.child : parent;
 }

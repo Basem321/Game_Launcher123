@@ -75,7 +75,10 @@ impl MediaFailureCache {
         let Ok(raw) = fs::read_to_string(path) else {
             return Self::default();
         };
-        let Ok(file) = serde_json::from_str::<FailureFile>(&raw) else {
+        // Tolerate a BOM-prefixed file (mirrors the library-cache
+        // loader, BUG-082): legacy writers could emit one.
+        let raw = raw.trim_start_matches('\u{feff}');
+        let Ok(file) = serde_json::from_str::<FailureFile>(raw) else {
             return Self::default();
         };
         if file.schema != FAILURE_CACHE_SCHEMA {
@@ -162,6 +165,23 @@ impl MediaFailureCache {
             .retain(|k, _| !k.to_ascii_lowercase().starts_with(&prefix));
     }
 
+    /// Legacy migration: drop ONLY obsolete identity-gate records
+    /// (source `GameIdentityGate`, or any `NotAGame`-kind entry).
+    /// A missing external metadata match must never suppress a
+    /// locally discovered game, so these entries must not hide
+    /// library entries. Unrelated per-provider media failures
+    /// (NotFound/Network/RateLimited/InvalidKey) are preserved.
+    /// Returns how many entries were removed.
+    pub fn remove_identity_gate_entries(&mut self) -> usize {
+        let before = self.entries.len();
+        self.entries.retain(|key, entry| {
+            let source_suffix = key.rsplit('|').next().unwrap_or("");
+            !(source_suffix.eq_ignore_ascii_case("GameIdentityGate")
+                || entry.kind.eq_ignore_ascii_case("NotAGame"))
+        });
+        before - self.entries.len()
+    }
+
     pub fn clear_all(&mut self) {
         self.entries.clear();
     }
@@ -184,3 +204,7 @@ fn make_key(unique_id: &str, source: &str) -> String {
         source.trim().to_ascii_lowercase()
     )
 }
+
+#[cfg(test)]
+#[path = "failure_cache_tests.rs"]
+mod tests;

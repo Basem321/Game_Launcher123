@@ -18,10 +18,29 @@ launch games, and missing keys never produce errors in the core UI.
   live scan refreshes it in the background.
 - **Identity ≠ artwork:** a game is listed even if no metadata
   provider can identify it. Nothing is silently dropped because
-  Steam/IGDB don't know a title (the legacy not-a-game cache is
-  only honored if present; the current build never writes it).
-  Ambiguous identity keeps the detected entry and offers the
-  existing Fix Match flow instead of guessing.
+  Steam/IGDB don't know a title. Ambiguous identity keeps the
+  detected entry and offers the existing Fix Match flow instead
+  of guessing.
+- **Legacy identity-cache migration:** older builds could write
+  `GameIdentityGate`/`NotAGame` verdicts into `cache_failures.json`
+  that suppressed games for up to 30 days. The current build
+  removes the discovery filter entirely and, on the first scan,
+  strips only those obsolete records from the failure cache —
+  unrelated per-provider media failures (NotFound/Network/
+  RateLimited/InvalidKey with their TTLs) are preserved, as are
+  user hides in `hidden.json` and the Spacewar/480 exclusion.
+- **Bounded concurrent discovery:** all ten providers run
+  concurrently, each with a 20s deadline and cooperative
+  cancellation (FolderScan checks its token throughout; the scan
+  itself is serialized process-wide so rescans can't accumulate
+  workers). A timed-out/failed/empty provider preserves its
+  previously cached games instead of wiping them. Every scan
+  writes one structured line per provider to
+  `logs\discovery.log` (`provider <name> duration_ms=<n>
+/// games=<n> result=ok|timeout|cancelled|empty-preserved`), so a
+  slow source is identifiable at a glance. The merged result is
+  saved back to `library.json` atomically, keeping first paint
+  fresh. Scans are serialized with a process-wide lock.
 - **Artwork (keyless sources first):** see the matrix below.
 - **Everything offline:** discovery, search/filter/sort, icons,
   fallbacks, launching, collections, pins, and first-seen don't
@@ -44,11 +63,22 @@ launch games, and missing keys never produce errors in the core UI.
 Failed sources fall through to the next one. Successful downloads
 are size-capped (20 MB), magic-byte validated, and written
 atomically. A game whose sources all failed is negative-cached
-for 24 hours (`artwork\<stem>.fail.json`, voided automatically
-when key configuration changes), so restarts don't re-hammer
-providers. In-flight requests are deduplicated per game in the
-frontend, downloads are lazy (visible tiles only), and nothing
-artwork-related runs in the launch or Guard paths.
+for 24 hours (`artwork\<stem>.fail.json`), so restarts don't
+re-hammer providers. The record stores only a timestamp and
+whether a SteamGridDB key was configured — never secret material.
+**Credential rotation:** saving new/cleared IGDB or SteamGridDB
+credentials in Settings immediately deletes all negative-cache
+records (positive artwork is untouched), so replacing an invalid
+key with a valid one — or any key with a different key — retries
+artwork on the next tile render instead of waiting out the TTL.
+Fix Match and Rescan Media clear the single game's record the
+same way. Environment-variable credentials are merged in at load
+(key *presence* changes between restarts do void records); a
+same-presence env rotation between restarts can still wait out
+the remaining TTL (≤24h) — use Settings save or Rescan Media to
+force an immediate retry. In-flight requests are deduplicated per
+game in the frontend, downloads are lazy (visible tiles only),
+and nothing artwork-related runs in the launch or Guard paths.
 
 ## Optional providers
 

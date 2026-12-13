@@ -28,7 +28,7 @@ pub trait GameProvider: Send {
     }
 }
 
-pub fn default_providers() -> Vec<Box<dyn GameProvider>> {
+pub fn default_providers() -> Vec<Box<dyn GameProvider + Send>> {
     vec![
         Box::new(steam::SteamProvider),
         Box::new(epic::EpicProvider),

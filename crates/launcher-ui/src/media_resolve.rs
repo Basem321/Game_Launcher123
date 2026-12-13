@@ -78,6 +78,19 @@ pub(super) fn set_media_credentials_sync(
     if clear_igdb || clear_sgdb {
         super::media_credentials::clear_legacy_keys(clear_igdb, clear_sgdb)?;
     }
+    // Credential rotation invalidation: whenever this save actually
+    // supplied or cleared a provider credential, stale artwork
+    // negative-cache records must not suppress retries for up to
+    // 24h (invalid key A -> valid key B keeps hadSgdbKey=true, so
+    // presence alone cannot detect the change). Positive artwork
+    // cache files are untouched. No secret material is read or
+    // logged here — only file presence is removed.
+    let supplied = !igdb_client_id.trim().is_empty()
+        || !igdb_client_secret.trim().is_empty()
+        || !steam_grid_db_api_key.trim().is_empty();
+    if supplied || clear_igdb || clear_sgdb {
+        crate::artwork_commands::clear_artwork_fail_records(&data_dir().join("artwork"));
+    }
     Ok(())
 }
 
@@ -148,6 +161,12 @@ pub(super) fn save_game_override_sync(
     let transport = UreqTransport;
     let mut resolver = create_media_resolver(&clock, &transport);
     resolver.on_rescan_game(cache_key, cache_key);
+    // A manual match supersedes earlier automatic failures for
+    // this game, including the card-artwork negative cache.
+    crate::artwork_commands::clear_artwork_fail_record(
+        &data_dir().join("artwork"),
+        &crate::artwork_commands::cache_stem(cache_key),
+    );
     Ok(())
 }
 
@@ -167,6 +186,11 @@ pub(super) fn resolve_media_for_game(
     };
     if rescan {
         resolver.on_rescan_game(unique_id, cache_key);
+        // Explicit Rescan Media also retries keyless card artwork.
+        crate::artwork_commands::clear_artwork_fail_record(
+            &data_dir().join("artwork"),
+            &crate::artwork_commands::cache_stem(cache_key),
+        );
     }
     let media = resolver.resolve(
         unique_id,

@@ -209,6 +209,26 @@ test("Tab and Q/E are left for app.js collection cycling", () => {
   }
 });
 
+test("cold start with an empty library does not throw (displayedDetailsGame null-child regression)", async () => {
+  // Regression: at cold start in persisted Cards mode, initCards
+  // calls setDisplayMode -> applyFiltered -> displayedDetailsGame
+  // while visibleGames is still empty. parent was undefined and
+  // hoveredFranchise null, so `undefined === undefined` wrongly
+  // took the franchise branch and reading `.child` of null threw,
+  // killing the module before initialize()/poll ever ran.
+  const saved = { games: state.games, visible: state.visibleGames, wheel: state.wheelItems, page: state.page, selected: state.selected };
+  state.games = []; state.visibleGames = []; state.wheelItems = [];
+  state.page = 0; state.selected = 0; state.hoveredIndex = null; state.hoveredFranchise = null;
+  const stateMod = await import("../crates/launcher-ui/ui/modules/state.js");
+  assert.equal(stateMod.displayedDetailsGame(), undefined);
+  assert.equal(stateMod.selectedDetailsGame(), undefined);
+  assert.doesNotThrow(() => cards.setDisplayMode("cards", { save: false }));
+  // Restore for any later tests.
+  state.games = saved.games; state.visibleGames = saved.visible; state.wheelItems = saved.wheel;
+  state.page = saved.page; state.selected = saved.selected;
+  cards.setDisplayMode("cards", { save: false });
+});
+
 test("wheel-only keys on a focused button keep native button behavior", () => {
   const e = dispatch(" ", { button: true });
   assert.equal(e.defaultPrevented, false, "buttons are excluded from interception");

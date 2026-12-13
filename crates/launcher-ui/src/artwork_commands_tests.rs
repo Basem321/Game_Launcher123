@@ -100,6 +100,66 @@ fn negative_cache_skip_rules() {
 }
 
 #[test]
+fn credential_change_clears_fail_records_but_keeps_positive_cache() {
+    let dir = std::env::temp_dir().join(format!(
+        "radiallauncher-artwork-rotation-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Game A failed with invalid key A (key present). Game B failed
+    // with no key. Positive artwork + sidecar exist for a third game.
+    write_fail_record(&dir, "gamea", true);
+    write_fail_record(&dir, "gameb", false);
+    std::fs::write(dir.join("othergame.jpg"), b"fake-but-positive").unwrap();
+    std::fs::write(dir.join("othergame.json"), "{}").unwrap();
+    std::fs::write(dir.join("gameb.fail.json"), "not json at all").unwrap();
+
+    // Corrupted negative record must never block a retry.
+    assert!(read_fail_record(&dir, "gameb").is_none());
+
+    // Rotation invalid key A -> valid key B (both non-empty): the
+    // save path clears fail records, so Game A retries immediately
+    // even though key presence (true) is unchanged.
+    let now = now_ms();
+    assert!(
+        should_skip_retry(now - 1000, true, true, now),
+        "precondition: still skipped"
+    );
+    assert_eq!(clear_artwork_fail_records(&dir), 2);
+    assert!(
+        read_fail_record(&dir, "gamea").is_none(),
+        "rotation cleared Game A's record"
+    );
+    assert!(!dir.join("gamea.fail.json").exists());
+
+    // Positive cache untouched by credential changes.
+    assert!(dir.join("othergame.jpg").exists());
+    assert!(dir.join("othergame.json").exists());
+
+    // Single-game clear (Fix Match / Rescan Media path).
+    write_fail_record(&dir, "gamea", true);
+    clear_artwork_fail_record(&dir, "gamea");
+    assert!(read_fail_record(&dir, "gamea").is_none());
+
+    // Records we write never contain credential material: only the
+    // timestamp and a presence boolean.
+    write_fail_record(&dir, "gamec", true);
+    let raw = std::fs::read_to_string(dir.join("gamec.fail.json")).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let keys: Vec<&str> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, ["atMs", "hadSgdbKey"]);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn cache_stem_is_stable_and_case_insensitive() {
     assert_eq!(cache_stem("Steam:123"), cache_stem("steam:123"));
     assert_ne!(cache_stem("Game A"), cache_stem("Game B"));

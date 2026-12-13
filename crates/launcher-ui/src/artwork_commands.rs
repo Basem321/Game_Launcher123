@@ -91,6 +91,32 @@ fn read_fail_record(dir: &Path, stem: &str) -> Option<(u64, bool)> {
     ))
 }
 
+/// Delete every artwork negative-cache record in `dir`. Called
+/// when provider credentials are saved/changed/cleared and on
+/// manual Fix Match / media rescan, so a corrected key (invalid →
+/// valid, valid → different valid, or removed) retries artwork
+/// immediately instead of waiting out the 24h TTL. Positive
+/// artwork files and sidecars are NOT touched. Returns the number
+/// of records removed.
+pub(crate) fn clear_artwork_fail_records(dir: &Path) -> usize {
+    let mut removed = 0;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.ends_with(".fail.json") && std::fs::remove_file(entry.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
+/// Clear one game's negative record (Fix Match / Rescan Media).
+pub(crate) fn clear_artwork_fail_record(dir: &Path, stem: &str) {
+    let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
+}
+
 fn write_fail_record(dir: &Path, stem: &str, had_sgdb_key: bool) {
     let record = serde_json::json!({
         "atMs": now_ms(),
