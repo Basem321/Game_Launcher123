@@ -1,4 +1,4 @@
-﻿//! SteamGridDB API v2 client for card artwork (extracted from
+//! SteamGridDB API v2 client for card artwork (extracted from
 //! artwork_commands.rs to respect the 300-line file limit).
 //! Identity gate: strict normalized-title equality only —
 //! edition/remaster variants and ambiguous duplicates never match.
@@ -88,6 +88,35 @@ pub(crate) fn unique_strict_match_id(results: &[(String, u64)], title: &str) -> 
     found
 }
 
+pub(super) fn sgdb_grid_url_for_id(game_id: u64, api_key: &str) -> Option<String> {
+    let auth = format!("Bearer {}", api_key.trim());
+    let grids_url = format!("https://www.steamgriddb.com/api/v2/grids/game/{game_id}");
+    let resp = agent()
+        .get(&grids_url)
+        .set("Authorization", &auth)
+        .call()
+        .ok()?;
+    if resp.status() != 200 {
+        return None;
+    }
+    let body = response_json(resp)?;
+    let data = body.get("data")?.as_array()?;
+    let candidates: Vec<(String, i64, i64, f64)> = data
+        .iter()
+        .filter_map(|item| {
+            Some((
+                item.get("url")?.as_str()?.to_owned(),
+                item.get("width")?.as_i64()?,
+                item.get("height")?.as_i64()?,
+                item.get("score")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
+            ))
+        })
+        .collect();
+    select_grid_url(&candidates)
+}
+
 pub(super) fn sgdb_grid_url(title: &str, api_key: &str) -> Option<String> {
     let auth = format!("Bearer {}", api_key.trim());
     let search_url = format!(
@@ -117,29 +146,5 @@ pub(super) fn sgdb_grid_url(title: &str, api_key: &str) -> Option<String> {
         })
         .collect();
     let game_id = unique_strict_match_id(&candidates, title)?;
-    let grids_url = format!("https://www.steamgriddb.com/api/v2/grids/game/{game_id}");
-    let resp = agent()
-        .get(&grids_url)
-        .set("Authorization", &auth)
-        .call()
-        .ok()?;
-    if resp.status() != 200 {
-        return None;
-    }
-    let body = response_json(resp)?;
-    let data = body.get("data")?.as_array()?;
-    let candidates: Vec<(String, i64, i64, f64)> = data
-        .iter()
-        .filter_map(|item| {
-            Some((
-                item.get("url")?.as_str()?.to_owned(),
-                item.get("width")?.as_i64()?,
-                item.get("height")?.as_i64()?,
-                item.get("score")
-                    .and_then(serde_json::Value::as_f64)
-                    .unwrap_or(0.0),
-            ))
-        })
-        .collect();
-    select_grid_url(&candidates)
+    sgdb_grid_url_for_id(game_id, api_key)
 }

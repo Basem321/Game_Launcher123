@@ -70,25 +70,24 @@ export function buildAutoCollections(items) {
       .slice(0, 12);
     if (recent.length) collections.push({ name: "Recently Played", items: recent });
   }
-  const bySource = new Map();
-  for (const game of items) {
-    const source = game.Source || "Local";
-    if (!bySource.has(source)) bySource.set(source, []);
-    bySource.get(source).push(game);
-  }
-  for (const [source, list] of [...bySource.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    if (list.length >= 2) collections.push({ name: source, items: list });
-  }
   const byGenre = new Map();
   for (const game of items) {
     const rawGenre = (state.mediaCache[game.UniqueId] || state.mediaCache[game.Name] || {}).Genre || game.Genre || "";
-    const primary = String(rawGenre).split(/[,/]/)[0].trim();
-    if (!primary || primary.toLowerCase() === "game") continue;
-    if (!byGenre.has(primary)) byGenre.set(primary, []);
-    byGenre.get(primary).push(game);
+    const seenForGame = new Set();
+    for (const part of String(rawGenre).split(/[,/]/)) {
+      let label = part.trim();
+      const lower = label.toLowerCase();
+      if (!label || lower === "game") continue;
+      if (lower === "role-playing (rpg)") label = "RPG";
+      const key = label.toLowerCase();
+      if (seenForGame.has(key)) continue;
+      seenForGame.add(key);
+      if (!byGenre.has(key)) byGenre.set(key, { name: label, items: [] });
+      byGenre.get(key).items.push(game);
+    }
   }
-  for (const [genre, list] of [...byGenre.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 4)) {
-    if (list.length >= 2) collections.push({ name: genre, items: list });
+  for (const entry of [...byGenre.values()].sort((a, b) => (b.items.length - a.items.length) || a.name.localeCompare(b.name))) {
+    collections.push({ name: entry.name, items: entry.items });
   }
   return collections;
 }

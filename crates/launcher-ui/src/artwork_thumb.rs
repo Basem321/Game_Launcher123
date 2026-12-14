@@ -5,12 +5,9 @@
 //! a fixed 440×550 (4:5, 2× for the ~220×275 CSS frame) derivative
 //! is rendered into `artwork/thumbnails/`:
 //!
-//! - the ENTIRE source is contain-fitted preserving aspect ratio
-//!   (never stretched, never cropped, foreground never upscaled;
-//!   Lanczos3 downscale only);
-//! - the remaining canvas is a blurred, darkened, directly
-//!   resized-to-canvas copy of the same image (bounded-size
-//!   intermediate — never a giant cover bitmap);
+//! - the source is cover-fitted preserving aspect ratio (never
+//!   stretched, never blurred-padded; Lanczos3 scaled to fill the
+//!   entire 440×550 canvas and center-cropped cleanly);
 //! - decoding is resource-bounded BEFORE allocation: byte cap,
 //!   format allowlist (JPEG/PNG/WebP/GIF-first-frame), header
 //!   dimension + checked pixel-count limits, and decoder
@@ -40,7 +37,7 @@ mod cache;
 
 pub(crate) const THUMB_WIDTH: u32 = 440;
 pub(crate) const THUMB_HEIGHT: u32 = 550;
-const THUMB_VERSION: u32 = 3;
+const THUMB_VERSION: u32 = 4;
 
 /// Resource ceilings for untrusted artwork bytes. The byte cap
 /// bounds compressed input; dimension/pixel/allocation caps
@@ -113,45 +110,34 @@ fn encode_thumbnail(img: &DynamicImage) -> Option<(Vec<u8>, &'static str)> {
     None
 }
 
-/// Fit `source` entirely inside the 440×550 canvas. The blurred
-/// background is produced by resizing the source DIRECTLY into
-/// the bounded canvas (distortion is irrelevant under heavy
-/// blur) — no oversized cover intermediate is ever allocated.
-/// The sharp foreground preserves aspect, is Lanczos3-downscaled
-/// only (never upscaled), composited centered with alpha.
+/// Fill the entire 440×550 canvas with `source` preserving aspect
+/// ratio (no stretching, no blurred bars). Scales with Lanczos3 to
+/// cover the frame, center-crops to 440×550, and composites onto the
+/// dark card surface so transparent sources stay clean.
 fn normalize_to_card_canvas(source: &DynamicImage) -> DynamicImage {
     let (sw, sh) = (source.width(), source.height());
     if sw == 0 || sh == 0 {
         return DynamicImage::new_rgba8(THUMB_WIDTH, THUMB_HEIGHT);
     }
-    let mut background = source
-        .resize_exact(
-            THUMB_WIDTH,
-            THUMB_HEIGHT,
-            image::imageops::FilterType::Lanczos3,
-        )
-        .to_rgba8();
-    background = image::imageops::blur(&background, 18.0);
-    let mut background = DynamicImage::ImageRgba8(background)
-        .brighten(-55)
-        .to_rgba8();
-
-    let fit_scale = (f64::from(THUMB_WIDTH) / f64::from(sw))
-        .min(f64::from(THUMB_HEIGHT) / f64::from(sh))
-        .min(1.0);
-    let fg_w = ((f64::from(sw) * fit_scale).round() as u32).max(1);
-    let fg_h = ((f64::from(sh) * fit_scale).round() as u32).max(1);
-    let foreground = if fg_w == sw && fg_h == sh {
+    let cover_scale =
+        (f64::from(THUMB_WIDTH) / f64::from(sw)).max(f64::from(THUMB_HEIGHT) / f64::from(sh));
+    let scaled_w = ((f64::from(sw) * cover_scale).round() as u32).max(THUMB_WIDTH);
+    let scaled_h = ((f64::from(sh) * cover_scale).round() as u32).max(THUMB_HEIGHT);
+    let resized = if scaled_w == sw && scaled_h == sh {
         source.to_rgba8()
     } else {
         source
-            .resize_exact(fg_w, fg_h, image::imageops::FilterType::Lanczos3)
+            .resize_exact(scaled_w, scaled_h, image::imageops::FilterType::Lanczos3)
             .to_rgba8()
     };
-    let offset_x = ((THUMB_WIDTH - fg_w) / 2) as i64;
-    let offset_y = ((THUMB_HEIGHT - fg_h) / 2) as i64;
-    image::imageops::overlay(&mut background, &foreground, offset_x, offset_y);
-    DynamicImage::ImageRgba8(background)
+    let crop_x = (scaled_w - THUMB_WIDTH) / 2;
+    let crop_y = (scaled_h - THUMB_HEIGHT) / 2;
+    let cropped =
+        image::imageops::crop_imm(&resized, crop_x, crop_y, THUMB_WIDTH, THUMB_HEIGHT).to_image();
+    let mut canvas =
+        image::RgbaImage::from_pixel(THUMB_WIDTH, THUMB_HEIGHT, image::Rgba([18, 20, 28, 255]));
+    image::imageops::overlay(&mut canvas, &cropped, 0, 0);
+    DynamicImage::ImageRgba8(canvas)
 }
 
 // --- Per-stem generation locks + bounded global concurrency ---

@@ -38,6 +38,8 @@ pub(crate) fn stem_lock(stem: &str) -> Arc<Mutex<()>> {
 pub(crate) struct ArtworkSidecar {
     pub match_key: String,
     pub original_file: String,
+    pub version: u64,
+    pub source_url: String,
 }
 
 fn sidecar_path(dir: &Path, stem: &str) -> PathBuf {
@@ -66,10 +68,32 @@ pub(crate) fn read_sidecar(dir: &Path, stem: &str) -> Option<ArtworkSidecar> {
     if match_key.is_empty() || !safe_file_name(&original_file) {
         return None;
     }
+    let version = value.get("version").and_then(|v| v.as_u64()).unwrap_or(1);
+    let source_url = value
+        .get("sourceUrl")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_owned();
     Some(ArtworkSidecar {
         match_key,
         original_file,
+        version,
+        source_url,
     })
+}
+
+/// True when a v1 sidecar cached a wide Steam header or SGDB hero
+/// instead of a portrait cover for the current match.
+pub(crate) fn is_legacy_landscape_sidecar(dir: &Path, stem: &str, match_key: &str) -> bool {
+    let Some(sidecar) = read_sidecar(dir, stem) else {
+        return false;
+    };
+    if sidecar.match_key != match_key || sidecar.version >= 2 {
+        return false;
+    }
+    let lower = sidecar.source_url.to_ascii_lowercase();
+    lower.contains("/header.jpg") || lower.contains("/heroes/")
 }
 
 fn read_prefix(path: &Path, limit: u64) -> Option<Vec<u8>> {
@@ -164,13 +188,18 @@ pub(crate) fn write_sidecar(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
+    let artwork_type = if url.contains("/header.jpg") || url.contains("/heroes/") {
+        "landscape"
+    } else {
+        "portrait"
+    };
     let meta = serde_json::json!({
-        "version": 1,
+        "version": 2,
         "matchKey": match_key.trim(),
         "originalFile": original_file,
         "provider": source,
         "sourceUrl": url,
-        "artworkType": "portrait",
+        "artworkType": artwork_type,
         "manual": false,
         "fetchedAtUnix": fetched_at,
     });

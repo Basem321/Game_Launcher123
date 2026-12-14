@@ -136,7 +136,7 @@ fn remote_candidate_stores_original_and_redacts_sidecar_url() {
     };
     let result = artwork_from_remote_candidate(&dir, "game", "steam:1", "Resolver", url, &download)
         .expect("remote candidate normalized");
-    assert!(result.contains("game-card-v3."), "{result}");
+    assert!(result.contains("game-card-v4."), "{result}");
     assert!(
         std::path::Path::new(&result).is_file(),
         "derivative file exists: {result}"
@@ -215,4 +215,38 @@ fn corrupt_cached_original_is_quarantined_not_served() {
     let decoded = image::load_from_memory(&std::fs::read(&derivative).unwrap()).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (440, 550));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn prioritized_remote_attempts_prefer_portrait_covers_over_steam_header() {
+    let media = radial_media::models::MediaResult {
+        app_id: "1245620".into(),
+        poster_url: "https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg".into(),
+        ..Default::default()
+    };
+    let attempts = prioritized_remote_attempts(&media, "1245620", None);
+    let urls: Vec<&str> = attempts.iter().map(|(_, u)| u.as_str()).collect();
+    assert_eq!(
+        urls[0],
+        "https://cdn.akamai.steamstatic.com/steam/apps/1245620/library_600x900.jpg"
+    );
+    assert_eq!(
+        urls[1],
+        "https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg"
+    );
+
+    let igdb = radial_media::models::MediaResult {
+        cover_url: "https://images.igdb.com/igdb/image/upload/t_cover_big/co1234.jpg".into(),
+        poster_url: "https://images.igdb.com/igdb/image/upload/t_1080p/sc9999.jpg".into(),
+        ..Default::default()
+    };
+    let igdb_attempts = prioritized_remote_attempts(&igdb, "", None);
+    assert_eq!(
+        igdb_attempts[0].1,
+        "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co1234.jpg"
+    );
+    assert_eq!(
+        igdb_attempts[1].1,
+        "https://images.igdb.com/igdb/image/upload/t_cover_big/co1234.jpg"
+    );
 }

@@ -178,12 +178,49 @@ fn remove_fail_record_locked(dir: &Path, stem: &str) {
     let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
 }
 
+/// Build ordered remote candidates prioritizing portrait/box covers
+/// (dedicated `cover_url`, Steam `library_600x900.jpg`, SGDB portrait
+/// grids) ahead of wide banner fallbacks (`poster_url`, Steam `header.jpg`).
+pub(crate) fn prioritized_remote_attempts(
+    media: &radial_media::models::MediaResult,
+    effective_app_id: &str,
+    sgdb_grid: Option<String>,
+) -> Vec<(&'static str, String)> {
+    let mut attempts: Vec<(&'static str, String)> = Vec::new();
+    let cover = media.cover_url.trim();
+    if is_remote_candidate(cover) {
+        if cover.contains("/t_cover_big/") {
+            attempts.push((
+                "Resolver",
+                cover.replacen("/t_cover_big/", "/t_cover_big_2x/", 1),
+            ));
+        }
+        attempts.push(("Resolver", cover.to_owned()));
+    }
+    if let Some(url) = super::steam_capsule_url(effective_app_id) {
+        attempts.push(("Steam", url));
+    }
+    if let Some(url) = sgdb_grid {
+        attempts.push(("SteamGridDB", url));
+    }
+    for raw in [&media.poster_url, &media.local_hero_path] {
+        let trimmed = raw.trim();
+        if is_remote_candidate(trimmed) && !attempts.iter().any(|(_, u)| u == trimmed) {
+            attempts.push(("Resolver", trimmed.to_owned()));
+        }
+    }
+    if let Some(url) = super::steam_header_url(effective_app_id) {
+        if !attempts.iter().any(|(_, u)| u == &url) {
+            attempts.push(("Steam", url));
+        }
+    }
+    attempts
+}
+
 /// Unified resolution behind `get_card_artwork`. Precedence:
 /// local Game Groups art → resolver local files → verified
-/// artwork cache → negative-cache gate → resolver remote →
-/// Steam capsule/header → SteamGridDB → guarded failure record.
-/// Every success returns the normalized derivative (or the
-/// original when derivative generation is unavailable).
+/// artwork cache → negative-cache gate → portrait remote covers →
+/// wide banner fallbacks → guarded failure record.
 pub(super) fn resolve_card_artwork(
     dir: &Path,
     stem: &str,
@@ -191,22 +228,15 @@ pub(super) fn resolve_card_artwork(
     name: &str,
     steam_app_id: &str,
 ) -> Result<String, String> {
-    // Serialize the whole association decision with Fix Match and
-    // with other resolutions for this stem, so an old in-flight
-    // download can never write a stale sidecar after an override.
     let lock = super::cache::stem_lock(stem);
     let _association_guard = lock.lock().unwrap_or_else(|p| p.into_inner());
-
     let (credentials, start_revision) = super::capture_credentials_snapshot();
     let has_sgdb_key = !credentials.steam_grid_db_api_key.trim().is_empty();
 
-    // 1. User local artwork (Documents/Game Groups/Art).
     if let Some(local) = local_groups_art(name) {
         return Ok(super::card_artwork_path(dir, stem, &local));
     }
 
-    // 2. Resolver media (manual Fix Match overrides are applied
-    //    inside the resolver), local candidates first.
     let media = crate::media_commands::resolve_card_media_sync(unique_id, name, steam_app_id);
     let match_key = super::cache::match_key_for(unique_id, name, steam_app_id, &media);
     let candidates = ordered_resolver_candidates(&media);
@@ -215,68 +245,47 @@ pub(super) fn resolve_card_artwork(
     if let Some(found) = thumb_from_local_candidates(dir, stem, &local_values, &roots) {
         return Ok(found);
     }
-    let first_remote = candidates
-        .iter()
-        .find(|(_, value)| is_remote_candidate(value))
-        .map(|(label, value)| (*label, value.clone()));
 
-    // 3. Existing association, but ONLY for the same effective
-    //    match AND only if its derivative really decodes. A
-    //    stale sidecar or a corrupt/truncated original is
-    //    invalidated (originals kept) and resolution continues
-    //    with the new source, so a broken cached file can never
-    //    be served forever.
+    let effective_app_id = if media.app_id.trim().is_empty() {
+        steam_app_id
+    } else {
+        media.app_id.trim()
+    };
+    let can_upgrade_portrait = super::steam_capsule_url(effective_app_id).is_some() || has_sgdb_key;
+    if can_upgrade_portrait && super::cache::is_legacy_landscape_sidecar(dir, stem, &match_key) {
+        super::cache::invalidate(dir, stem);
+    }
     if let Some(derivative) = cached_derivative(dir, stem, &match_key) {
         return Ok(derivative);
     }
-
-    // 4. Negative-cache gate before any further network work.
     if super::fail_record_blocks_retry(dir, stem, start_revision, has_sgdb_key) {
         return Err("no verified artwork available (recently failed)".to_owned());
     }
 
-    // 5a. Remote resolver candidate, then Steam capsule/header and
-    // SGDB attempts. EVERY image download goes through the same
-    // validated HTTPS downloader.
-    if let Some((label, url)) = &first_remote {
-        if let Some(found) =
-            artwork_from_remote_candidate(dir, stem, &match_key, label, url, &|u| {
-                safe_download_image(u)
+    let sgdb_grid = if has_sgdb_key {
+        media
+            .steam_grid_db_game_id
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .and_then(|id| {
+                super::sgdb::sgdb_grid_url_for_id(id, &credentials.steam_grid_db_api_key)
             })
+            .or_else(|| {
+                (!name.trim().is_empty())
+                    .then(|| super::sgdb::sgdb_grid_url(name, &credentials.steam_grid_db_api_key))
+                    .flatten()
+            })
+    } else {
+        None
+    };
+    for (source, url) in prioritized_remote_attempts(&media, effective_app_id, sgdb_grid) {
+        if let Some(found) =
+            artwork_from_remote_candidate(dir, stem, &match_key, source, &url, &safe_download_image)
         {
             remove_fail_record_locked(dir, stem);
             return Ok(found);
         }
-    }
-    let effective_app_id = {
-        let resolved = media.app_id.trim();
-        if resolved.is_empty() {
-            steam_app_id
-        } else {
-            resolved
-        }
-    };
-    let mut attempts: Vec<(&'static str, String)> = Vec::new();
-    if let Some(url) = super::steam_capsule_url(effective_app_id) {
-        attempts.push(("Steam", url));
-    }
-    if let Some(url) = super::steam_header_url(effective_app_id) {
-        attempts.push(("Steam", url));
-    }
-    if has_sgdb_key && !name.trim().is_empty() {
-        if let Some(url) = super::sgdb::sgdb_grid_url(name, &credentials.steam_grid_db_api_key) {
-            attempts.push(("SteamGridDB", url));
-        }
-    }
-    for (source, url) in attempts {
-        let Some(bytes) = safe_download_image(&url) else {
-            continue;
-        };
-        let Some(found) = persist_remote_bytes(dir, stem, &match_key, source, &url, &bytes) else {
-            continue;
-        };
-        remove_fail_record_locked(dir, stem);
-        return Ok(found);
     }
 
     super::write_fail_record_guarded(dir, stem, has_sgdb_key, start_revision);

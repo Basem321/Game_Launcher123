@@ -42,10 +42,6 @@ function applyArtUrl(img, tile, url) {
   img.hidden = false;
   const placeholder = tile.querySelector(".tile-placeholder");
   if (placeholder) placeholder.hidden = true;
-  tile.querySelector(".tile-art")?.style.setProperty(
-    "--tile-art-bg",
-    `url("${String(url).replace(/"/g, "%22")}")`,
-  );
 }
 
 function showIconFallback(game, img, tile) {

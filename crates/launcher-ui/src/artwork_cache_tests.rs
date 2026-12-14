@@ -189,3 +189,34 @@ fn match_key_identity_is_stable_and_association_scoped() {
         "name:some game"
     );
 }
+
+#[test]
+fn legacy_v1_landscape_sidecar_flags_for_portrait_upgrade_and_v2_does_not() {
+    let dir = test_dir("legacy-v1-header");
+    let (original, _) = store_original(&dir, "game", &fake_png(5)).unwrap();
+    let file_name = original.file_name().unwrap().to_str().unwrap().to_owned();
+    std::fs::write(
+        dir.join("game.json"),
+        serde_json::json!({
+            "version": 1,
+            "matchKey": "steam:1245620",
+            "originalFile": file_name,
+            "sourceUrl": "https://shared.akamai.steamstatic.com/steam/apps/1245620/header.jpg",
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
+
+    write_sidecar(
+        &dir,
+        "game",
+        "steam:1245620",
+        "Steam",
+        "https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg",
+        &file_name,
+    )
+    .unwrap();
+    assert!(!is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -70,10 +70,10 @@ fn derivatives_are_exact_card_size_for_all_source_ratios() {
 }
 
 #[test]
-fn small_sources_are_not_upscaled_and_transparency_survives() {
+fn small_sources_fill_canvas_and_transparency_survives() {
     let dir = test_dir("small");
     let source = dir.join("small.src");
-    // 80x100 solid red, well below the 440x550 canvas.
+    // 80x100 solid red, scaled to fill the full 440x550 card with no blur.
     std::fs::write(
         &source,
         source_bytes(80, 100, [220, 30, 30, 255], ImageFormat::Png),
@@ -83,16 +83,13 @@ fn small_sources_are_not_upscaled_and_transparency_survives() {
     let img = image::load_from_memory(&std::fs::read(&thumb).unwrap())
         .unwrap()
         .to_rgba8();
-    let center = img.get_pixel(220, 275);
-    assert!(
-        center[0] > 180 && center[1] < 90,
-        "foreground centered at native size, got {center:?}"
-    );
-    let corner = img.get_pixel(8, 8);
-    assert!(
-        !(corner[0] > 180 && corner[1] < 90),
-        "corner is blurred backdrop, not upscaled foreground: {corner:?}"
-    );
+    for (x, y) in [(220, 275), (4, 4), (435, 4), (4, 545), (435, 545)] {
+        let px = img.get_pixel(x, y);
+        assert!(
+            px[0] > 180 && px[1] < 90,
+            "full canvas filled with foreground at ({x},{y}), got {px:?}"
+        );
+    }
 
     // Half-transparent source: generation succeeds, canvas exact.
     let mut half = ImageBuffer::new(120, 120);
@@ -144,28 +141,32 @@ fn source_change_regenerates_and_corrupt_source_is_none() {
 }
 
 #[test]
-fn normalize_never_stretches_or_crops_foreground() {
-    // 16:9 source: foreground must appear letterboxed-by-blur at
-    // native aspect (full width used, height = 440*9/16 = 248),
-    // with backdrop above/below — content preserved, no crop of
-    // the source's left/right edges (edge pixels stay red).
-    let src = DynamicImage::ImageRgba8(ImageBuffer::from_pixel(880, 495, Rgba([210, 40, 40, 255])));
+fn normalize_fills_canvas_preserving_aspect_without_blur() {
+    // Portrait 2:3 source with a horizontal stripe across the top half:
+    // cover-fit fills all 440x550 edges without blur bars or stretching.
+    let mut src_buf = ImageBuffer::from_pixel(600, 900, Rgba([20, 40, 200, 255]));
+    for y in 0..450 {
+        for x in 0..600 {
+            src_buf.put_pixel(x, y, Rgba([210, 40, 40, 255]));
+        }
+    }
+    let src = DynamicImage::ImageRgba8(src_buf);
     let canvas = normalize_to_card_canvas(&src).to_rgba8();
     assert_eq!((canvas.width(), canvas.height()), (440, 550));
-    let mid_left = canvas.get_pixel(4, 275);
-    let mid_right = canvas.get_pixel(435, 275);
+    let top_left = canvas.get_pixel(4, 10);
+    let top_right = canvas.get_pixel(435, 10);
+    let bottom = canvas.get_pixel(220, 535);
     assert!(
-        mid_left[0] > 170 && mid_left[1] < 100,
-        "left edge kept: {mid_left:?}"
+        top_left[0] > 170 && top_left[2] < 100,
+        "top-left edge filled with red foreground: {top_left:?}"
     );
     assert!(
-        mid_right[0] > 170 && mid_right[1] < 100,
-        "right edge kept: {mid_right:?}"
+        top_right[0] > 170 && top_right[2] < 100,
+        "top-right edge filled with red foreground: {top_right:?}"
     );
-    let top = canvas.get_pixel(220, 10);
     assert!(
-        !(top[0] > 170 && top[1] < 100),
-        "top is darkened blurred backdrop: {top:?}"
+        bottom[2] > 170 && bottom[0] < 100,
+        "bottom edge filled with blue foreground: {bottom:?}"
     );
 }
 

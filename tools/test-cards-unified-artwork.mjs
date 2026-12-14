@@ -85,12 +85,13 @@ test("broken tiles retry exactly once, then fall back to the game icon", () => {
   );
 });
 
-test("tile images use the contain presentation contract", () => {
+test("tile images fill the full card frame without blur padding", () => {
   const css = readFileSync(
     new URL("../crates/launcher-ui/ui/styles.css", import.meta.url),
     "utf8",
   );
-  assert.ok(css.includes("object-fit: contain"), "tile art must contain-fit, never cover/stretch");
+  assert.ok(css.includes("object-fit: cover"), "tile art must fill the full card frame");
+  assert.ok(!css.includes(".tile-art::before"), "blurred backdrop pseudo-element must be gone");
   assert.ok(css.includes("grid-auto-rows: 1fr"), "rows must be equal-height tracks");
   assert.ok(css.includes("align-items: stretch"), "grid must stretch cards to row height");
 });
