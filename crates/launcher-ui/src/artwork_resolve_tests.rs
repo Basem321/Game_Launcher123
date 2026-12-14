@@ -134,28 +134,85 @@ fn remote_candidate_stores_original_and_redacts_sidecar_url() {
         assert_eq!(requested, url);
         Some((*jpeg).clone())
     };
-    let result = artwork_from_remote_candidate(&dir, "game", "Resolver", url, &download)
+    let result = artwork_from_remote_candidate(&dir, "game", "steam:1", "Resolver", url, &download)
         .expect("remote candidate normalized");
-    assert!(result.contains("game-card-v2."), "{result}");
+    assert!(result.contains("game-card-v3."), "{result}");
     assert!(
         std::path::Path::new(&result).is_file(),
         "derivative file exists: {result}"
     );
-    // Original preserved alongside, sidecar has no secret query.
-    assert!(dir.join("game.jpg").is_file(), "original stored");
-    let sidecar = std::fs::read_to_string(dir.join("game.json")).unwrap();
+    // Original preserved alongside; the sidecar names it exactly
+    // and has no secret query.
+    let sidecar = super::super::cache::read_sidecar(&dir, "game").expect("association sidecar");
+    let original = dir.join(&sidecar.original_file);
+    assert!(original.is_file(), "original stored: {original:?}");
+    assert!(original.extension().unwrap().eq_ignore_ascii_case("jpg"));
+    let sidecar_raw = std::fs::read_to_string(dir.join("game.json")).unwrap();
     assert!(
-        !sidecar.contains("SECRET"),
-        "sidecar must not carry query secrets: {sidecar}"
+        !sidecar_raw.contains("SECRET"),
+        "sidecar must not carry query secrets: {sidecar_raw}"
     );
     assert!(
-        sidecar.contains("Resolver"),
-        "provenance label kept: {sidecar}"
+        sidecar_raw.contains("Resolver"),
+        "provenance label kept: {sidecar_raw}"
     );
 
-    // Failed download yields no original and no thumb.
-    let failed = artwork_from_remote_candidate(&dir, "game2", "Resolver", url, &|_| None);
+    // Failed download yields no association and no original.
+    let failed =
+        artwork_from_remote_candidate(&dir, "game2", "steam:1", "Resolver", url, &|_| None);
     assert!(failed.is_none());
-    assert!(!dir.join("game2.jpg").exists());
+    assert!(!dir.join("game2.json").exists());
+    assert!(
+        !std::fs::read_dir(&dir).unwrap().any(|entry| entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("game2-")),
+        "no orphan original for a failed download"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn corrupt_cached_original_is_quarantined_not_served() {
+    let dir = test_dir("corrupt");
+    let stem = "game";
+    let match_key = "steam:1";
+    // Valid JPEG magic, garbage body: `find_cached`'s signature
+    // check alone would happily return it.
+    let mut broken = vec![0xff, 0xd8, 0xff, 0xe0];
+    broken.resize(700, 0);
+    let file_name = format!("{stem}-corrupt.jpg");
+    std::fs::write(dir.join(&file_name), &broken).unwrap();
+    std::fs::write(
+        dir.join(format!("{stem}.json")),
+        serde_json::json!({"matchKey": match_key, "originalFile": file_name}).to_string(),
+    )
+    .unwrap();
+
+    assert!(
+        cached_derivative(&dir, stem, match_key).is_none(),
+        "undecodable cached original must never be served"
+    );
+    assert!(
+        !dir.join(format!("{stem}.json")).exists(),
+        "bad association is invalidated so a fresh source can replace it"
+    );
+    assert!(
+        dir.join(&file_name).is_file(),
+        "original bytes are preserved, never deleted"
+    );
+
+    // A valid cached original yields the 440x550 derivative.
+    let good = format!("{stem}-good.jpg");
+    std::fs::write(dir.join(&good), image_bytes(320, 480, [10, 20, 30, 255])).unwrap();
+    std::fs::write(
+        dir.join(format!("{stem}.json")),
+        serde_json::json!({"matchKey": match_key, "originalFile": good}).to_string(),
+    )
+    .unwrap();
+    let derivative = cached_derivative(&dir, stem, match_key).expect("valid cached derivative");
+    let decoded = image::load_from_memory(&std::fs::read(&derivative).unwrap()).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (440, 550));
     let _ = std::fs::remove_dir_all(&dir);
 }

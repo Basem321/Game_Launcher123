@@ -99,23 +99,6 @@ pub(crate) fn ordered_resolver_candidates(
     .collect()
 }
 
-/// Store downloaded bytes as the preserved original for `stem`
-/// (atomic tmp+rename, extension from magic bytes).
-pub(crate) fn store_original(
-    dir: &Path,
-    stem: &str,
-    bytes: &[u8],
-) -> Option<(PathBuf, &'static str)> {
-    let ext = super::image_extension(bytes)?;
-    let final_path = dir.join(format!("{stem}.{ext}"));
-    static WRITE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = WRITE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp_path = dir.join(format!("{stem}.tmp-{}-{seq}", std::process::id()));
-    std::fs::write(&tmp_path, bytes).ok()?;
-    std::fs::rename(&tmp_path, &final_path).ok()?;
-    Some((final_path, ext))
-}
-
 /// Local-candidate pass: first usable LOCAL file (under trusted
 /// roots) wins and is normalized. Returns the derivative path.
 pub(crate) fn thumb_from_local_candidates(
@@ -135,20 +118,59 @@ pub(crate) fn thumb_from_local_candidates(
     None
 }
 
+/// Persist already-downloaded bytes as a new original + association
+/// sidecar, then normalize. Shared by the injected candidate path
+/// and the server-built Steam/SGDB attempts.
+fn persist_remote_bytes(
+    dir: &Path,
+    stem: &str,
+    match_key: &str,
+    source_label: &str,
+    url: &str,
+    bytes: &[u8],
+) -> Option<String> {
+    let (original, _ext) = super::cache::store_original(dir, stem, bytes)?;
+    let file_name = original.file_name()?.to_str()?;
+    super::cache::write_sidecar(
+        dir,
+        stem,
+        match_key,
+        source_label,
+        &redacted_url(url),
+        file_name,
+    )?;
+    Some(super::card_artwork_path(dir, stem, &original))
+}
+
 /// Remote-candidate pass: download (injected for tests; the
-/// command passes `safe_download_image`), persist as original
-/// with a query-stripped provenance sidecar, then normalize.
+/// command passes `safe_download_image`), persist as a new
+/// content-addressed original, write the authoritative association
+/// sidecar, then normalize.
 pub(crate) fn artwork_from_remote_candidate(
     dir: &Path,
     stem: &str,
+    match_key: &str,
     source_label: &str,
     url: &str,
     download: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Option<String> {
     let bytes = download(url)?;
-    let (original, _ext) = store_original(dir, stem, &bytes)?;
-    super::write_sidecar(dir, stem, source_label, &redacted_url(url));
-    Some(super::card_artwork_path(dir, stem, &original))
+    persist_remote_bytes(dir, stem, match_key, source_label, url, &bytes)
+}
+
+/// Cached association usable for this match: exact-sidecar lookup
+/// plus real derivative validation. A cached original that cannot
+/// produce a valid derivative is quarantined (sidecar removed,
+/// originals kept) so resolution can try a fresh source.
+pub(crate) fn cached_derivative(dir: &Path, stem: &str, match_key: &str) -> Option<String> {
+    let cached = super::cache::find_cached(dir, stem, match_key)?;
+    match super::thumb::ensure_card_thumbnail(dir, stem, &cached) {
+        Some(derivative) => Some(derivative.to_string_lossy().into_owned()),
+        None => {
+            super::cache::invalidate(dir, stem);
+            None
+        }
+    }
 }
 
 fn remove_fail_record_locked(dir: &Path, stem: &str) {
@@ -169,6 +191,12 @@ pub(super) fn resolve_card_artwork(
     name: &str,
     steam_app_id: &str,
 ) -> Result<String, String> {
+    // Serialize the whole association decision with Fix Match and
+    // with other resolutions for this stem, so an old in-flight
+    // download can never write a stale sidecar after an override.
+    let lock = super::cache::stem_lock(stem);
+    let _association_guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+
     let (credentials, start_revision) = super::capture_credentials_snapshot();
     let has_sgdb_key = !credentials.steam_grid_db_api_key.trim().is_empty();
 
@@ -180,6 +208,7 @@ pub(super) fn resolve_card_artwork(
     // 2. Resolver media (manual Fix Match overrides are applied
     //    inside the resolver), local candidates first.
     let media = crate::media_commands::resolve_card_media_sync(unique_id, name, steam_app_id);
+    let match_key = super::cache::match_key_for(unique_id, name, steam_app_id, &media);
     let candidates = ordered_resolver_candidates(&media);
     let roots = allowed_local_roots();
     let local_values: Vec<String> = candidates.iter().map(|(_, value)| value.clone()).collect();
@@ -191,9 +220,14 @@ pub(super) fn resolve_card_artwork(
         .find(|(_, value)| is_remote_candidate(value))
         .map(|(label, value)| (*label, value.clone()));
 
-    // 3. Existing verified artwork cache.
-    if let Some(cached) = super::find_cached(dir, stem) {
-        return Ok(super::card_artwork_path(dir, stem, &cached));
+    // 3. Existing association, but ONLY for the same effective
+    //    match AND only if its derivative really decodes. A
+    //    stale sidecar or a corrupt/truncated original is
+    //    invalidated (originals kept) and resolution continues
+    //    with the new source, so a broken cached file can never
+    //    be served forever.
+    if let Some(derivative) = cached_derivative(dir, stem, &match_key) {
+        return Ok(derivative);
     }
 
     // 4. Negative-cache gate before any further network work.
@@ -201,21 +235,32 @@ pub(super) fn resolve_card_artwork(
         return Err("no verified artwork available (recently failed)".to_owned());
     }
 
-    // 5a. Remote resolver candidate (validated download), then
-    // Steam capsule/header and SGDB attempts (server-built URLs).
+    // 5a. Remote resolver candidate, then Steam capsule/header and
+    // SGDB attempts. EVERY image download goes through the same
+    // validated HTTPS downloader.
     if let Some((label, url)) = &first_remote {
         if let Some(found) =
-            artwork_from_remote_candidate(dir, stem, label, url, &|u| safe_download_image(u))
+            artwork_from_remote_candidate(dir, stem, &match_key, label, url, &|u| {
+                safe_download_image(u)
+            })
         {
             remove_fail_record_locked(dir, stem);
             return Ok(found);
         }
     }
+    let effective_app_id = {
+        let resolved = media.app_id.trim();
+        if resolved.is_empty() {
+            steam_app_id
+        } else {
+            resolved
+        }
+    };
     let mut attempts: Vec<(&'static str, String)> = Vec::new();
-    if let Some(url) = super::steam_capsule_url(steam_app_id) {
+    if let Some(url) = super::steam_capsule_url(effective_app_id) {
         attempts.push(("Steam", url));
     }
-    if let Some(url) = super::steam_header_url(steam_app_id) {
+    if let Some(url) = super::steam_header_url(effective_app_id) {
         attempts.push(("Steam", url));
     }
     if has_sgdb_key && !name.trim().is_empty() {
@@ -224,15 +269,14 @@ pub(super) fn resolve_card_artwork(
         }
     }
     for (source, url) in attempts {
-        let Some(bytes) = super::download(&url) else {
+        let Some(bytes) = safe_download_image(&url) else {
             continue;
         };
-        let Some((original, _ext)) = store_original(dir, stem, &bytes) else {
+        let Some(found) = persist_remote_bytes(dir, stem, &match_key, source, &url, &bytes) else {
             continue;
         };
-        super::write_sidecar(dir, stem, source, &url);
         remove_fail_record_locked(dir, stem);
-        return Ok(super::card_artwork_path(dir, stem, &original));
+        return Ok(found);
     }
 
     super::write_fail_record_guarded(dir, stem, has_sgdb_key, start_revision);

@@ -35,9 +35,12 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
+#[path = "artwork_thumb_cache.rs"]
+mod cache;
+
 pub(crate) const THUMB_WIDTH: u32 = 440;
 pub(crate) const THUMB_HEIGHT: u32 = 550;
-const THUMB_VERSION: u32 = 2;
+const THUMB_VERSION: u32 = 3;
 
 /// Resource ceilings for untrusted artwork bytes. The byte cap
 /// bounds compressed input; dimension/pixel/allocation caps
@@ -89,42 +92,6 @@ fn decode_bounded(bytes: &[u8]) -> Option<DynamicImage> {
     limits.max_alloc = Some(MAX_DECODE_ALLOC);
     reader.limits(limits);
     reader.decode().ok()
-}
-
-fn thumb_base(dir: &Path, stem: &str) -> PathBuf {
-    dir.join("thumbnails")
-        .join(format!("{stem}-card-v{THUMB_VERSION}"))
-}
-
-fn existing_thumbnail(dir: &Path, stem: &str, source_sha256: &str) -> Option<PathBuf> {
-    let meta_raw = std::fs::read_to_string(thumb_base(dir, stem).with_extension("json")).ok()?;
-    let meta: serde_json::Value = serde_json::from_str(&meta_raw).ok()?;
-    if meta.get("version").and_then(|v| v.as_u64()) != Some(THUMB_VERSION as u64)
-        || meta.get("sourceSha256").and_then(|v| v.as_str()) != Some(source_sha256)
-    {
-        return None;
-    }
-    for ext in ["webp", "png"] {
-        let candidate = thumb_base(dir, stem).with_extension(ext);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
-fn write_atomic(destination: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = destination.with_extension(format!("tmp-{}-{seq}", std::process::id()));
-    std::fs::write(&tmp, bytes)?;
-    match std::fs::rename(&tmp, destination) {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(err)
-        }
-    }
 }
 
 fn encode_thumbnail(img: &DynamicImage) -> Option<(Vec<u8>, &'static str)> {
@@ -234,22 +201,57 @@ fn acquire_generation_permit() -> GenerationPermit {
     GenerationPermit
 }
 
+#[cfg(test)]
+thread_local! {
+    static READ_HOOK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn set_read_hook_for_test(hook: Option<Box<dyn FnOnce()>>) {
+    READ_HOOK.with(|slot| *slot.borrow_mut() = hook);
+}
+
+fn run_read_hook() {
+    #[cfg(test)]
+    READ_HOOK.with(|slot| {
+        if let Some(hook) = slot.borrow_mut().take() {
+            hook();
+        }
+    });
+}
+
 /// Return the normalized thumbnail for the source file at
-/// `source`, generating/caching it when missing or stale. The
-/// source is read ONCE: the SHA-256 fingerprint, decode, and
-/// stored metadata all describe those exact bytes, so a source
-/// changed during generation is never mislabeled (the next call
-/// re-reads and re-fingerprints). `None` on any failure.
+/// `source`, generating/caching it when missing or stale.
+///
+/// The metadata precheck is only an optimization; the actual read
+/// is bounded to `MAX_SOURCE_BYTES + 1` and happens under the
+/// per-stem lock AND a global generation permit, so read + hash +
+/// decode concurrency stays capped. The bytes read ONCE are the
+/// bytes hashed and decoded; a source that grows or changes during
+/// generation can never produce a mislabeled derivative. Cached
+/// derivatives are integrity-checked (full decode + exact 440×550)
+/// and regenerated when corrupt/truncated/missing.
+/// `None` on any failure.
 pub(crate) fn ensure_card_thumbnail(dir: &Path, stem: &str, source: &Path) -> Option<PathBuf> {
-    let bytes = std::fs::read(source).ok()?;
-    let source_sha256 = fingerprint(&bytes);
-    if let Some(existing) = existing_thumbnail(dir, stem, &source_sha256) {
-        return Some(existing);
+    let metadata = std::fs::metadata(source).ok()?;
+    if metadata.len() > MAX_SOURCE_BYTES {
+        return None;
     }
     let lock = stem_lock(stem);
     let _stem_guard = lock.lock().unwrap_or_else(|p| p.into_inner());
     let _permit = acquire_generation_permit();
-    if let Some(existing) = existing_thumbnail(dir, stem, &source_sha256) {
+    // Re-stat under the permit: the file may have grown/been
+    // replaced between the fast precheck and now. The bounded read
+    // below is still the authoritative cap.
+    let metadata = std::fs::metadata(source).ok()?;
+    if metadata.len() > MAX_SOURCE_BYTES {
+        return None;
+    }
+    run_read_hook();
+    let bytes = cache::read_source_bounded(source)?;
+    let source_sha256 = fingerprint(&bytes);
+    if let Some(existing) = cache::existing_thumbnail(dir, stem, &source_sha256) {
         return Some(existing);
     }
     let decoded = decode_bounded(&bytes)?;
@@ -257,18 +259,25 @@ pub(crate) fn ensure_card_thumbnail(dir: &Path, stem: &str, source: &Path) -> Op
     let (encoded, ext) = encode_thumbnail(&normalized)?;
     let thumbs_dir = dir.join("thumbnails");
     std::fs::create_dir_all(&thumbs_dir).ok()?;
-    let destination = thumb_base(dir, stem).with_extension(ext);
-    write_atomic(&destination, &encoded).ok()?;
+    let file_name = format!("{stem}-card-v{THUMB_VERSION}.{ext}");
+    let destination = thumbs_dir.join(&file_name);
+    cache::write_atomic(&destination, &encoded).ok()?;
     let meta = serde_json::json!({
         "version": THUMB_VERSION,
         "sourceSha256": source_sha256,
         "width": THUMB_WIDTH,
         "height": THUMB_HEIGHT,
+        "file": file_name,
     });
-    let _ = write_atomic(
-        &thumb_base(dir, stem).with_extension("json"),
+    if cache::write_atomic(
+        &cache::thumb_base(dir, stem).with_extension("json"),
         meta.to_string().as_bytes(),
-    );
+    )
+    .is_err()
+    {
+        let _ = std::fs::remove_file(&destination);
+        return None;
+    }
     Some(destination)
 }
 

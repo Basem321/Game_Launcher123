@@ -3,9 +3,10 @@
 //! cleanup failure must never skip invalidation, and a failed
 //! persistence must never invalidate.
 
+use super::persist_override;
 use super::set_media_credentials_sync;
 use crate::artwork_commands::{
-    artwork_config_revision, clear_artwork_fail_records, fail_record_blocks_retry,
+    artwork_config_revision, cache_stem, clear_artwork_fail_records, fail_record_blocks_retry,
     read_fail_record, write_fail_record, write_fail_record_guarded,
 };
 use std::path::{Path, PathBuf};
@@ -121,6 +122,75 @@ fn credential_save_ordering_under_cleanup_and_persistence_failures() {
     assert!(artwork.join("gamea.jpg").exists());
 
     let _ = std::fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn fix_match_invalidates_association_only_when_identity_changes() {
+    let root = profile_dir("fixmatch");
+    let uid = "fixmatch-game";
+    let stem = cache_stem(uid);
+    let artwork = root.join("artwork");
+    let sidecar = artwork.join(format!("{stem}.json"));
+    let original = artwork.join("original.jpg");
+    std::fs::write(&original, b"preserved original").unwrap();
+    std::fs::write(
+        &sidecar,
+        serde_json::json!({
+            "matchKey": "steam:10",
+            "originalFile": "original.jpg",
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let cache_clears = std::sync::atomic::AtomicUsize::new(0);
+    let on_change = || {
+        cache_clears.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    };
+
+    // First Fix Match (none -> steam:10) must invalidate.
+    assert!(persist_override(&root, uid, "Game", "steam", "10", &on_change).unwrap());
+    assert!(!sidecar.exists(), "old association removed");
+    assert!(original.is_file(), "originals are preserved");
+    assert_eq!(cache_clears.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // Saving the SAME match (even with a rename) must not invalidate
+    // and must not clear resolver caches.
+    std::fs::write(
+        &sidecar,
+        serde_json::json!({"matchKey": "steam:10", "originalFile": "original.jpg"}).to_string(),
+    )
+    .unwrap();
+    assert!(!persist_override(&root, uid, "Game Renamed", "steam", "10", &on_change).unwrap());
+    assert!(sidecar.exists(), "same match keeps its association");
+    assert_eq!(cache_clears.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // A real change removes it.
+    assert!(persist_override(&root, uid, "Game", "steam", "20", &on_change).unwrap());
+    assert!(!sidecar.exists());
+    assert_eq!(cache_clears.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+    // Provider switches keep exactly one identity in the file.
+    persist_override(&root, uid, "Game", "steam", "20", &on_change).unwrap();
+    persist_override(&root, uid, "Game", "igdb", "99", &on_change).unwrap();
+    let overrides: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("overrides.json")).unwrap())
+            .unwrap();
+    let entry = &overrides[uid];
+    assert!(entry.get("AppId").is_none(), "stale Steam id removed");
+    assert_eq!(entry["IgdbGameId"], "99");
+    assert!(entry.get("SteamGridDbGameId").is_none());
+
+    // steamgriddb/sgdb aliases are the same identity: no invalidation.
+    persist_override(&root, uid, "Game", "steamgriddb", "7", &on_change).unwrap();
+    std::fs::write(
+        &sidecar,
+        serde_json::json!({"matchKey": "sgdb:7", "originalFile": "original.jpg"}).to_string(),
+    )
+    .unwrap();
+    assert!(!persist_override(&root, uid, "Game", "sgdb", "7", &on_change).unwrap());
+    assert!(sidecar.exists());
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

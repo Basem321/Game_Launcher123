@@ -13,14 +13,19 @@
 //! Every download is size-capped and magic-byte validated before an
 //! atomic write; invalid payloads are never cached or served.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 
+#[path = "artwork_cache.rs"]
+mod cache;
 #[path = "artwork_sgdb.rs"]
 mod sgdb;
+
+pub(crate) use cache::{
+    invalidate as invalidate_card_artwork_association,
+    override_match_key_in as override_artwork_match_in, stem_lock as artwork_stem_lock,
+};
 
 pub(super) fn agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
@@ -116,57 +121,8 @@ pub(crate) fn cache_stem(identity: &str) -> String {
     format!("{hash:016x}")
 }
 
-fn artwork_dir() -> PathBuf {
+pub(crate) fn artwork_dir() -> PathBuf {
     crate::launcher_settings::data_dir().join("artwork")
-}
-
-fn find_cached(dir: &Path, stem: &str) -> Option<PathBuf> {
-    for ext in ["jpg", "png", "webp", "gif"] {
-        let candidate = dir.join(format!("{stem}.{ext}"));
-        if candidate.is_file() {
-            if let Ok(bytes) = std::fs::read(&candidate) {
-                if image_extension(&bytes).is_some() {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
-}
-
-fn download(url: &str) -> Option<Vec<u8>> {
-    let resp = agent()
-        .get(url)
-        .set("User-Agent", "RadialLauncher")
-        .call()
-        .ok()?;
-    if resp.status() != 200 {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    resp.into_reader()
-        .take(MAX_IMAGE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MAX_IMAGE_BYTES || image_extension(&bytes).is_none() {
-        return None;
-    }
-    Some(bytes)
-}
-
-fn write_sidecar(dir: &Path, stem: &str, source: &str, url: &str) {
-    let fetched_at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let meta = serde_json::json!({
-        "provider": source,
-        "sourceUrl": url,
-        "artworkType": "portrait",
-        "manual": false,
-        "fetchedAtUnix": fetched_at,
-    });
-    let _ = std::fs::write(dir.join(format!("{stem}.json")), meta.to_string());
 }
 
 /// Returns the absolute local path of verified portrait artwork, or

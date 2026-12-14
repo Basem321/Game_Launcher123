@@ -86,9 +86,13 @@ fn main() {
 
     let features_for_setup = features.clone();
     tauri::Builder::default()
-        // Narrow artwork protocol: serves ONLY contract-named
-        // derivative/original files from the runtime artwork
-        // directory (see `artwork_commands::serve_artwork_file`).
+        // Artwork files are served by Tauri's asset protocol, whose
+        // shipped scope in tauri.conf.json permits ONLY the real
+        // roaming profile (`$DATA/RadialLauncher/{artwork,Cache}`)
+        // and `$DOCUMENT/Game Groups/Art`. Nothing is broadened at
+        // runtime; `get_card_artwork` returns absolute paths inside
+        // that scope and the frontend converts them with
+        // `convertFileSrc`.
         .setup(move |app| {
             tray_hotkey::init(app.handle(), &features_for_setup);
             Ok(())

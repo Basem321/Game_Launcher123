@@ -126,3 +126,116 @@ fn malformed_oversized_and_unsupported_inputs_fail_safely() {
     assert_eq!(thumb_dimensions(&thumb), (THUMB_WIDTH, THUMB_HEIGHT));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A source that grows between the metadata precheck and the real
+/// read must be rejected by the bounded reader — never fully read,
+/// hashed, or decoded.
+#[test]
+fn growing_source_during_read_is_bounded_and_rejected() {
+    use std::io::Write;
+    let dir = test_dir("grow");
+    let source = dir.join("grow.src");
+    let initial = source_bytes(120, 90, [20, 120, 200, 255], ImageFormat::Png);
+    std::fs::write(&source, &initial).unwrap();
+    let initial_len = initial.len() as u64;
+    let hook_path = source.clone();
+    set_read_hook_for_test(Some(Box::new(move || {
+        let padding = vec![0u8; (MAX_SOURCE_BYTES + 1 - initial_len) as usize];
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&hook_path)
+            .unwrap();
+        file.write_all(&padding).unwrap();
+    })));
+    assert!(
+        ensure_card_thumbnail(&dir, "grow", &source).is_none(),
+        "growth past the cap must fail closed"
+    );
+    assert!(std::fs::metadata(&source).unwrap().len() > MAX_SOURCE_BYTES);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn overwrite_image(path: &Path, width: u32, height: u32) {
+    let img =
+        DynamicImage::ImageRgba8(ImageBuffer::from_pixel(width, height, Rgba([1, 2, 3, 255])));
+    let mut bytes = Vec::new();
+    img.write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
+        .unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+fn meta_path(dir: &Path, stem: &str) -> PathBuf {
+    super::cache::thumb_base(dir, stem).with_extension("json")
+}
+
+#[test]
+fn corrupt_truncated_missing_and_wrong_size_derivatives_regenerate() {
+    let dir = test_dir("derivative");
+    let source = dir.join("game.src");
+    std::fs::write(
+        &source,
+        source_bytes(300, 450, [180, 60, 200, 255], ImageFormat::Jpeg),
+    )
+    .unwrap();
+    let thumb = ensure_card_thumbnail(&dir, "game", &source).unwrap();
+    assert_eq!(thumb_dimensions(&thumb), (THUMB_WIDTH, THUMB_HEIGHT));
+
+    // Corrupt/truncated derivative: rejected and regenerated.
+    std::fs::write(&thumb, b"not a complete image").unwrap();
+    let regenerated = ensure_card_thumbnail(&dir, "game", &source).unwrap();
+    assert_eq!(regenerated, thumb);
+    assert_eq!(thumb_dimensions(&regenerated), (THUMB_WIDTH, THUMB_HEIGHT));
+
+    // Valid image, wrong dimensions: rejected and regenerated.
+    overwrite_image(&thumb, 220, 275);
+    let regenerated = ensure_card_thumbnail(&dir, "game", &source).unwrap();
+    assert_eq!(thumb_dimensions(&regenerated), (THUMB_WIDTH, THUMB_HEIGHT));
+
+    // Missing derivative file: metadata alone can never serve it.
+    std::fs::remove_file(&thumb).unwrap();
+    let regenerated = ensure_card_thumbnail(&dir, "game", &source).unwrap();
+    assert!(regenerated.is_file());
+    assert_eq!(thumb_dimensions(&regenerated), (THUMB_WIDTH, THUMB_HEIGHT));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn metadata_must_name_the_exact_derivative_file() {
+    let dir = test_dir("meta");
+    let source = dir.join("game.src");
+    std::fs::write(
+        &source,
+        source_bytes(200, 300, [40, 200, 80, 255], ImageFormat::Png),
+    )
+    .unwrap();
+    let thumb = ensure_card_thumbnail(&dir, "game", &source).unwrap();
+    let meta = meta_path(&dir, "game");
+    let mut value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&meta).unwrap()).unwrap();
+    assert!(
+        value.get("file").and_then(|v| v.as_str()).is_some(),
+        "new metadata records the exact derivative file"
+    );
+
+    // A legacy record without `file` cannot guess by extension.
+    value.as_object_mut().unwrap().remove("file");
+    std::fs::write(&meta, value.to_string()).unwrap();
+    let regenerated = ensure_card_thumbnail(&dir, "game", &source).unwrap();
+    assert_eq!(regenerated, thumb);
+    let value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&meta).unwrap()).unwrap();
+    assert!(value.get("file").is_some(), "metadata rewritten with file");
+
+    // Path traversal in metadata must never resolve outside.
+    let outside = dir.parent().unwrap().join("outside-derivative.png");
+    overwrite_image(&outside, 440, 550);
+    let mut value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&meta).unwrap()).unwrap();
+    value["file"] = serde_json::json!("../outside-derivative.png");
+    std::fs::write(&meta, value.to_string()).unwrap();
+    let regenerated = ensure_card_thumbnail(&dir, "game", &source).unwrap();
+    assert_eq!(regenerated, thumb);
+    assert!(outside.is_file(), "outside file never touched");
+    let _ = std::fs::remove_file(&outside);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1,4 +1,5 @@
-﻿use super::media_dpapi::protect_dpapi;
+use super::media_dpapi::protect_dpapi;
+pub(super) use super::media_override::persist_override;
 use crate::launcher_settings::{data_dir, LauncherSettings};
 use radial_media::cache::MediaPaths;
 use radial_media::models::UreqTransport;
@@ -131,49 +132,25 @@ pub(super) fn save_game_override_sync(
             _ => "Media match ID must be a positive numeric ID".to_owned(),
         });
     }
-    let path = data_dir().join("overrides.json");
-    // BUG-090: locked atomic update; corrupt overrides are preserved and
-    // refused instead of being reset (which lost every Fix-Match entry).
-    let title_owned = title.trim().to_owned();
-    let provider_owned = provider.clone();
-    let match_owned = match_id.to_owned();
-    let uid_owned = unique_id.clone();
-    crate::json_store::update_json_object(&path, |overrides| {
-        let entry = overrides
-            .entry(uid_owned.clone())
-            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-        if let Some(old_app_id) = entry.as_str().map(str::to_owned) {
-            *entry = serde_json::json!({ "AppId": old_app_id });
-        }
-        let object = entry
-            .as_object_mut()
-            .ok_or_else(|| "override entry must be an object or legacy app ID".to_owned())?;
-        object.insert("DisplayName".to_owned(), serde_json::json!(title_owned));
-        match provider_owned.as_str() {
-            "steam" => {
-                object.insert("AppId".to_owned(), serde_json::json!(match_owned));
-                object.remove("IgdbGameId");
-                object.remove("SteamGridDbGameId");
-            }
-            "igdb" => {
-                object.insert("IgdbGameId".to_owned(), serde_json::json!(match_owned));
-            }
-            "steamgriddb" | "sgdb" => {
-                object.insert(
-                    "SteamGridDbGameId".to_owned(),
-                    serde_json::json!(match_owned),
-                );
-            }
-            _ => unreachable!(),
-        }
-        Ok(())
-    })?;
+    // Persisted under the artwork stem lock, invalidating the
+    // positive association and resolver caches only when the match
+    // really changed (cleared under the same lock).
+    let cache_key = unique_id.trim().to_owned();
+    persist_override(
+        &data_dir(),
+        &unique_id,
+        &title,
+        &provider,
+        match_id,
+        &|| {
+            let clock = SystemClock;
+            let transport = UreqTransport;
+            let mut resolver = create_media_resolver(&clock, &transport);
+            resolver.on_rescan_game(&cache_key, &cache_key);
+        },
+    )?;
 
     let cache_key = unique_id.trim();
-    let clock = SystemClock;
-    let transport = UreqTransport;
-    let mut resolver = create_media_resolver(&clock, &transport);
-    resolver.on_rescan_game(cache_key, cache_key);
     // A manual match supersedes earlier automatic failures for
     // this game, including the card-artwork negative cache.
     crate::artwork_commands::clear_artwork_fail_record(

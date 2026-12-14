@@ -4,6 +4,8 @@ pub(crate) mod media_credentials;
 mod media_dpapi;
 #[path = "media_legacy_keys.rs"]
 mod media_legacy_keys;
+#[path = "media_override.rs"]
+mod media_override;
 #[path = "media_resolve.rs"]
 mod media_resolve;
 #[path = "media_search.rs"]

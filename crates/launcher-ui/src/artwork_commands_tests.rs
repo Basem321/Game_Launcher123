@@ -2,6 +2,33 @@ use super::sgdb::{select_grid_url, unique_strict_match_id};
 use super::*;
 
 #[test]
+fn shipped_asset_scope_covers_the_real_roaming_profile_only() {
+    // `$APPDATA` in Tauri means `%APPDATA%\<identifier>`, so the old
+    // entries pointed at `...\com.radiallauncher.ui\RadialLauncher`
+    // and never matched the app's real `%APPDATA%\RadialLauncher`.
+    // `$DATA` is the generic roaming root, which is what the backend
+    // actually writes to.
+    let raw = include_str!("../tauri.conf.json");
+    let config: serde_json::Value = serde_json::from_str(raw).unwrap();
+    let scope = config["app"]["security"]["assetProtocol"]["scope"]
+        .as_array()
+        .expect("asset protocol scope array");
+    let entries: Vec<&str> = scope.iter().filter_map(|v| v.as_str()).collect();
+    assert_eq!(
+        entries.len(),
+        3,
+        "no broadened/temporary scope: {entries:?}"
+    );
+    assert!(entries.contains(&"$DOCUMENT/Game Groups/Art/**"));
+    assert!(entries.contains(&"$DATA/RadialLauncher/artwork/**"));
+    assert!(entries.contains(&"$DATA/RadialLauncher/Cache/**"));
+    assert!(
+        !entries.iter().any(|entry| entry.starts_with("$APPDATA/")),
+        "app-specific $APPDATA can never address %APPDATA%\\RadialLauncher"
+    );
+}
+
+#[test]
 fn steam_capsule_rejects_spacewar_and_non_numeric_ids() {
     assert!(steam_capsule_url("480").is_none());
     assert!(steam_capsule_url("0480").is_none());
