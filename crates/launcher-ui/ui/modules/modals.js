@@ -197,6 +197,10 @@ export async function saveModal(callbacks) {
         game.Name = title;
         if (provider === "steam") game.SteamAppId = matchId;
         delete state.mediaCache[game.UniqueId];
+        // Drop the in-session derivative path so the next render
+        // asks the backend for the NEW match instead of replaying
+        // the previous game's artwork.
+        document.dispatchEvent(new CustomEvent("radial-artwork-invalidate", { detail: { key: game.UniqueId } }));
         callbacks.renderWheel();
         callbacks.renderDetails();
       }

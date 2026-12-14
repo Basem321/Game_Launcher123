@@ -1,7 +1,7 @@
 import { PAGE_SIZE, displayedDetailsGame, invoke, state } from "./state.js";
-import { toMediaUrl } from "./theme.js";
 import { applyAutoCollection, isPinned, lastPlayedTime, playtimeMinutes } from "./collections.js";
-import { itemIcon, mediaFor, requestGameIcon, requestMedia } from "./hero-media.js";
+import { mediaFor } from "./hero-media.js";
+import { artworkImageFailed, artworkImageLoaded, ensureArtwork } from "./card-artwork.js";
 import { launchGame } from "./navigation.js";
 import { showItemMenu } from "./modals.js";
 import { inTimeWindow as timeMatches } from "./card-filters.js";
@@ -11,7 +11,6 @@ import { inTimeWindow as timeMatches } from "./card-filters.js";
 // right-side details panel and trusted launch path serve both modes.
 let handlers = null, mode = "wheel", cardsActivated = false, userSwitchedMode = false, lastSig = "";
 const filters = { query: "", sort: "recent", time: "all" };
-const artCache = {}, artPending = new Set(), artFailed = new Set();
 const el = (id) => document.getElementById(id);
 const norm = (v) => String(v ?? "").toLowerCase();
 const normCompact = (v) => norm(v).replace(/[^a-z0-9]/g, "");
@@ -111,29 +110,8 @@ function openMenu(game, x, y) {
 
 // --- Artwork: ONE backend pipeline (`get_card_artwork` resolves
 // manual Fix Match > resolver media > verified cache > Steam >
-// SGDB server-side and returns the normalized derivative). The
-// frontend never renders an original directly in a card.
-function applyArtUrl(img, tile, u) {
-  if (!u || !img.isConnected) return;
-  img.src = u; img.hidden = false; tile.querySelector(".tile-placeholder").hidden = true; tile.querySelector(".tile-art").style.setProperty("--tile-art-bg", `url("${String(u).replace(/"/g, "%22")}")`);
-}
-function showIconFallback(game, img, tile) {
-  const box = tile.querySelector(".tile-placeholder");
-  const show = (u) => applyArtUrl(img, tile, u);
-  if (!show(itemIcon(game))) requestGameIcon(game, () => show(itemIcon(game)));
-}
-function ensureArtwork(game, img, tile) {
-  const key = gameKey(game), box = tile.querySelector(".tile-placeholder");
-  const reveal = (u) => applyArtUrl(img, tile, u);
-  if (artCache[key]) return reveal(toMediaUrl(artCache[key]));
-  if (artFailed.has(key)) return showIconFallback(game, img, tile);
-  if (artPending.has(key)) return;
-  artPending.add(key); requestMedia(game, false, handlers);
-  invoke("get_card_artwork", { uniqueId: game.UniqueId || "", name: game.RawName || game.Name || "", steamAppId: game.SteamAppId || mediaFor(game).AppId || "" })
-    .then((path) => { artCache[key] = path; reveal(toMediaUrl(path)); })
-    .catch(() => { artFailed.add(key); if (img.isConnected) showIconFallback(game, img, tile); })
-    .finally(() => artPending.delete(key));
-}
+// SGDB server-side and returns the normalized derivative). All
+// loading/retry/icon-fallback logic lives in card-artwork.js.
 let artObserver = null;
 function observeTiles() {
   artObserver?.disconnect();
@@ -141,7 +119,7 @@ function observeTiles() {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
       const game = state.visibleGames[Number(entry.target.dataset.idx)];
-      if (game) ensureArtwork(game, entry.target.querySelector(".tile-art-img"), entry.target);
+      if (game) ensureArtwork(game, entry.target.querySelector(".tile-art-img"), entry.target, handlers);
       artObserver.unobserve(entry.target);
     }
   }, { root: el("cardsView"), rootMargin: "240px" });
@@ -161,7 +139,8 @@ function buildTile(game, idx) {
   const img = h("img", "tile-art-img"); img.alt = ""; img.draggable = false; img.hidden = true; img.loading = "lazy";
   const placeholder = h("div", "tile-placeholder", initials(game.Name));
   const hue = fallbackHueFor(gameKey(game)); placeholder.style.background = `linear-gradient(160deg, hsl(${hue} 42% 27%), hsl(${(hue + 45) % 360} 48% 15%))`;
-  img.addEventListener("error", () => { img.hidden = true; placeholder.hidden = false; }, { once: true });
+  img.addEventListener("error", () => artworkImageFailed(game, img, tile, handlers));
+  img.addEventListener("load", () => artworkImageLoaded(game, img));
   // No direct rendering: artwork arrives only via the unified
   // backend command (see ensureArtwork), keeping one pipeline.
   art.append(img, placeholder);
