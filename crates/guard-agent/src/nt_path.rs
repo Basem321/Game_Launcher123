@@ -1,16 +1,41 @@
 //! Converts NT device paths (`\Device\HarddiskVolumeN\...`) from ETW to Win32 drive paths.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::Storage::FileSystem::QueryDosDeviceW;
 
-static DOS_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
+/// BUG-046: cached for 60s instead of forever — drives/volumes added
+/// after first use appear without restarting the agent. A map miss
+/// also forces an immediate refresh.
+static DOS_MAP: OnceLock<Mutex<(Instant, HashMap<String, String>)>> = OnceLock::new();
+const DOS_MAP_TTL: Duration = Duration::from_secs(60);
+
+fn dos_map() -> HashMap<String, String> {
+    let cell = DOS_MAP.get_or_init(|| Mutex::new((Instant::now(), query_dos_device_map())));
+    let mut guard = cell.lock().unwrap_or_else(|p| p.into_inner());
+    if guard.0.elapsed() >= DOS_MAP_TTL {
+        guard.1 = query_dos_device_map();
+        guard.0 = Instant::now();
+    }
+    guard.1.clone()
+}
 
 /// Converts an NT device path (if any) to a Win32 path using cached `QueryDosDeviceW` mappings.
 pub fn nt_path_to_win32(path: &str) -> String {
-    let map = DOS_MAP.get_or_init(query_dos_device_map);
-    nt_path_to_win32_with_map(path, map)
+    let map = dos_map();
+    let converted = nt_path_to_win32_with_map(path, &map);
+    if converted == path && path.trim_start().starts_with('\\') {
+        // Possible new volume: refresh once and retry before giving up.
+        let cell = DOS_MAP.get_or_init(|| Mutex::new((Instant::now(), query_dos_device_map())));
+        if let Ok(mut guard) = cell.lock() {
+            guard.1 = query_dos_device_map();
+            guard.0 = Instant::now();
+            return nt_path_to_win32_with_map(path, &guard.1);
+        }
+    }
+    converted
 }
 
 pub fn nt_path_to_win32_with_map(path: &str, device_to_drive: &HashMap<String, String>) -> String {
@@ -42,8 +67,12 @@ fn query_dos_device_map() -> HashMap<String, String> {
         let len = unsafe { QueryDosDeviceW(PCWSTR(wide.as_ptr()), Some(&mut buf)) };
         if len > 0 {
             let raw = String::from_utf16_lossy(&buf[..len as usize]);
-            if let Some(target) = raw.split('\0').find(|s| !s.is_empty()) {
-                map.insert(target.to_owned(), drive);
+            // BUG-046: register every target (multi-target drives were
+            // collapsed to the first); the first drive letter wins for
+            // a device, matching QueryDosDevice's own preference.
+            for target in raw.split('\0').filter(|s| !s.is_empty()) {
+                map.entry(target.to_owned())
+                    .or_insert_with(|| drive.clone());
             }
         }
     }

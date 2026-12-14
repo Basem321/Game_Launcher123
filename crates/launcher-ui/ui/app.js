@@ -1,4 +1,5 @@
-import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./modules/state.js";
+﻿import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./modules/state.js";
+import { pollGamepad } from "./modules/gamepad.js";
 import { applyUiTheme, applyWheelStyle } from "./modules/theme.js";
 import { applyAutoCollection, buildAutoCollections, sortedGames } from "./modules/collections.js";
 import { openTab, refreshGuardPanel, returnToBaseWheel, syncNavAfterBack } from "./modules/guard-panel.js";
@@ -36,7 +37,7 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
   }
   if (event.target.closest("[data-test-connections]")) {
     const statusEl = document.getElementById("providerTestStatus");
-    statusEl.textContent = "Testing media provider keys…";
+    statusEl.textContent = "Testing media provider keysâ€¦";
     try {
       const result = await invoke("test_media_connections", {
         igdbClientId: document.getElementById("optIgdbId").value.trim(),
@@ -56,7 +57,7 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
     const provider = document.getElementById("fixProvider").value;
     const label = provider === "steam" ? "Steam" : provider === "igdb" ? "IGDB" : "SteamGridDB";
     const resultsEl = document.getElementById("fixResults");
-    resultsEl.textContent = `Searching ${label}…`;
+    resultsEl.textContent = `Searching ${label}â€¦`;
     try {
       const results = await invoke("search_media_matches", { query, provider });
       resultsEl.replaceChildren();
@@ -64,7 +65,7 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
         const button = document.createElement("button");
         button.type = "button";
         button.className = "sec-btn";
-        button.textContent = `${result.name} · ${result.id}`;
+        button.textContent = `${result.name} Â· ${result.id}`;
         button.addEventListener("click", () => {
           document.getElementById("fixTitle").value = result.name;
           document.getElementById("fixMatchId").value = result.id;
@@ -101,13 +102,13 @@ const centerHub = document.getElementById("centerHub");
 centerHub.addEventListener("click", () => {
   const mode = String(state.activeWheel.center || "close").toLowerCase();
   if (mode === "back") {
-    if (!goBackWheel()) invoke("window_control", { action: "close" }); else syncNavAfterBack();
+    if (!goBackWheel()) invoke("window_control", { action: "close" }).catch(() => {}); else syncNavAfterBack();
   } else if (currentPageGames()[state.selected]) {
     launchSelected();
   } else {
     sfx("application_shutdown");
     window.RadialBridge.stopVideo();
-    invoke("window_control", { action: "close" });
+    invoke("window_control", { action: "close" }).catch(() => {});
   }
 });
 centerHub.addEventListener("keydown", (event) => {
@@ -144,11 +145,11 @@ document.getElementById("infoBtn").addEventListener("click", () => {
   sfx("notification_info");
   if (game) dom.descEl().textContent = `Target: ${game.LaunchTarget || game.ExePath} | ID: ${game.UniqueId}`;
 });
-document.getElementById("minBtn").addEventListener("click", () => invoke("window_control", { action: "minimize" }));
+document.getElementById("minBtn").addEventListener("click", () => invoke("window_control", { action: "minimize" }).catch(() => {}));
 document.getElementById("closeBtn").addEventListener("click", () => {
   sfx("application_shutdown");
   window.RadialBridge.stopVideo();
-  invoke("window_control", { action: "close" });
+  invoke("window_control", { action: "close" }).catch(() => {});
 });
 dom.wheelSvg().addEventListener("wheel", (event) => {
   event.preventDefault();
@@ -165,10 +166,13 @@ window.addEventListener("keydown", async (event) => {
     return;
   }
   if (event.target.matches("input,textarea,select")) return;
+  // BUG-118: Enter/Space on a focused button must activate ONLY the
+  // button (native click), not also launch/spin from this handler.
+  if (event.target.matches?.("button") && (event.key === "Enter" || event.key === " ")) return;
   if (event.key === "Escape") {
     if (state.currentTab !== "launcher") { openTab("launcher"); returnToBaseWheel(); }
     else if (goBackWheel()) syncNavAfterBack();
-    else { sfx("application_shutdown"); window.RadialBridge.stopVideo(); invoke("window_control", { action: "close" }); }
+    else { sfx("application_shutdown"); window.RadialBridge.stopVideo(); invoke("window_control", { action: "close" }).catch(() => {}); }
   } else if (event.key === "Backspace" && goBackWheel()) { event.preventDefault(); syncNavAfterBack(); } else if (event.key.toLowerCase() === "q") cycleCollection(-1).catch(() => {});
   else if (event.key.toLowerCase() === "e") cycleCollection(1).catch(() => {});
   else if (event.key.toLowerCase() === "v" && !event.repeat) {
@@ -182,7 +186,7 @@ window.addEventListener("keydown", async (event) => {
   else if (["ArrowLeft", "ArrowUp"].includes(event.key)) stepSelection(-1);
   else if (event.key === "PageDown") { event.preventDefault(); nextPage(1); }
   else if (event.key === "PageUp") { event.preventDefault(); nextPage(-1); }
-  else if (event.key === "Tab") { event.preventDefault(); cycleCollection(event.shiftKey ? -1 : 1); }
+  else if (event.key === "Tab") { event.preventDefault(); cycleCollection(event.shiftKey ? -1 : 1).catch(() => {}); }
   else if (event.key === "Enter") launchSelected();
   else if (event.key.toLowerCase() === "g" && String(state.activeWheel.center || "close").toLowerCase() === "gamble") openGamble();
   else if (event.key === " " || event.key.toLowerCase() === "s") surpriseMe();
@@ -193,8 +197,19 @@ window.addEventListener("keydown", async (event) => {
     event.preventDefault();
     const query = prompt("Search installed games");
     if (query !== null) {
-      state.visibleGames = query.trim() ? await invoke("search_games", { query }) : sortedGames();
-      setPage(0);
+      // BUG-118: sequence searches and never hijack later navigation
+      // with a stale response; surface failures instead of rejecting.
+      const seq = (state.searchSeq = (state.searchSeq || 0) + 1);
+      try {
+        const results = query.trim() ? await invoke("search_games", { query }) : sortedGames();
+        if (seq !== state.searchSeq) return;
+        state.visibleGames = results;
+        setPage(0);
+      } catch (error) {
+        if (seq === state.searchSeq) {
+          dom.descEl().textContent = `Search failed: ${String(error)}`;
+        }
+      }
     }
   }
   const keyNum = Number(event.key);
@@ -207,6 +222,10 @@ window.addEventListener("keydown", async (event) => {
 
 window.addEventListener("keyup", (event) => {
   if (event.key.toLowerCase() !== "v") return;
+  // BUG-118: same context guard as keydown â€” releasing V while typing
+  // in a modal/input must not stop recognition or navigate the wheel.
+  if (dom.modalOverlay().style.display !== "none") return;
+  if (event.target.matches?.("input,textarea,select")) return;
   invoke("stop_voice_recognition", {}).then((phrase) => {
     if (!phrase) return;
     const norm = String(phrase).trim().toLowerCase();
@@ -218,23 +237,9 @@ window.addEventListener("keyup", (event) => {
       renderDetails(setPage);
       return;
     }
-    dom.descEl().textContent = `No game matched “${phrase}”.`;
+    dom.descEl().textContent = `No game matched â€œ${phrase}â€.`;
   }).catch(() => {});
 });
-
-async function pollGamepad() {
-  if (!state.features.xinput) return;
-  try {
-    const buttons = await invoke("poll_gamepad", {});
-    if (buttons === null || buttons === state.lastGamepadButtons) return;
-    const pressed = buttons & ~state.lastGamepadButtons;
-    if (pressed & 0x1000) launchSelected();
-    else if (pressed & 0x2000) nextPage();
-    else if (pressed & 0x0100) stepSelection(-1);
-    else if (pressed & 0x0200) stepSelection(1);
-    state.lastGamepadButtons = buttons;
-  } catch {}
-}
 
 async function initialize() {
   try {
@@ -278,7 +283,7 @@ async function initialize() {
       localStorage.setItem("radial-welcome-seen", "1");
       dom.descEl().textContent = "Welcome to Radial Launcher. Hover a game, right-click for actions, or press S to spin.";
     }
-    setInterval(pollGamepad, 120);
+    state.gamepadTimer = setInterval(pollGamepad, 120);
   } catch (error) {
     sfx("notification_error");
     dom.titleEl().textContent = "Launcher failed to initialize";

@@ -104,6 +104,10 @@ fn profile_delays_come_from_resolved_profiles_file() {
 
 #[test]
 fn launcher_data_dir_respects_env_override() {
+    // BUG-055: env mutation is process-global — serialize env-touching
+    // tests and restore via guard even on panic paths we control.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let prev = std::env::var_os("RADIAL_LAUNCHER_DATA_DIR");
     std::env::remove_var("RADIAL_LAUNCHER_DATA_DIR");
     let default_dir = launcher_data_dir().unwrap();

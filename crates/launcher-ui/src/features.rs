@@ -86,12 +86,28 @@ impl FeaturesConfig {
     }
 
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let json = serde_json::to_string_pretty(self)
+        // BUG-090: merge known fields into the existing object through
+        // the shared atomic store so unknown/future keys survive and a
+        // corrupt file is preserved rather than silently replaced.
+        let known = serde_json::to_value(self)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        fs::write(path, json)
+        let known = known
+            .as_object()
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "features must be an object",
+                )
+            })?
+            .clone();
+        crate::json_store::update_json_object(path, |obj| {
+            for (key, value) in &known {
+                obj.insert(key.clone(), value.clone());
+            }
+            Ok(())
+        })
+        .map_err(std::io::Error::other)?;
+        Ok(())
     }
 }
 

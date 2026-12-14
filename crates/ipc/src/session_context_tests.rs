@@ -39,7 +39,7 @@ fn foreground_pid_is_absent_or_a_real_process() {
 #[test]
 fn audio_pids_are_sanitized_before_they_are_returned() {
     // Whatever the machine is playing, the report never carries a system PID.
-    for pid in active_audio_pids() {
+    for pid in active_audio_pids().unwrap_or_default() {
         assert!(pid > MIN_REPORTED_PID);
     }
 }

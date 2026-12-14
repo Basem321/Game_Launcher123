@@ -30,6 +30,7 @@ fn corrupt_profiles_rejects_game_started_without_mutating_system() {
         adaptive: None,
         adaptive_warnings: Vec::new(),
         adaptive_session_started_unix_ms: 0,
+        rollback_retry_not_before: None,
     };
 
     let resp = engine.handle(Request::GameStarted {
@@ -74,6 +75,7 @@ fn watchdog_session_ttl_rolls_back_even_while_the_game_is_running() {
         adaptive: None,
         adaptive_warnings: Vec::new(),
         adaptive_session_started_unix_ms: 0,
+        rollback_retry_not_before: None,
     };
 
     let errors =

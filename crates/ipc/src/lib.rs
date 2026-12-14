@@ -13,6 +13,8 @@ pub use wire::{AdaptiveActionReport, AdaptiveDecision, AdaptiveReport, ProcessBp
 #[cfg(windows)]
 pub mod pipe_server;
 #[cfg(windows)]
+mod pipe_sid;
+#[cfg(windows)]
 mod pipe_stream;
 
 pub const PIPE_NAME: &str = r"\\.\pipe\RadialGuard";
@@ -128,11 +130,25 @@ impl Request {
             }
         }
         if let Self::SessionContext {
-            active_audio_pids, ..
+            active_audio_pids,
+            foreground_pid,
         } = self
         {
             if active_audio_pids.len() > MAX_SESSION_PIDS {
                 return Err("active_audio_pids exceeds the 64 PID cap");
+            }
+            // BUG-037: the wire boundary sanitizes too — never trust the
+            // sender to drop system/duplicate PIDs. PID 0/1..=4 are the
+            // idle/system processes; duplicates are protocol noise.
+            let mut seen: Vec<u32> = Vec::with_capacity(active_audio_pids.len());
+            for pid in active_audio_pids {
+                if *pid <= 4 || seen.contains(pid) {
+                    return Err("active_audio_pids contains a system or duplicate PID");
+                }
+                seen.push(*pid);
+            }
+            if foreground_pid.is_some_and(|pid| pid <= 4) {
+                return Err("foreground_pid is a system PID");
             }
         }
         Ok(())
@@ -140,10 +156,14 @@ impl Request {
 }
 
 fn valid_wire_name(value: &str, max_bytes: usize) -> bool {
+    // BUG-037: also reject traversal tokens and pattern wildcards —
+    // downstream code must never receive "..", ".", or "*…*" as a name.
     !value.trim().is_empty()
+        && value != "."
+        && value != ".."
         && value.len() <= max_bytes
         && value == value.trim()
-        && !value.contains(['\\', '/', ':'])
+        && !value.contains(['\\', '/', ':', '*', '?'])
         && !value.chars().any(char::is_control)
 }
 

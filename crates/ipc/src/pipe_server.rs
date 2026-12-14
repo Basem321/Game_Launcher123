@@ -7,18 +7,15 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{FromRawHandle, RawHandle};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
     CloseHandle, LocalFree, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
     INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
-use windows::Win32::Security::{
-    GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
-    TOKEN_USER,
-};
+use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_READ_DATA,
     FILE_SHARE_NONE, FILE_WRITE_DATA, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SYNCHRONIZE,
@@ -28,21 +25,19 @@ use windows::Win32::System::Pipes::{
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcess, OpenProcessToken, ResetEvent, WaitForMultipleObjects,
-    WaitForSingleObject, INFINITE,
+    CreateEventW, ResetEvent, WaitForMultipleObjects, WaitForSingleObject, INFINITE,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
+pub use crate::pipe_sid::current_user_sid;
 pub use crate::pipe_stream::OverlappedPipeStream;
 
 const WAIT_OBJECT_1: u32 = WAIT_OBJECT_0.0 + 1;
 const CREATE_RETRY_DELAY_MS: u32 = 1_000;
 
-/// Explicit access mask: `FILE_READ_DATA (0x1) | FILE_WRITE_DATA (0x2) | FILE_READ_ATTRIBUTES (0x80) | FILE_WRITE_ATTRIBUTES (0x100) | READ_CONTROL (0x20000) | SYNCHRONIZE (0x100000)`.
-/// Deliberately omits `FILE_APPEND_DATA` (`0x4`, which grants `FILE_CREATE_PIPE_INSTANCE` on pipes),
-/// `WRITE_DAC` (`0x40000`), and `WRITE_OWNER` (`0x80000`).
+/// Explicit access mask (read/write/attrs/control/sync) deliberately omitting
+/// `FILE_APPEND_DATA` (pipe-create), `WRITE_DAC`, and `WRITE_OWNER`.
 const PIPE_USER_ACCESS_MASK: &str = "0x00120183";
-
 pub fn to_wide(value: &str) -> Vec<u16> {
     OsStr::new(value)
         .encode_wide()
@@ -50,11 +45,25 @@ pub fn to_wide(value: &str) -> Vec<u16> {
         .collect()
 }
 
-/// Builds a Named Pipe SDDL granting full access to SYSTEM/Admins and explicit
-/// read/write/synchronize (without `FILE_APPEND_DATA`, `WRITE_DAC`, or `WRITE_OWNER`) to `user_sid`.
+/// Strict SID shape check (BUG-038): `S-1-<authority>(-<rid>)*`, decimal only.
+pub fn is_valid_sid(sid: &str) -> bool {
+    let sid = sid.trim();
+    let mut parts = sid.split('-');
+    if parts.next() != Some("S") || parts.next() != Some("1") {
+        return false;
+    }
+    let rest: Vec<&str> = parts.collect();
+    rest.len() >= 2
+        && sid.len() <= 128
+        && rest
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 15 && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// SDDL: SYSTEM/Admins full; `user_sid` explicit read/write/sync (no pipe-create/DAC/owner).
 pub fn build_user_pipe_sddl(user_sid: Option<&str>) -> String {
     match user_sid {
-        Some(sid) if !sid.trim().is_empty() => format!(
+        Some(sid) if is_valid_sid(sid) => format!(
             "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;{PIPE_USER_ACCESS_MASK};;;{})",
             sid.trim()
         ),
@@ -132,7 +141,9 @@ pub fn connect_overlapped(pipe: HANDLE, pipe_event: HANDLE, stop_event: HANDLE) 
             if wait.0 == WAIT_OBJECT_0.0 {
                 unsafe {
                     let _ = CancelIoEx(pipe, Some(&ov));
-                    let _ = WaitForSingleObject(pipe_event, 500);
+                    // BUG-019: observe cancellation completion before the
+                    // caller may close the pipe handle.
+                    let _ = WaitForSingleObject(pipe_event, INFINITE);
                 }
                 return false;
             }
@@ -197,13 +208,21 @@ pub fn run_overlapped_accept_loop<F>(
             let pipe_raw = pipe.0 as usize;
             let stop_raw = stop_event.0 as usize;
             clients.push(thread::spawn(move || {
+                // BUG-020: RAII guard closes the pipe even when the
+                // handler panics (unwind) instead of leaking it.
+                struct PipeGuard(HANDLE);
+                impl Drop for PipeGuard {
+                    fn drop(&mut self) {
+                        unsafe {
+                            let _ = DisconnectNamedPipe(self.0);
+                            let _ = CloseHandle(self.0);
+                        }
+                    }
+                }
                 let pipe_h = HANDLE(pipe_raw as *mut std::ffi::c_void);
                 let stop_h = HANDLE(stop_raw as *mut std::ffi::c_void);
+                let _guard = PipeGuard(pipe_h);
                 handler(pipe_h, stop_h);
-                unsafe {
-                    let _ = DisconnectNamedPipe(pipe_h);
-                    let _ = CloseHandle(pipe_h);
-                }
             }));
         } else {
             unsafe {
@@ -219,51 +238,6 @@ pub fn run_overlapped_accept_loop<F>(
     unsafe {
         let _ = CloseHandle(pipe_event);
     }
-}
-
-pub fn current_user_sid() -> Result<String, String> {
-    let mut token = HANDLE::default();
-    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }
-        .map_err(|e| format!("cannot open current user token: {e}"))?;
-    let result = (|| {
-        let mut bytes = 0u32;
-        let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut bytes) };
-        if bytes == 0 {
-            return Err("cannot size current user token information".to_string());
-        }
-        let words = bytes.div_ceil(std::mem::size_of::<usize>() as u32) as usize;
-        let mut buffer = vec![0usize; words];
-        unsafe {
-            GetTokenInformation(
-                token,
-                TokenUser,
-                Some(buffer.as_mut_ptr().cast()),
-                bytes,
-                &mut bytes,
-            )
-        }
-        .map_err(|e| format!("cannot read current user token information: {e}"))?;
-        let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
-        let mut sid_text = PWSTR::null();
-        unsafe { ConvertSidToStringSidW(user.User.Sid, &mut sid_text) }
-            .map_err(|e| format!("cannot format current user SID: {e}"))?;
-        let sid_result = unsafe {
-            let mut length = 0usize;
-            while *sid_text.0.add(length) != 0 {
-                length += 1;
-            }
-            String::from_utf16(std::slice::from_raw_parts(sid_text.0, length))
-                .map_err(|e| format!("invalid current user SID text: {e}"))
-        };
-        unsafe {
-            let _ = LocalFree(Some(HLOCAL(sid_text.0 as _)));
-        }
-        sid_result
-    })();
-    unsafe {
-        let _ = CloseHandle(token);
-    }
-    result
 }
 
 /// Opens a Named Pipe client with explicit `FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE`

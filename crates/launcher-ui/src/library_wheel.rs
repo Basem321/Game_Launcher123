@@ -28,8 +28,28 @@ pub(super) fn load_sub_wheel_sync(
     source: String,
 ) -> Result<serde_json::Value, String> {
     let target = PathBuf::from(name.trim());
-    if target.exists() {
+    // BUG-088: a frontend-supplied name must resolve inside a known
+    // wheel base (the source file's folder or Documents\Game Groups).
+    // Absolute paths and `..` escapes outside those bases are refused;
+    // an absolute target previously replaced the base via Path::join.
+    if target.is_absolute() {
+        let mut bases: Vec<PathBuf> = Vec::new();
+        if let Some(base) = Path::new(source.trim()).parent() {
+            bases.push(base.to_path_buf());
+        }
+        if let Some(documents) = dirs::document_dir() {
+            bases.push(documents.join("Game Groups"));
+        }
+        if !wheel_path_allowed(&target, &bases) {
+            return Err("Sub-wheel path is outside the known wheel folders".to_owned());
+        }
         return load_wheel_value(&target);
+    }
+    if target
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Sub-wheel name must not contain '..'".to_owned());
     }
     let mut candidates = Vec::new();
     if let Some(base) = Path::new(source.trim()).parent() {
@@ -49,6 +69,18 @@ pub(super) fn load_sub_wheel_sync(
         }
     }
     Err(format!("Could not find sub-wheel '{}'", name.trim()))
+}
+
+/// Canonical-prefix membership used by `load_sub_wheel_sync` (BUG-088).
+fn wheel_path_allowed(path: &Path, bases: &[PathBuf]) -> bool {
+    let Ok(canonical) = path.canonicalize() else {
+        return false;
+    };
+    bases.iter().any(|base| {
+        base.canonicalize()
+            .map(|root| canonical.starts_with(&root))
+            .unwrap_or(false)
+    })
 }
 
 pub(super) fn load_wheel_value(target: &Path) -> Result<serde_json::Value, String> {

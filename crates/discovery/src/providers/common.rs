@@ -122,10 +122,12 @@ fn exe_files(path: &Path) -> Vec<PathBuf> {
         .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path())
+        // BUG-073: a DIRECTORY named *.exe is not an executable candidate.
         .filter(|entry| {
-            entry
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+            entry.is_file()
+                && entry
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
         })
         .collect()
 }
@@ -140,31 +142,30 @@ pub fn select_primary_exe(
             .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
             && !is_helper_exe(path)
     });
-    candidates.sort_by(|left, right| {
-        let score = |path: &Path| {
+    // BUG-081: stat each candidate once up front instead of per comparison.
+    let mut scored: Vec<(PathBuf, (bool, bool, bool, u64))> = candidates
+        .into_iter()
+        .map(|path| {
             let stem = path
                 .file_stem()
                 .and_then(|value| value.to_str())
                 .unwrap_or_default();
             let normalized_stem = normalize_name(stem);
-            let shipping = is_shipping_binary(path);
+            let shipping = is_shipping_binary(&path);
             let name_match = !preferred.is_empty() && normalized_stem.starts_with(&preferred);
             let non_launcher = !stem.to_ascii_lowercase().contains("launcher");
-            let size = path
-                .metadata()
-                .map(|metadata| metadata.len())
-                .unwrap_or_default();
-            (shipping, name_match, non_launcher, size)
-        };
-        let left_score = score(left);
-        let right_score = score(right);
-        right_score.cmp(&left_score).then_with(|| {
+            let size = path.metadata().map(|m| m.len()).unwrap_or_default();
+            (path, (shipping, name_match, non_launcher, size))
+        })
+        .collect();
+    scored.sort_by(|(left, left_score), (right, right_score)| {
+        right_score.cmp(left_score).then_with(|| {
             left.to_string_lossy()
                 .to_lowercase()
                 .cmp(&right.to_string_lossy().to_lowercase())
         })
     });
-    candidates.into_iter().next()
+    scored.into_iter().map(|(path, _)| path).next()
 }
 
 fn normalize_name(value: &str) -> String {
@@ -207,27 +208,88 @@ pub fn is_helper_exe(path: &Path) -> bool {
         || stem.starts_with("battleye")
         || stem.starts_with("beservice")
         || stem.starts_with("belauncher")
-        || [
-            "dxsetup",
-            "dxwebsetup",
-            "setup",
-            "install",
-            "touchup",
-            "cleanup",
-            "quicksfv",
-            "repair",
-            "updater",
-            "patcher",
-            "helper",
-        ]
-        .iter()
-        .any(|name| stem == *name || stem.ends_with(name))
-        || stem.ends_with("_helper")
-        || stem.ends_with("-helper")
+        || stem.contains("prereq")
+        // BUG-073: token-based helper matching — "ShipRepair" is a game,
+        // while UEPrereqSetup_x64 (setup token) is a prerequisite.
+        || stem
+            .split(['_', '-'])
+            .any(|token| {
+                matches!(
+                    token,
+                    "dxsetup"
+                        | "dxwebsetup"
+                        | "setup"
+                        | "install"
+                        | "touchup"
+                        | "cleanup"
+                        | "quicksfv"
+                        | "repair"
+                        | "updater"
+                        | "patcher"
+                        | "helper"
+                )
+            })
 }
 
 pub fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+/// Joins `relative` onto `base` only when the lexical result stays
+/// inside `base` (BUG-066): absolute relatives and `..` escapes from
+/// manifest-controlled values (Steam installdir, Epic launch exe,
+/// Xbox executable names) are refused.
+pub fn contained_join(base: &Path, relative: &str) -> Option<PathBuf> {
+    let rel = Path::new(relative);
+    if rel.is_absolute() {
+        return None;
+    }
+    fn components(path: &Path) -> Vec<std::path::Component<'_>> {
+        path.components().collect()
+    }
+    let mut resolved: Vec<std::path::Component<'_>> = components(base);
+    for component in rel.components() {
+        match component {
+            std::path::Component::Normal(_) => resolved.push(component),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => match resolved.last() {
+                Some(std::path::Component::Normal(_)) => {
+                    resolved.pop();
+                }
+                _ => return None,
+            },
+            std::path::Component::RootDir | std::path::Component::Prefix(_) => return None,
+        }
+    }
+    let base_components = components(base);
+    if resolved.len() < base_components.len()
+        || resolved[..base_components.len()] != base_components[..]
+    {
+        return None;
+    }
+    // Rebuild ensuring we never popped into/below the base root frame:
+    // a `..` that popped a base component is caught by len check above
+    // only when the result would be shorter than base; exact-base
+    // results (dir itself) are allowed.
+    let mut out = PathBuf::new();
+    for c in &resolved {
+        out.push(c.as_os_str());
+    }
+    Some(out)
+}
+
+/// Percent-encodes a URI path/query segment (BUG-067).
+pub fn percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 #[link(name = "kernel32")]

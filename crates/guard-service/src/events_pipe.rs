@@ -10,7 +10,6 @@ use crate::engine::GuardEngine;
 use crate::event_hub::EventHub;
 use crate::kernel_process::KernelProcessControl;
 use crate::paths::log_msg;
-use radial_core::guard::ProtectedList;
 use radial_ipc::pipe_server::{
     build_user_pipe_sddl, run_overlapped_accept_loop, OverlappedPipeStream,
 };
@@ -21,13 +20,9 @@ use radial_ipc::{
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Pipes::{GetNamedPipeClientProcessId, PeekNamedPipe};
-use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION,
-};
+use windows::Win32::System::Threading::WaitForSingleObject;
 
 const EVENT_PIPE_MAX_INSTANCES: u32 = 16;
 const EVENT_PIPE_IO_TIMEOUT_MS: u32 = 5_000;
@@ -49,7 +44,9 @@ fn run(
     stop_event: HANDLE,
 ) {
     let (sid, install_dir, log_path) = {
-        let state = engine.lock().unwrap();
+        let state = engine
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         (
             state.cfg.allowed_user_sid.clone(),
             state.cfg.install_dir.clone(),
@@ -80,7 +77,12 @@ fn serve_client(
 ) {
     let mut client_pid = 0u32;
     if unsafe { GetNamedPipeClientProcessId(pipe, &mut client_pid) }.is_err()
-        || verify_client_exe(client_pid, install_dir).is_err()
+        || crate::client_verify::verify_client_exe_named(
+            client_pid,
+            install_dir,
+            &["guard-agent.exe"],
+        )
+        .is_err()
     {
         return;
     }
@@ -152,33 +154,4 @@ fn pump_events(
     }
     events.unsubscribe(subscription_id);
     kp_control.set_subscribers(events.subscriber_count());
-}
-
-fn verify_client_exe(pid: u32, install_dir: &str) -> Result<(), String> {
-    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-        .map_err(|error| format!("cannot inspect agent PID {pid}: {error}"))?;
-    let mut buffer = vec![0u16; 1024];
-    let mut length = buffer.len() as u32;
-    let result = unsafe {
-        QueryFullProcessImageNameW(
-            process,
-            PROCESS_NAME_WIN32,
-            PWSTR(buffer.as_mut_ptr()),
-            &mut length,
-        )
-    };
-    unsafe {
-        let _ = CloseHandle(process);
-    }
-    result.map_err(|error| format!("QueryFullProcessImageNameW failed: {error}"))?;
-    let client_path =
-        ProtectedList::normalize_path(&String::from_utf16_lossy(&buffer[..length as usize]));
-    let mut allowed = ProtectedList::normalize_path(install_dir);
-    if !allowed.ends_with('/') {
-        allowed.push('/');
-    }
-    client_path
-        .starts_with(&allowed)
-        .then_some(())
-        .ok_or_else(|| "agent executable is outside the installed RadialGuard directory".into())
 }

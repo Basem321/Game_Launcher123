@@ -61,7 +61,10 @@ pub fn format_iso_utc_ms(unix_ms: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}:{sec:02}.{ms:03}Z")
 }
 
-/// Parses ISO-8601 UTC timestamp (`YYYY-MM-DDTHH:MM:SS[.fffffff]Z`) into unix milliseconds.
+/// Parses ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SS[.fffffff]Z` or with
+/// a `±HH:MM` offset) into unix milliseconds (BUG-079: offsets are
+/// applied, fields range-checked, fractional seconds parsed by chars
+/// so multi-byte input cannot panic on byte slicing).
 pub fn parse_iso_utc_ms(raw: &str) -> Option<i64> {
     let trimmed = raw.trim().trim_end_matches('Z');
     let (date_part, time_part) = trimmed.split_once('T')?;
@@ -69,8 +72,12 @@ pub fn parse_iso_utc_ms(raw: &str) -> Option<i64> {
     let year: i64 = d.next()?.parse().ok()?;
     let month: i64 = d.next()?.parse().ok()?;
     let day: i64 = d.next()?.parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || year.abs() > 999_999 {
+        return None;
+    }
 
-    let time_no_tz = time_part.split(['+', '-']).next()?;
+    // Split a trailing ±HH:MM[:SS] offset (after the time itself).
+    let (time_no_tz, offset_secs) = split_offset(time_part);
     let (hms, frac) = match time_no_tz.split_once('.') {
         Some((h, f)) => (h, f),
         None => (time_no_tz, ""),
@@ -79,15 +86,55 @@ pub fn parse_iso_utc_ms(raw: &str) -> Option<i64> {
     let hour: i64 = t.next()?.parse().ok()?;
     let min: i64 = t.next()?.parse().ok()?;
     let sec: i64 = t.next()?.parse().ok()?;
+    if hour > 23 || min > 59 || sec > 61 {
+        return None;
+    }
     let ms: i64 = if frac.is_empty() {
         0
     } else {
-        let padded = format!("{frac:0<3}");
-        padded[..3].parse().ok()?
+        let digits: String = frac.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.is_empty() {
+            return None;
+        }
+        let mut padded = digits;
+        while padded.len() < 3 {
+            padded.push('0');
+        }
+        padded.chars().take(3).collect::<String>().parse().ok()?
     };
 
     let days = days_from_civil(year, month, day);
-    Some(((days * 86_400) + (hour * 3_600) + (min * 60) + sec) * 1000 + ms)
+    let local_secs = (days * 86_400) + (hour * 3_600) + (min * 60) + sec;
+    Some((local_secs - offset_secs) * 1000 + ms)
+}
+
+/// Splits `HH:MM:SS[.frac]±HH:MM` into the local time text and offset
+/// seconds (positive offset = east of UTC, so UTC = local - offset).
+fn split_offset(time_part: &str) -> (&str, i64) {
+    // The offset sign is the first + or - after the HH:MM:SS core.
+    let Some(sign_pos) = time_part
+        .char_indices()
+        .skip_while(|(_, c)| *c != '+' && *c != '-')
+        .map(|(i, _)| i)
+        .find(|&i| i >= 8 || time_part[..i].matches(':').count() >= 2)
+    else {
+        return (time_part, 0);
+    };
+    let sign = if time_part.as_bytes()[sign_pos] == b'-' {
+        -1
+    } else {
+        1
+    };
+    let offset_text = &time_part[sign_pos + 1..];
+    let mut it = offset_text.split(':');
+    let Some(hours) = it.next().and_then(|h| h.parse::<i64>().ok()) else {
+        return (time_part, 0);
+    };
+    let minutes = it.next().and_then(|m| m.parse::<i64>().ok()).unwrap_or(0);
+    (
+        &time_part[..sign_pos],
+        sign * (hours * 3_600 + minutes * 60),
+    )
 }
 
 fn civil_from_days(z: i64) -> (i64, i64, i64) {

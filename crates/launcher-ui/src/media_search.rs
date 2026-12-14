@@ -85,7 +85,9 @@ pub(super) fn search_igdb_matches(query: &str) -> Result<Vec<MediaSearchHit>, St
         return Err("IGDB credentials are not configured".to_owned());
     }
 
-    let escaped = query.replace('"', "\\\"");
+    // BUG-102: escape backslashes too (a trailing \" previously broke
+    // out of the Apicalypse quoted string) — reuse the crate escaper.
+    let escaped = radial_media::sources::igdb::escape_igdb_query(query);
     let body = format!("search \"{escaped}\";\nfields name;\nlimit 10;");
     let clock = SystemClock;
     let transport = UreqTransport;

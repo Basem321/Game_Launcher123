@@ -6,6 +6,22 @@ use std::time::{Duration, Instant};
 
 static VOICE_PROCESS: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
 
+/// Absolute PowerShell path (BUG-099): a bare `powershell.exe` relies
+/// on PATH resolution; prefer the inbox copy under SystemRoot.
+fn powershell_path() -> std::path::PathBuf {
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let candidate = std::path::PathBuf::from(root)
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    std::path::PathBuf::from("powershell.exe")
+}
+
 #[tauri::command]
 pub async fn start_voice_recognition(phrases: Vec<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || start_voice_recognition_sync(phrases))
@@ -52,7 +68,7 @@ if ($script:recognizedPhrase) { [Console]::WriteLine($script:recognizedPhrase) }
 $recognizer.Dispose()
 "#;
 
-    let mut child = Command::new("powershell.exe")
+    let mut child = Command::new(powershell_path())
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -60,12 +76,22 @@ $recognizer.Dispose()
         .spawn()
         .map_err(|error| format!("Windows speech recognizer could not start: {error}"))?;
     let json = serde_json::to_vec(&phrases).map_err(|error| error.to_string())?;
-    child
+    // BUG-099: never drop a live Child on error paths (dropping does
+    // not kill it) — terminate explicitly first.
+    let write_result = child
         .stdin
         .as_mut()
-        .ok_or_else(|| "voice process input is unavailable".to_owned())?
-        .write_all(&[json.as_slice(), b"\n"].concat())
-        .map_err(|error| error.to_string())?;
+        .ok_or_else(|| "voice process input is unavailable".to_owned())
+        .and_then(|stdin| {
+            stdin
+                .write_all(&[json.as_slice(), b"\n"].concat())
+                .map_err(|error| error.to_string())
+        });
+    if let Err(error) = write_result {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
+    }
     slot.replace(child);
     Ok(())
 }
@@ -87,7 +113,13 @@ fn stop_voice_recognition_sync() -> Result<Option<String>, String> {
         return Ok(None);
     };
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(b"\n").map_err(|error| error.to_string())?;
+        // BUG-099: a failed stop signal kills the child explicitly
+        // instead of dropping it live and losing the phrase silently.
+        if stdin.write_all(b"\n").is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("voice process input is unavailable".to_owned());
+        }
         let _ = stdin.flush();
     }
 

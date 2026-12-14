@@ -101,3 +101,40 @@ fn service_with_active_dependents_is_protected() {
     assert!(!ProtectedList::is_protected_service("DoSvc", &[]));
     assert!(ProtectedList::is_protected_service("vgc", &[]));
 }
+
+#[test]
+fn normalize_path_resolves_dot_segments_and_prefixes() {
+    assert_eq!(
+        ProtectedList::normalize_path(r"C:\Games\..\Games\X.EXE"),
+        "c:/games/x.exe"
+    );
+    assert_eq!(
+        ProtectedList::normalize_path(r"\\?\C:\Games\.\X.EXE"),
+        "c:/games/x.exe"
+    );
+    assert_eq!(
+        ProtectedList::normalize_path(r"C:\Games\\Sub\\\X.EXE"),
+        "c:/games/sub/x.exe"
+    );
+    assert_eq!(
+        ProtectedList::normalize_path(r"C:\..\evil.exe"),
+        "c:/evil.exe"
+    );
+}
+
+#[test]
+fn short_83_spelling_of_protected_stem_is_protected() {
+    let ctx = ProtectedContext::default();
+    assert!(ProtectedList::is_protected_exe(
+        "SVCHOS~1.EXE",
+        None,
+        None,
+        &ctx
+    ));
+    assert!(ProtectedList::is_protected_exe(
+        "svchost.exe",
+        None,
+        None,
+        &ctx
+    ));
+}

@@ -44,6 +44,15 @@ pub fn analyze_bufferbloat(
         };
     };
 
+    // BUG-053: non-finite samples are "unknown", never silently healthy
+    // (NaN comparisons are all false and previously read as Healthy).
+    if !base.is_finite() || !cur.is_finite() {
+        return BufferbloatAnalysis {
+            kind: BufferbloatKind::Healthy,
+            diagnosis: "Ping measurement unavailable (non-finite sample)".into(),
+            suggestion: None,
+        };
+    }
     let delta = cur - base;
     let is_spike = delta >= SPIKE_DELTA_MS || (base >= 10.0 && cur >= base * 1.5 && delta >= 15.0);
     if !is_spike {
@@ -66,14 +75,16 @@ pub fn analyze_bufferbloat(
 
     for (pid, exe, rx_bps, tx_bps) in processes {
         let total = rx_bps.saturating_add(*tx_bps);
+        // BUG-053: protected/game processes never count as the
+        // "single stream" a diagnosis may name.
+        if *pid <= 4 || ProtectedList::is_protected_exe(exe, None, Some(*pid), &prot_ctx) {
+            continue;
+        }
         if total >= MODERATE_TRAFFIC_BPS {
             active_consumers += 1;
             if single_consumer_name.is_none() {
                 single_consumer_name = Some(exe.clone());
             }
-        }
-        if *pid <= 4 || ProtectedList::is_protected_exe(exe, None, Some(*pid), &prot_ctx) {
-            continue;
         }
         if top_unprotected.as_ref().is_none_or(|(_, _, b)| total > *b) {
             top_unprotected = Some((*pid, exe.as_str(), total));

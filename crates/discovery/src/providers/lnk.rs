@@ -11,13 +11,24 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink, SLGP_RAWPATH};
 
 pub(super) fn target(shortcut: &Path) -> Option<PathBuf> {
+    // BUG-069: on an MTA thread CoInitializeEx(STA) fails with
+    // RPC_E_CHANGED_MODE — previously every .lnk silently returned
+    // None. Proceed on the existing apartment (COM marshals the
+    // in-proc ShellLink call) and only uninitialize if we initialized.
     let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    if initialized.is_err() {
+    // RPC_E_CHANGED_MODE = 0x80010106: already initialized (as MTA).
+    let we_initialized = if initialized.is_ok() {
+        true
+    } else if initialized.0 == 0x8001_0106u32 as i32 {
+        false
+    } else {
         return None;
-    }
+    };
     let result = unsafe { read_target(shortcut) };
-    unsafe {
-        CoUninitialize();
+    if we_initialized {
+        unsafe {
+            CoUninitialize();
+        }
     }
     result
 }

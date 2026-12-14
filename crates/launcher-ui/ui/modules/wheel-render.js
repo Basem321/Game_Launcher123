@@ -1,8 +1,9 @@
-import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./state.js";
+import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state, trimSessionCaches } from "./state.js";
 import { applyAccent, escapeHtml, toMediaUrl, updateCenterHub, updateStatusBar, wedgeBounds, wrapSliceLabel } from "./theme.js";
 import { formatPlaytime, lastPlayedTime } from "./collections.js";
-import { gameIconPath, heroBackdropUrl, mediaFor, requestMedia, setBackdrop, updateHero, wheelCoverUrl } from "./hero-media.js";
+import { heroBackdropUrl, mediaFor, requestMedia, setBackdrop, updateHero, wheelCoverUrl } from "./hero-media.js";
 import { renderFranchisePopouts } from "./wheel-franchise.js";
+import { itemIcon, requestGameIcon } from "./wheel_icons.js";
 
 export function polar(cx, cy, radius, degrees) {
   const rad = ((degrees - 90) * Math.PI) / 180;
@@ -17,29 +18,6 @@ export function arcPath(cx, cy, inner, outer, start, end) {
   const large = end - start > 180 ? 1 : 0;
   return `M ${x1} ${y1} A ${outer} ${outer} 0 ${large} 1 ${x2} ${y2} L ${x3} ${y3} A ${inner} ${inner} 0 ${large} 0 ${x4} ${y4} Z`;
 }
-
-function itemIcon(game) {
-  const path = gameIconPath(game);
-  return path ? state.iconCache[path.toLowerCase()] || "" : "";
-}
-
-function requestGameIcon(game, renderWheelFn) {
-  const path = gameIconPath(game);
-  const key = path.toLowerCase();
-  if (!path || Object.hasOwn(state.iconCache, key) || state.pendingIcons.has(key)) return;
-  state.pendingIcons.add(key);
-  invoke("get_game_icon", { path })
-    .then((icon) => {
-      state.iconCache[key] = icon || "";
-      const onCurrentPage = currentPageGames().some((item) =>
-        gameIconPath(item).toLowerCase() === key ||
-        (Array.isArray(item.Franchise) && item.Franchise.some((child) => gameIconPath(child).toLowerCase() === key)));
-      if (onCurrentPage) renderWheelFn();
-    })
-    .catch(() => { state.iconCache[key] = ""; })
-    .finally(() => state.pendingIcons.delete(key));
-}
-
 export function renderDetails(setPageFn) {
   const game = displayedDetailsGame();
   updateCenterHub(game, game ? itemIcon(game) : "");
@@ -49,7 +27,6 @@ export function renderDetails(setPageFn) {
   if (!game) {
     document.getElementById("gameStats").hidden = true;
     dom.titleEl().textContent = "No games discovered";
-    dom.metaEl().textContent = `${state.visibleGames.length} games`;
     dom.descEl().textContent = "Install a game or use the discovery rescan to populate your library.";
     updateHero(null, {});
     setBackdrop("");
@@ -73,7 +50,6 @@ export function renderDetails(setPageFn) {
   const localHeroPath = media.LocalHeroPath || state.localArtCache[artKey] || "";
   // Backdrop shows only the wide Hero asset; compact covers stay in slices.
   setBackdrop(heroBackdropUrl(media, localHeroPath));
-  dom.metaEl().textContent = `${state.activeWheel.name || "Games"} · ${game.Source || "Local"} • ${state.visibleGames.length} games`;
   const titleWords = String(game.Name || "Game").trim().split(/\s+/);
   if (titleWords.length > 1) {
     const finalWord = titleWords.pop();
@@ -81,15 +57,14 @@ export function renderDetails(setPageFn) {
   } else {
     dom.titleEl().textContent = titleWords[0] || "Game";
   }
-  const description = media.Description || game.Desc || media.Genre || game.Genre || "Resolving artwork and game details…";
+  const description = media.Description || game.Desc || media.Genre || game.Genre || "Resolving artwork and game detailsâ€¦";
   const playtime = formatPlaytime(game);
-  dom.descEl().textContent = playtime ? `${description} · ${playtime}` : description;
+  dom.descEl().textContent = playtime ? `${description} Â· ${playtime}` : description;
   const statsEl = document.getElementById("gameStats");
   const lastPlayed = lastPlayedTime(game);
   const stats = [];
   const genre = media.Genre || game.Genre || "";
   if (genre) stats.push(`<span class="game-stat">${escapeHtml(genre)}</span>`);
-  if (game.Source) stats.push(`<span class="game-stat">${escapeHtml(game.Source)}</span>`);
   if (playtime) stats.push(`<span class="game-stat">${escapeHtml(playtime)}</span>`);
   if (state.features.playtime_lastplayed && lastPlayed > 0) {
     const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(lastPlayed);
@@ -116,8 +91,17 @@ export function renderDetails(setPageFn) {
 
 export function renderWheel(handlers) {
   state.wheelHandlers = handlers;
+  trimSessionCaches();
   const list = currentPageGames();
   if (state.hoveredIndex !== null && state.hoveredIndex >= list.length) state.hoveredIndex = null;
+  // BUG-119: a franchise hover whose parent left the page must not
+  // stay pinned after its node was replaced by an async redraw.
+  if (
+    state.hoveredFranchise &&
+    !list.includes(state.hoveredFranchise.parent)
+  ) {
+    state.hoveredFranchise = null;
+  }
   const activeIndex = state.hoveredIndex ?? state.selected;
   const current = displayedDetailsGame();
   updateCenterHub(current, current ? itemIcon(current) : "");
@@ -238,6 +222,19 @@ export function renderWheel(handlers) {
       group.appendChild(time);
     }
 
+    // BUG-123: slices are keyboard-operable buttons, not pointer-only.
+    group.setAttribute("tabindex", "0");
+    group.setAttribute("role", "button");
+    group.setAttribute("aria-label", `Launch ${game.Name || "game"}`);
+    group.addEventListener("focus", () => applyHover(i));
+    group.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        state.selected = i;
+        state.hoveredIndex = null;
+        handlers.launchSelected();
+      }
+    });
     group.addEventListener("mouseenter", () => applyHover(i));
     group.addEventListener("mouseleave", () => {
       if (state.hoveredIndex === i) {

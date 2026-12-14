@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 use windows::Win32::System::Threading::{
-    CreateEventW, ResetEvent, WaitForMultipleObjects, WaitForSingleObject,
+    CreateEventW, ResetEvent, WaitForMultipleObjects, WaitForSingleObject, INFINITE,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
@@ -65,7 +65,12 @@ impl OverlappedPipeStream {
     fn cancel_io(&self, overlapped: &OVERLAPPED) {
         unsafe {
             let _ = CancelIoEx(self.handle, Some(overlapped));
-            let _ = WaitForSingleObject(self.event, 5_000);
+            // BUG-019: wait for actual completion before the caller can
+            // drop the stack OVERLAPPED/buffers/handle. CancelIoEx
+            // completion is guaranteed to signal the event (barring a
+            // wedged driver), so an unbounded wait here is the safe
+            // choice over a use-after-scope.
+            let _ = WaitForSingleObject(self.event, INFINITE);
             let mut done = 0u32;
             let _ = GetOverlappedResult(self.handle, overlapped, &mut done, false);
         }

@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 
 Write-Host "Building Rust workspace (Release)..." -ForegroundColor Cyan
-cargo build --workspace --release
+cargo build --workspace --release --locked
 if ($LASTEXITCODE -ne 0) { throw "Rust build failed ($LASTEXITCODE)" }
 
 $stageDir = Join-Path $root 'dist\stage'

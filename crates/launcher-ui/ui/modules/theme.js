@@ -74,8 +74,15 @@ export function updateStatusBar() {
 }
 
 export function toMediaUrl(value) {
-  const path = String(value || "");
-  if (!path || /^(?:https?:|data:|blob:|asset:)/i.test(path)) return path;
+  const path = String(value || "").trim();
+  if (!path) return path;
+  // BUG-106: remote metadata may only contribute http(s) media or
+  // raster/SVG *image* data URLs. data:text/html, blob:, javascript:
+  // and other schemes from untrusted providers are refused (empty).
+  if (/^https?:\/\//i.test(path)) return path;
+  if (/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)[;,]/i.test(path)) return path;
+  if (/^data:image\/svg\+xml[;,]/i.test(path)) return path;
+  if (/^(?:data:|blob:|javascript:)/i.test(path)) return "";
   return window.RadialBridge.convertFileSrc(path);
 }
 

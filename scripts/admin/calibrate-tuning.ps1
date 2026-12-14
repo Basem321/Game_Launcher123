@@ -1,3 +1,4 @@
+#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
   Validates one adaptive tuning A/B report and (only with -Apply) writes
@@ -63,10 +64,19 @@ if (-not $Apply) {
     exit 0
 }
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+# BUG-139: refuse to write the security gate into a directory whose
+# ACL still grants write access to plain Users (unhardened/custom dir).
+$dataAcl = Get-Acl $DataDir
+$usersWrite = $dataAcl.Access | Where-Object {
+    $_.IdentityReference -match 'Users' -and
+    ($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Write -ne 0 -or
+     $_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::FullControl -ne 0)
+}
+if ($usersWrite) { throw "Refusing to write tuning gate: $DataDir grants write access to Users; harden its ACL first (see installer/install.ps1)." }
 if (Test-Path -LiteralPath $gatePath) {
     Copy-Item -LiteralPath $gatePath -Destination "$gatePath.bak" -Force
 }
-$temp = "$gatePath.tmp"
+$temp = "$gatePath.tmp-" + [guid]::NewGuid().ToString('N')
 # Windows PowerShell 5.1's -Encoding UTF8 writes a BOM. Write without one so
 # the service's strict JSON parser reads the gate exactly as intended.
 $json = $gate | ConvertTo-Json

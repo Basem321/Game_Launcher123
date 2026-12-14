@@ -11,24 +11,33 @@ pub fn resolve_wikipedia(
     candidates: &[NameCandidate],
     transport: &dyn HttpTransport,
 ) -> SourceOutcome {
+    // BUG-077: first transient failure is remembered; later candidates
+    // still get their chance.
+    let mut first_failure: Option<SourceOutcome> = None;
     for candidate in candidates.iter().take(4) {
         let slug = url_encode(&candidate.name.replace(' ', "_"));
         let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{slug}");
         let resp = match transport.get(&url, &[]) {
             Ok(r) => r,
             Err(e) => {
-                return SourceOutcome::Failed {
-                    kind: MediaFailureKind::Network,
-                    reason: e,
-                };
+                if first_failure.is_none() {
+                    first_failure = Some(SourceOutcome::Failed {
+                        kind: MediaFailureKind::Network,
+                        reason: e,
+                    });
+                }
+                continue;
             }
         };
         if resp.status == 404 {
             continue;
         }
         if resp.status >= 400 {
-            let (kind, reason) = classify_http_status(resp.status);
-            return SourceOutcome::Failed { kind, reason };
+            if first_failure.is_none() {
+                let (kind, reason) = classify_http_status(resp.status);
+                first_failure = Some(SourceOutcome::Failed { kind, reason });
+            }
+            continue;
         }
         let Ok(json) = serde_json::from_str::<Value>(&resp.body) else {
             continue;
@@ -72,8 +81,8 @@ pub fn resolve_wikipedia(
         return SourceOutcome::Found(media);
     }
 
-    SourceOutcome::Failed {
+    first_failure.unwrap_or(SourceOutcome::Failed {
         kind: MediaFailureKind::NotFound,
         reason: String::from("no Wikipedia summary match"),
-    }
+    })
 }

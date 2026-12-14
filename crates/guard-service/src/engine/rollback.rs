@@ -1,5 +1,8 @@
 use super::*;
 
+/// Bounded interval between watchdog retries of a failed disk rollback.
+const ROLLBACK_RETRY_INTERVAL_SECS: u64 = 30;
+
 impl GuardEngine {
     /// Executes LIFO rollback of `active_journal` and removes `journal.json` on completion.
     pub fn rollback_active(&mut self) -> Vec<String> {
@@ -29,7 +32,21 @@ impl GuardEngine {
                     errs.push(format!("failed to remove completed journal: {e}"));
                 }
             }
+            if errs.is_empty() {
+                // Confirmed recovery: the backup snapshot must not outlive
+                // the journal it backed up (BUG-003).
+                self.remove_journal_backup();
+            }
         }
+        // BUG-001: a failed rollback keeps its remaining changes on disk
+        // (persisted above as Open). Schedule bounded watchdog retries so
+        // transient actuator failures are not stranded until the next
+        // manual Off/GameStarted/restart.
+        self.rollback_retry_not_before = if errs.is_empty() {
+            None
+        } else {
+            Some(Instant::now() + Duration::from_secs(ROLLBACK_RETRY_INTERVAL_SECS))
+        };
         log_msg(
             &self.paths.log_file,
             &format!(
@@ -80,6 +97,28 @@ impl GuardEngine {
     }
 
     pub(super) fn rollback_after_agent_disconnect_at(&mut self, now: Instant) -> Vec<String> {
+        if self.active_journal.is_none() {
+            // BUG-001: a previous rollback failed and left an Open journal
+            // on disk. Retry it from disk on a bounded interval instead of
+            // stranding the applied changes until some future request.
+            if !self.paths.journal_file.exists() {
+                return Vec::new();
+            }
+            let due = self
+                .rollback_retry_not_before
+                .is_none_or(|deadline| now >= deadline);
+            if !due {
+                return Vec::new();
+            }
+            self.rollback_retry_not_before =
+                Some(now + Duration::from_secs(ROLLBACK_RETRY_INTERVAL_SECS));
+            self.recover_open_journal();
+            return if self.paths.journal_file.exists() {
+                vec!["rollback retry did not complete; journal retained".into()]
+            } else {
+                Vec::new()
+            };
+        }
         let Some(journal) = &self.active_journal else {
             return Vec::new();
         };
@@ -96,7 +135,10 @@ impl GuardEngine {
                     &self.paths.log_file,
                     &format!("SESSION TTL reached ({session_ms} ms); forcing rollback"),
                 );
-                *self.active_game_exe.lock().unwrap() = None;
+                *self
+                    .active_game_exe
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
                 return self.rollback_active();
             }
         }
@@ -127,7 +169,10 @@ impl GuardEngine {
         ) {
             return Vec::new();
         }
-        *self.active_game_exe.lock().unwrap() = None;
+        *self
+            .active_game_exe
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         self.rollback_active()
     }
 

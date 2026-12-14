@@ -142,9 +142,40 @@ impl ProtectedList {
         base.strip_suffix(".exe").unwrap_or(&base).to_string()
     }
 
-    /// Normalizes a filesystem path using lowercase forward slashes for prefix comparisons.
+    /// Normalizes a filesystem path for prefix comparisons (BUG-028):
+    /// lowercase forward slashes, `\\?\` prefixes removed, duplicate
+    /// separators and `.` dropped, `..` resolved lexically. This is a
+    /// lexical normalization only — symlinks/junctions and 8.3 names
+    /// are NOT resolved (callers needing that must canonicalize first
+    /// via the filesystem), which is why path-based protections remain
+    /// defense-in-depth behind the name-based deny list.
     pub fn normalize_path(raw: &str) -> String {
-        raw.trim().replace('\\', "/").to_ascii_lowercase()
+        let lowered = raw.trim().replace('\\', "/").to_ascii_lowercase();
+        let stripped = lowered
+            .strip_prefix("//?/unc/")
+            .map(|rest| format!("//{rest}"))
+            .or_else(|| lowered.strip_prefix("//?/").map(str::to_owned))
+            .unwrap_or(lowered);
+        let absolute = stripped.starts_with('/');
+        let mut parts: Vec<&str> = Vec::new();
+        for part in stripped.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    // Never pop a drive-root component like "c:".
+                    if parts.last().is_some_and(|last| !last.ends_with(':')) {
+                        parts.pop();
+                    }
+                }
+                other => parts.push(other),
+            }
+        }
+        let joined = parts.join("/");
+        if absolute && !joined.starts_with("//") {
+            format!("/{joined}")
+        } else {
+            joined
+        }
     }
 
     /// Returns true if an executable name/path/PID falls under hardcoded or user protection.
@@ -209,7 +240,15 @@ impl ProtectedList {
     fn matches_hardcoded_exe_stem(stem: &str) -> bool {
         PROTECTED_EXE_PREFIXES.iter().any(|p| {
             let lp = p.to_ascii_lowercase();
-            stem == lp || stem.starts_with(&lp)
+            // BUG-029: also match the 8.3 short form of long protected
+            // stems (svchost -> svchos~1) so short-name spellings of the
+            // same binary cannot bypass the deny list.
+            let short_alias = if lp.len() >= 7 {
+                format!("{}~1", &lp[..6])
+            } else {
+                String::new()
+            };
+            stem == lp || stem.starts_with(&lp) || (!short_alias.is_empty() && stem == short_alias)
         })
     }
 }

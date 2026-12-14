@@ -121,6 +121,9 @@ impl GuardEngine {
         {
             self.profiles.user_protected.push(exe.clone());
             if let Err(e) = save_profiles(&self.paths, &self.profiles) {
+                // BUG-004: revert the in-memory mutation so memory and
+                // disk stay consistent after a failed save.
+                self.profiles.user_protected.pop();
                 return Response::Error {
                     code: "SAVE_FAILED".into(),
                     msg: format!("failed to persist profiles: {e}"),
@@ -150,6 +153,12 @@ impl GuardEngine {
             };
         }
         let kbps = kbps.max(16);
+        let previous_kbps = self
+            .profiles
+            .user_throttles
+            .iter()
+            .find(|t| t.exe.eq_ignore_ascii_case(&exe))
+            .map(|t| t.kbps);
         if let Some(existing) = self
             .profiles
             .user_throttles
@@ -164,6 +173,22 @@ impl GuardEngine {
             });
         }
         if let Err(e) = save_profiles(&self.paths, &self.profiles) {
+            // BUG-004: revert the in-memory mutation on save failure.
+            match previous_kbps {
+                Some(old) => {
+                    if let Some(existing) = self
+                        .profiles
+                        .user_throttles
+                        .iter_mut()
+                        .find(|t| t.exe.eq_ignore_ascii_case(&exe))
+                    {
+                        existing.kbps = old;
+                    }
+                }
+                None => {
+                    self.profiles.user_throttles.pop();
+                }
+            }
             return Response::Error {
                 code: "SAVE_FAILED".into(),
                 msg: format!("failed to persist profiles: {e}"),
@@ -185,7 +210,8 @@ impl GuardEngine {
                 svc_names.push(e.target.clone());
             }
         }
-        let service_dependents = services::query_active_dependents(&svc_names);
+        let (service_dependents, service_dependent_errors) =
+            services::query_active_dependents(&svc_names);
         let (game_pid, game_exe, game_tree_pids) = match game {
             Some((pid, exe)) => (
                 pid,
@@ -212,6 +238,7 @@ impl GuardEngine {
                 user_protected: self.profiles.user_protected.clone(),
             },
             service_dependents,
+            service_dependent_errors,
         }
     }
 }

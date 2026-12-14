@@ -101,18 +101,15 @@ pub fn set_steam_override(
 ) -> bool {
     let uid = unique_id.trim();
     let aid = app_id.trim();
-    if uid.is_empty() || aid.is_empty() || aid == "480" || aid.parse::<u64>().unwrap_or(0) == 0 {
+    // BUG-080: numeric 480 check (covers "0480"); merge into any
+    // existing entry instead of wiping IGDB/SGDB override ids.
+    let aid_num = aid.parse::<u64>().unwrap_or(0);
+    if uid.is_empty() || aid.is_empty() || aid_num == 480 || aid_num == 0 {
         return false;
     }
-    overrides.insert(
-        uid.to_owned(),
-        OverrideEntry {
-            app_id: aid.to_owned(),
-            display_name: display_name.trim().to_owned(),
-            igdb_game_id: String::new(),
-            steam_grid_db_game_id: String::new(),
-        },
-    );
+    let entry = overrides.entry(uid.to_owned()).or_default();
+    entry.app_id = aid.to_owned();
+    entry.display_name = display_name.trim().to_owned();
     true
 }
 
@@ -153,13 +150,28 @@ pub fn append_media_log(
     if let Some(parent) = log_file.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    // BUG-082: sanitize embedded newlines (a crafted title must not
+    // forge log lines) and rotate at 1 MiB like the service log.
+    const MAX_LOG_BYTES: u64 = 1024 * 1024;
+    if fs::metadata(log_file).is_ok_and(|m| m.len() >= MAX_LOG_BYTES) {
+        let rotated = log_file.with_extension("log.1");
+        let _ = fs::remove_file(&rotated);
+        let _ = fs::rename(log_file, &rotated);
+    }
+    let sanitize = |s: &str| s.replace(['\r', '\n'], " ");
     if let Ok(mut f) = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(log_file)
     {
         let ts = format_iso_utc_ms(clock.now_unix_ms());
-        let _ = writeln!(f, "[{ts}] [{title}] {source}: {result}");
+        let _ = writeln!(
+            f,
+            "[{ts}] [{}] {}: {}",
+            sanitize(title),
+            sanitize(source),
+            sanitize(result)
+        );
     }
 }
 
@@ -172,5 +184,54 @@ pub(crate) fn write_pretty_json<T: serde::Serialize>(
     }
     let json = serde_json::to_string_pretty(value)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    fs::write(path, json)
+    // BUG-057: atomic replace via unique temp + fsync + rename. The
+    // previous in-place fs::write truncated the destination first, so
+    // a crash/power loss mid-write destroyed the whole cache file.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("cache.json");
+    let mut tmp_path = None;
+    let mut tmp_file = None;
+    for _ in 0..100 {
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate =
+            path.with_file_name(format!("{file_name}.tmp-{}-{seq}", std::process::id()));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                tmp_path = Some(candidate);
+                tmp_file = Some(file);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    let tmp_path = tmp_path.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not reserve a unique temp file",
+        )
+    })?;
+    let cleanup = TempCleanup(tmp_path.clone());
+    let mut file = tmp_file.expect("temp reserved above");
+    file.write_all(json.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp_path, path)?;
+    drop(cleanup);
+    Ok(())
+}
+
+struct TempCleanup(PathBuf);
+impl Drop for TempCleanup {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }

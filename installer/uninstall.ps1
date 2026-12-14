@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS  Uninstalls RadialGuard service and binaries after restoring active Guard state.
 #>
@@ -52,8 +52,45 @@ function Assert-NoJournal {
     }
 }
 
-Stop-InstalledAgent
+# BUG-128/129: resolve the configured user SID best-effort FIRST (a
+# corrupt/missing config must not wedge uninstall after the service
+# is gone); fall back to the interactive user, else skip hive cleanup.
+$allowedSid = $null
+$cfgPath = Join-Path $dataDir 'config.json'
+if (Test-Path -LiteralPath $cfgPath) {
+    try {
+        $installedConfig = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json -ErrorAction Stop
+        $allowedSid = [System.Security.Principal.SecurityIdentifier]::new([string]$installedConfig.allowed_user_sid).Value
+    } catch {
+        Write-Warning "Could not parse $cfgPath ($($_.Exception.Message)); falling back to the interactive user for registry cleanup."
+    }
+}
+if (-not $allowedSid) {
+    try {
+        $csUser = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName
+        if ($csUser) {
+            $allowedSid = ([System.Security.Principal.NTAccount]::new($csUser)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+        }
+    } catch {
+        Write-Warning "Could not resolve interactive user SID; per-user registry cleanup will be skipped."
+    }
+}
 
+function Stop-InstalledUi {
+    $expectedPath = [System.IO.Path]::GetFullPath((Join-Path $installDir 'launcher-ui.exe'))
+    foreach ($processInfo in @(Get-CimInstance Win32_Process -Filter "Name = 'launcher-ui.exe'" -ErrorAction Stop)) {
+        if ($processInfo.ExecutablePath -and
+            ([System.IO.Path]::GetFullPath($processInfo.ExecutablePath) -ieq $expectedPath)) {
+            try { Stop-Process -Id $processInfo.ProcessId -Force -ErrorAction Stop } catch {
+                Write-Warning "Could not stop launcher-ui PID $($processInfo.ProcessId): $($_.Exception.Message)"
+            }
+        }
+    }
+}
+
+# BUG-128: roll back via the service FIRST. The agent is stopped only
+# after every refusal gate has passed, so a refused uninstall leaves
+# a working agent (it supplies the audio/foreground exclusions).
 $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
 if ($svc -and $svc.Status -eq 'Running') {
     if (-not (Test-Path -LiteralPath $cliExe)) {
@@ -67,6 +104,9 @@ if ($svc -and $svc.Status -eq 'Running') {
 }
 
 Assert-NoJournal
+
+Stop-InstalledAgent
+Stop-InstalledUi
 
 if ($svc) {
     $currentService = Get-Service -Name $svcName -ErrorAction Stop
@@ -96,10 +136,11 @@ if ($svc) {
 }
 
 Assert-NoJournal
-if (Test-Path -LiteralPath (Join-Path $dataDir 'config.json')) {
+
+# Per-user registry cleanup: best-effort warnings, never a wedge
+# (the service is already deleted at this point â€” BUG-129).
+if ($allowedSid) {
     try {
-        $installedConfig = Get-Content -LiteralPath (Join-Path $dataDir 'config.json') -Raw | ConvertFrom-Json -ErrorAction Stop
-        $allowedSid = [System.Security.Principal.SecurityIdentifier]::new([string]$installedConfig.allowed_user_sid).Value
         $runKey = "Registry::HKEY_USERS\$allowedSid\Software\Microsoft\Windows\CurrentVersion\Run"
         if (Test-Path -LiteralPath $runKey) {
             Remove-ItemProperty -LiteralPath $runKey -Name 'RadialGuardAgent' -ErrorAction SilentlyContinue
@@ -115,13 +156,29 @@ if (Test-Path -LiteralPath (Join-Path $dataDir 'config.json')) {
             }
         }
     } catch {
-        throw "Refusing uninstall: could not remove the installed agent's logon entry: $($_.Exception.Message)"
+        Write-Warning "Per-user registry cleanup incomplete: $($_.Exception.Message)"
     }
 }
 
-if (Test-Path -LiteralPath $installDir) {
-    Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction Stop
+# BUG-129: remove only our known files. Never recursively delete the
+# install dir from inside uninstall.ps1 â€” Inno owns unins*.exe and
+# the directory itself (deleting it here aborted mid-way on locks
+# and made retries silently skip this script).
+foreach ($known in @('guard-service.exe', 'guard-cli.exe', 'guard-agent.exe', 'launcher-ui.exe', 'RadialGuard.Install.ps1', 'RadialGuard.Uninstall.ps1')) {
+    $knownPath = Join-Path $installDir $known
+    if (Test-Path -LiteralPath $knownPath) {
+        try {
+            Remove-Item -LiteralPath $knownPath -Force -ErrorAction Stop
+        } catch {
+            Write-Warning "Could not remove $knownPath : $($_.Exception.Message)"
+        }
+    }
+}
+try {
+    Remove-Item -LiteralPath $installDir -Force -ErrorAction Stop
     Write-Host "Removed $installDir"
+} catch {
+    Write-Host "Left $installDir in place (not empty or locked; Inno removes registered files)."
 }
 
 if ($PurgeData -and (Test-Path -LiteralPath $dataDir)) {

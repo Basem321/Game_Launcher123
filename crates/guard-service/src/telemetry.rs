@@ -135,7 +135,10 @@ fn run_lifecycle(
         } else if !demand.should_run(now_ms) {
             if let Some(active) = session.take() {
                 active.stop();
-                *snapshot.lock().unwrap() = TelemetrySnapshot::default();
+                *snapshot
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                    TelemetrySnapshot::default();
             }
         }
     }

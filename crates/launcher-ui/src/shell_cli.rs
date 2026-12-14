@@ -122,20 +122,25 @@ pub fn handle_early_flags(args: &[String]) -> Option<i32> {
     None
 }
 
+/// RAII registry-key handle (BUG-101): closed on every path,
+/// including `?` early returns that previously leaked the HKEY.
+struct RegKey(HKEY);
+impl Drop for RegKey {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = RegCloseKey(self.0);
+        }
+    }
+}
+
 fn install_shell_keys(exe: &Path) -> Result<(), String> {
     let exe_text = exe.to_string_lossy().into_owned();
     for (subkey, command) in shell_entries(exe) {
-        let key = create_key(subkey)?;
-        set_value(key, None, MENU_TEXT)?;
-        set_value(key, Some("Icon"), &exe_text)?;
-        unsafe {
-            let _ = RegCloseKey(key);
-        }
-        let command_key = create_key(&format!("{subkey}\\command"))?;
-        set_value(command_key, None, &command)?;
-        unsafe {
-            let _ = RegCloseKey(command_key);
-        }
+        let key = RegKey(create_key(subkey)?);
+        set_value(key.0, None, MENU_TEXT)?;
+        set_value(key.0, Some("Icon"), &exe_text)?;
+        let command_key = RegKey(create_key(&format!("{subkey}\\command"))?);
+        set_value(command_key.0, None, &command)?;
     }
     Ok(())
 }

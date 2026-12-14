@@ -1,9 +1,17 @@
 import { displayedDetailsGame, dom, invoke, state } from "./state.js";
-import { toMediaUrl } from "./theme.js";
+import { escapeHtml, toMediaUrl } from "./theme.js";
 import { refreshAutoCollections } from "./collections.js";
 
 export function mediaFor(game) {
-  return state.mediaCache[game.UniqueId] || state.mediaCache[game.Name] || {};
+  const entry = state.mediaCache[game.UniqueId] || state.mediaCache[game.Name] || {};
+  // Identity guard: a cache entry stamped with a different Steam AppID
+  // than the game's own can never be this game's media (mixed/stale
+  // cache entries would otherwise show another game's trailer under
+  // this game's title). Treat it as a miss so resolve runs again.
+  const entryAppId = String(entry.AppId || "").trim();
+  const gameAppId = String(game.SteamAppId || "").trim();
+  if (entryAppId && gameAppId && entryAppId !== gameAppId) return {};
+  return entry;
 }
 
 /// Named seamless loops (wheel spin, guard scan). The Rust audio worker keeps
@@ -92,6 +100,10 @@ export function setBackdrop(value) {
 export function updateHero(game, media) {
   const heroFallback = dom.heroFallback();
   if (!game) {
+    // BUG-113: clear the previous game's fallback icon too.
+    heroFallback.textContent = "";
+    heroFallback.innerHTML = "";
+    heroFallback.style.display = "none";
     window.RadialBridge.stopVideo();
     return;
   }
@@ -102,7 +114,7 @@ export function updateHero(game, media) {
     heroFallback.textContent = "";
     heroFallback.style.display = "none";
   } else if (icon) {
-    heroFallback.innerHTML = `<img src="${icon.replace(/"/g, "&quot;")}" alt="" style="width:64px;height:64px;object-fit:contain;border-radius:14px;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))" />`;
+    heroFallback.innerHTML = `<img src="${escapeHtml(icon)}" alt="" style="width:64px;height:64px;object-fit:contain;border-radius:14px;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))" />`;
     heroFallback.style.display = "grid";
   } else {
     heroFallback.textContent = "No game artwork available";
@@ -110,6 +122,8 @@ export function updateHero(game, media) {
   }
   window.RadialBridge.updateHero({
     title: game.Name || "Game",
+    // BUG-113: hero reads data.accent — actually send the live accent var.
+    accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
     genre: media.Genre || "",
     desc: media.Description || "",
     posterUrl: toMediaUrl(image),

@@ -26,6 +26,17 @@ impl AdaptiveController {
             self.quiet_window.push(current);
             self.report.external_cause = None;
             self.degraded_since_ms = None;
+            // BUG-013: the per-incident candidate budget resets after a
+            // sustained quiet spell; previously `tried` only grew, so
+            // the controller permanently stood down after 3 experiments
+            // in a session and misreported later incidents as external.
+            let quiet_for = self
+                .quiet_since_ms
+                .map(|since| now_ms.saturating_sub(since))
+                .unwrap_or(0);
+            if quiet_for >= RESTORE_STABLE_MS {
+                self.tried.clear();
+            }
             self.quiet_since_ms.get_or_insert(now_ms);
             return;
         }

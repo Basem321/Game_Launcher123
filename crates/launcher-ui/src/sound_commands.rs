@@ -39,12 +39,20 @@ fn throttle_allows(kind: ThrottleKind, window_ms: u64, now_ms: u64) -> bool {
         ThrottleKind::Tick => &LAST_TICK_MS,
         ThrottleKind::Slider => &LAST_SLIDER_MS,
     };
-    let prev = last.load(Ordering::Relaxed);
-    if now_ms.saturating_sub(prev) < window_ms {
-        return false;
+    // BUG-102: atomic compare-exchange so concurrent hover/tick calls
+    // cannot both pass the window check.
+    loop {
+        let prev = last.load(Ordering::Relaxed);
+        if now_ms.saturating_sub(prev) < window_ms {
+            return false;
+        }
+        if last
+            .compare_exchange(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+        {
+            return true;
+        }
     }
-    last.store(now_ms, Ordering::Relaxed);
-    true
 }
 
 #[tauri::command]

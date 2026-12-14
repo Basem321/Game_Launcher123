@@ -74,7 +74,11 @@ unsafe extern "system" fn foreground_callback(
         return;
     }
     if let Some(sender) = FOREGROUND_SENDER.get() {
-        if let Some(sender) = sender.lock().unwrap().as_ref() {
+        if let Some(sender) = sender
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
             let _ = sender.send(DetectorSignal::ForegroundChanged);
         }
     }

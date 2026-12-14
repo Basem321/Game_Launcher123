@@ -1,8 +1,14 @@
-//! Small CLI client (`on`, `off`, `status`, `dry-run`) talking to `RadialGuard` over Named Pipe.
+﻿//! Small CLI client (`on`, `off`, `status`, `dry-run`) talking to `RadialGuard` over Named Pipe.
 
-use radial_ipc::pipe_server::open_pipe_client;
-use radial_ipc::{read_frame, write_frame, Request, RequestEnvelope, Response, PIPE_NAME};
+mod cli_args;
+use cli_args::{parse_args, print_usage};
+
+use radial_ipc::pipe_server::{open_pipe_client, OverlappedPipeStream};
+use radial_ipc::{read_frame, write_frame, RequestEnvelope, Response, PIPE_NAME};
+use std::os::windows::io::IntoRawHandle;
 use std::process;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Threading::CreateEventW;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -16,7 +22,7 @@ fn main() {
         }
     };
 
-    let mut pipe = match open_pipe_client(PIPE_NAME) {
+    let pipe = match open_pipe_client(PIPE_NAME) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("Failed to connect to {PIPE_NAME}: {e}");
@@ -24,6 +30,26 @@ fn main() {
             process::exit(1);
         }
     };
+    // BUG-044: bounded overlapped I/O â€” a service that accepts the
+    // connection but never replies must not hang the CLI forever.
+    let stop_event = match unsafe { CreateEventW(None, true, false, None) } {
+        Ok(event) => event,
+        Err(e) => {
+            eprintln!("CreateEventW failed: {e}");
+            process::exit(1);
+        }
+    };
+    let mut pipe =
+        match OverlappedPipeStream::new(HANDLE(pipe.into_raw_handle()), stop_event, 10_000) {
+            Ok(stream) => stream,
+            Err(e) => {
+                eprintln!("pipe stream setup failed: {e}");
+                unsafe {
+                    let _ = CloseHandle(stop_event);
+                }
+                process::exit(1);
+            }
+        };
 
     let env = RequestEnvelope::new(req);
     if let Err(e) = write_frame(&mut pipe, &env) {
@@ -33,15 +59,30 @@ fn main() {
 
     match read_frame::<_, Response>(&mut pipe) {
         Ok(resp) => {
+            // BUG-044: JSON mode must also fail (exit 1) on Error
+            // responses, like the text mode does.
+            let is_error = matches!(resp, Response::Error { .. });
             if json_output {
                 match serde_json::to_string_pretty(&resp) {
                     Ok(text) => println!("{text}"),
                     Err(e) => {
                         eprintln!("JSON encode failed: {e}");
+                        unsafe {
+                            let _ = CloseHandle(stop_event);
+                        }
                         process::exit(1);
                     }
                 }
+                if is_error {
+                    unsafe {
+                        let _ = CloseHandle(stop_event);
+                    }
+                    process::exit(1);
+                }
             } else if !print_response(resp) {
+                unsafe {
+                    let _ = CloseHandle(stop_event);
+                }
                 process::exit(1);
             }
         }
@@ -50,76 +91,9 @@ fn main() {
             process::exit(1);
         }
     }
-}
-
-fn parse_args(args: &[String]) -> Result<Request, String> {
-    let Some(cmd) = args.first().map(|s| s.as_str()) else {
-        return Err("missing command".into());
-    };
-    let rest = &args[1..];
-    match cmd {
-        "on" => {
-            let mut profile = String::from("balanced");
-            let mut exe = String::from("manual-cli.exe");
-            let mut i = 0;
-            while i < rest.len() {
-                match rest[i].as_str() {
-                    "--profile" => {
-                        i += 1;
-                        profile = rest.get(i).ok_or("--profile requires a value")?.clone();
-                    }
-                    "--exe" | "--exe-hint" => {
-                        i += 1;
-                        exe = rest.get(i).ok_or("--exe requires a value")?.clone();
-                    }
-                    other => return Err(format!("unknown option '{other}'")),
-                }
-                i += 1;
-            }
-            Ok(Request::GameStarted {
-                exe_hint: exe,
-                profile,
-            })
-        }
-        "off" => Ok(Request::Off),
-        "status" | "status-json" => Ok(Request::Status),
-        "metrics" => Ok(Request::GetMetrics),
-        "recover" => match rest {
-            [] => Ok(Request::Recover),
-            [flag] if flag == "--force-clear" => Ok(Request::RecoverForceClear),
-            _ => Err("usage: guard-cli recover [--force-clear]".into()),
-        },
-        "dry-run" => {
-            let mut profile = String::from("balanced");
-            if let Some(first) = rest.first() {
-                if first == "--profile" {
-                    profile = rest.get(1).ok_or("--profile requires a value")?.clone();
-                } else {
-                    profile = first.clone();
-                }
-            }
-            Ok(Request::DryRun { profile })
-        }
-        "add-protected" => {
-            let exe = rest
-                .first()
-                .ok_or("usage: guard-cli add-protected <exe>")?
-                .clone();
-            Ok(Request::AddUserProtected { exe })
-        }
-        "add-throttle" => {
-            let exe = rest
-                .first()
-                .ok_or("usage: guard-cli add-throttle <exe> <kbps>")?
-                .clone();
-            let kbps = rest
-                .get(1)
-                .ok_or("usage: guard-cli add-throttle <exe> <kbps>")?
-                .parse::<u32>()
-                .map_err(|_| "invalid kbps integer")?;
-            Ok(Request::AddUserThrottle { exe, kbps })
-        }
-        other => Err(format!("unknown command '{other}'")),
+    drop(pipe);
+    unsafe {
+        let _ = CloseHandle(stop_event);
     }
 }
 
@@ -222,19 +196,6 @@ fn print_response(resp: Response) -> bool {
     }
 }
 
-fn print_usage() {
-    eprintln!("Usage:");
-    eprintln!("  guard-cli on [--profile balanced|aggressive] [--exe-hint <name.exe>]");
-    eprintln!("  guard-cli off");
-    eprintln!("  guard-cli status");
-    eprintln!("  guard-cli status-json");
-    eprintln!("  guard-cli metrics");
-    eprintln!("  guard-cli recover [--force-clear]");
-    eprintln!("  guard-cli dry-run [--profile balanced|aggressive]");
-    eprintln!("  guard-cli add-protected <exe>");
-    eprintln!("  guard-cli add-throttle <exe> <kbps>");
-}
-
 #[cfg(test)]
 mod tests {
     use super::parse_args;
@@ -249,5 +210,25 @@ mod tests {
         );
         assert!(parse_args(&["recover".into(), "--force-clear".into(), "extra".into()]).is_err());
         assert!(parse_args(&["recover".into(), "--force".into()]).is_err());
+    }
+
+    #[test]
+    fn trailing_arguments_are_rejected() {
+        // BUG-044: extra args must not be silently ignored.
+        assert!(parse_args(&["off".into(), "extra".into()]).is_err());
+        assert!(parse_args(&["status".into(), "--verbose".into()]).is_err());
+        assert!(parse_args(&["status-json".into(), "x".into()]).is_err());
+        assert!(parse_args(&["metrics".into(), "x".into()]).is_err());
+        assert!(parse_args(&["add-protected".into(), "a.exe".into(), "b.exe".into()]).is_err());
+        assert!(parse_args(&[
+            "add-throttle".into(),
+            "a.exe".into(),
+            "64".into(),
+            "x".into()
+        ])
+        .is_err());
+        assert!(parse_args(&["dry-run".into(), "balanced".into(), "extra".into()]).is_err());
+        assert!(parse_args(&["off".into()]).is_ok());
+        assert!(parse_args(&["add-throttle".into(), "a.exe".into(), "64".into()]).is_ok());
     }
 }

@@ -26,9 +26,18 @@ if (-not (Test-Path $svcSrc)) { throw "Missing $svcSrc (build with: cargo build 
 if (-not (Test-Path $cliSrc)) { throw "Missing $cliSrc (build with: cargo build --workspace --release)" }
 if (-not (Test-Path $agentSrc)) { throw "Missing $agentSrc; RadialGuard requires its interactive agent." }
 
+function Assert-InteractiveUserSid([string]$sid) {
+    # BUG-127: well-known service/system SIDs are format-valid but are
+    # never the interactive desktop user the pipe ACL must name.
+    if ($sid -in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', 'S-1-5-7', 'S-1-5-8', 'S-1-5-11', 'S-1-5-3')) {
+        throw "Refusing to configure pipe ACL for well-known SID '$sid'; provide the interactive user's SID with -UserSid."
+    }
+    return $sid
+}
+
 function Resolve-AllowedUserSid {
     if (-not [string]::IsNullOrWhiteSpace($UserSid)) {
-        try { return ([System.Security.Principal.SecurityIdentifier]::new($UserSid)).Value }
+        try { return Assert-InteractiveUserSid ([System.Security.Principal.SecurityIdentifier]::new($UserSid)).Value }
         catch { throw "Invalid -UserSid '$UserSid': $($_.Exception.Message)" }
     }
 
@@ -36,12 +45,39 @@ function Resolve-AllowedUserSid {
         $csUser = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName
         if ($csUser) {
             $nt = [System.Security.Principal.NTAccount]::new($csUser)
-            return $nt.Translate([System.Security.Principal.SecurityIdentifier]).Value
+            return Assert-InteractiveUserSid $nt.Translate([System.Security.Principal.SecurityIdentifier]).Value
         }
     } catch {
         throw "Could not resolve the interactive desktop user SID. Re-run install.ps1 with -UserSid '<user SID>'."
     }
     throw "No interactive desktop user was found. Re-run install.ps1 with -UserSid '<user SID>'."
+}
+
+# BUG-137: start the agent in the interactive session via the shell
+# (not from the elevated installer token, which would run it in the
+# wrong account/session and squat the agent pipe for the real user).
+function Start-AgentForInteractiveUser {
+    try {
+        $shell = New-Object -ComObject Shell.Application
+        $shell.ShellExecute($agentExe, '', $installDir, 'open', 0)
+    } catch {
+        Write-Warning "Could not start guard-agent in the interactive session ($($_.Exception.Message)); it will start at next logon via the Run key."
+    }
+}
+
+# BUG-138: raw argument string for sc.exe — PS 5.1 native re-quoting of
+# embedded quotes in binPath is fragile; ProcessStartInfo is exact.
+function Invoke-Sc([string]$Arguments) {
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = Join-Path $env:SystemRoot 'System32\sc.exe'
+    $psi.Arguments = $Arguments
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $out = $proc.StandardOutput.ReadToEnd()
+    $proc.WaitForExit()
+    return @{ ExitCode = $proc.ExitCode; Output = $out }
 }
 
 function Stop-InstalledAgent {
@@ -69,13 +105,17 @@ $userSid = Resolve-AllowedUserSid
 $existingSvc = Get-Service $svcName -ErrorAction SilentlyContinue
 $existingServiceWasRunning = $existingSvc -and $existingSvc.Status -eq 'Running'
 $existingAgentWasRunning = $false
+# BUG-127: only auto-restart on failure when no binary replacement has
+# begun (old binaries intact); mid-replacement failures stay stopped
+# with the journal intact for the next startup recovery.
+$script:moveStarted = $false
 trap {
     $failure = $_
-    if ($existingServiceWasRunning) {
+    if ($existingServiceWasRunning -and -not $script:moveStarted) {
         try { & sc.exe start $svcName 2>&1 | Out-Null } catch { }
     }
-    if ($existingAgentWasRunning -and (Test-Path -LiteralPath $agentExe)) {
-        try { Start-Process -FilePath $agentExe -WorkingDirectory $installDir -WindowStyle Hidden } catch { }
+    if ($existingAgentWasRunning -and -not $script:moveStarted -and (Test-Path -LiteralPath $agentExe)) {
+        try { Start-AgentForInteractiveUser } catch { }
     }
     throw $failure
 }
@@ -106,19 +146,55 @@ if ($existingSvc) {
     if ($stopped.Status -ne 'Stopped') { throw "RadialGuard did not stop (Status=$($stopped.Status)); refusing to overwrite binaries." }
 }
 
-# Copy binaries into Program Files
+# Copy binaries into Program Files, staged in a sibling temp dir and
+# moved into place only after the graceful stop above succeeded, so a
+# copy failure never leaves a half-overwritten install (BUG-126/127).
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-Copy-Item $svcSrc (Join-Path $installDir 'guard-service.exe') -Force
-Copy-Item $cliSrc (Join-Path $installDir 'guard-cli.exe') -Force
-Copy-Item $agentSrc $agentExe -Force
-$uiInstalled = $false
-if (Test-Path $uiSrc) {
-    Copy-Item $uiSrc (Join-Path $installDir 'launcher-ui.exe') -Force
-    $uiInstalled = $true
+$stageDir = Join-Path $installDir (".staging-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+try {
+    Copy-Item $svcSrc (Join-Path $stageDir 'guard-service.exe') -Force
+    Copy-Item $cliSrc (Join-Path $stageDir 'guard-cli.exe') -Force
+    Copy-Item $agentSrc (Join-Path $stageDir 'guard-agent.exe') -Force
+    $uiInstalled = Test-Path $uiSrc
+    if ($uiInstalled) {
+        Copy-Item $uiSrc (Join-Path $stageDir 'launcher-ui.exe') -Force
+    }
+    $script:moveStarted = $true
+    foreach ($bin in @('guard-service.exe', 'guard-cli.exe', 'guard-agent.exe', 'launcher-ui.exe')) {
+        $staged = Join-Path $stageDir $bin
+        if (Test-Path -LiteralPath $staged) {
+            Move-Item -LiteralPath $staged -Destination (Join-Path $installDir $bin) -Force
+        }
+    }
+} finally {
+    if (Test-Path -LiteralPath $stageDir) {
+        Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+# Harden the install dir itself (BUG-130): SYSTEM/Admins full, Users read.
+try {
+    $installAcl = Get-Acl $installDir
+    $installAcl.SetAccessRuleProtection($true, $false)
+    $inheritNp = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
+    $propNp = [System.Security.AccessControl.PropagationFlags]::None
+    $allowNp = [System.Security.AccessControl.AccessControlType]::Allow
+    foreach ($rule in @(
+        [System.Security.AccessControl.FileSystemAccessRule]::new('NT AUTHORITY\SYSTEM', 'FullControl', $inheritNp, $propNp, $allowNp),
+        [System.Security.AccessControl.FileSystemAccessRule]::new('BUILTIN\Administrators', 'FullControl', $inheritNp, $propNp, $allowNp),
+        [System.Security.AccessControl.FileSystemAccessRule]::new('BUILTIN\Users', 'ReadAndExecute', $inheritNp, $propNp, $allowNp)
+    )) { $installAcl.SetAccessRule($rule) }
+    Set-Acl -Path $installDir -AclObject $installAcl
+} catch {
+    Write-Warning "Could not harden install directory ACL on ${installDir}: $($_.Exception.Message)"
 }
 
 # Create %ProgramData%\RadialGuard with admin/SYSTEM-only write ACL
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+# BUG-130: refuse a pre-planted reparse point at the data root.
+if ((Get-Item -LiteralPath $dataDir -Force).LinkType) {
+    throw "Refusing install: $dataDir is a reparse point; remove it and retry."
+}
 $acl = Get-Acl $dataDir
 $acl.SetAccessRuleProtection($true, $false) # disable inheritance, drop inherited rules
 $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
@@ -137,18 +213,38 @@ Set-Acl -Path $dataDir -AclObject $acl
 $ownerSid = (Get-Acl $dataDir).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
 if ($ownerSid -ne 'S-1-5-18') { throw "Failed to set $dataDir owner to SYSTEM (owner=$ownerSid)" }
 
-$cfgObj = @{
-    allowed_user_sid = $userSid
-    install_dir      = $installDir
+# BUG-130: re-harden pre-existing known files (a previous install's or
+# a planted file's ACLs must not survive into the trusted set), and
+# refuse reparse points on them.
+foreach ($known in @('config.json', 'catalog.json', 'profiles.json', 'profiles.json.bak', 'journal.json', 'journal.json.bak', 'tuning_gate.json', 'adaptive_memory.json', 'adaptive_baseline.json')) {
+    $knownPath = Join-Path $dataDir $known
+    if (Test-Path -LiteralPath $knownPath) {
+        if ((Get-Item -LiteralPath $knownPath -Force).LinkType) {
+            throw "Refusing install: $knownPath is a reparse point; remove it and retry."
+        }
+        $fileAcl = Get-Acl $knownPath
+        $fileAcl.SetAccessRuleProtection($true, $false)
+        foreach ($rule in @(
+            [System.Security.AccessControl.FileSystemAccessRule]::new('NT AUTHORITY\SYSTEM', 'FullControl', $allow),
+            [System.Security.AccessControl.FileSystemAccessRule]::new('BUILTIN\Administrators', 'FullControl', $allow)
+        )) { $fileAcl.SetAccessRule($rule) }
+        Set-Acl -Path $knownPath -AclObject $fileAcl
+    }
 }
-$cfgJson = $cfgObj | ConvertTo-Json -Depth 3
-[System.IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), $cfgJson, [System.Text.UTF8Encoding]::new($false))
 
 # Register the agent for this user's logon. Never write into the elevated installer's HKCU.
 $runKey = "Registry::HKEY_USERS\$userSid\Software\Microsoft\Windows\CurrentVersion\Run"
 if (-not (Test-Path -LiteralPath "Registry::HKEY_USERS\$userSid")) {
     throw "The selected user's registry hive is not loaded. Sign in as that user or provide a loaded user's -UserSid."
 }
+
+# BUG-127: config.json is written only AFTER the target hive validated.
+$cfgObj = @{
+    allowed_user_sid = $userSid
+    install_dir      = $installDir
+}
+$cfgJson = $cfgObj | ConvertTo-Json -Depth 3
+[System.IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), $cfgJson, [System.Text.UTF8Encoding]::new($false))
 New-Item -Path $runKey -Force | Out-Null
 $agentCommand = '"' + $agentExe + '"'
 New-ItemProperty -Path $runKey -Name 'RadialGuardAgent' -Value $agentCommand -PropertyType String -Force | Out-Null
@@ -175,13 +271,13 @@ if ($uiInstalled) {
 }
 
 # Register and start service (delayed-auto + failure restart actions)
-$binPath = "`"$(Join-Path $installDir 'guard-service.exe')`""
+$binPathQuoted = '"' + (Join-Path $installDir 'guard-service.exe') + '"'
 if (-not $existingSvc) {
-    $out = sc.exe create $svcName binPath= $binPath start= delayed-auto DisplayName= "Radial Guard Service" 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "sc create failed: $out" }
+    $scResult = Invoke-Sc "create $svcName binPath= $binPathQuoted start= delayed-auto DisplayName= `"Radial Guard Service`""
+    if ($scResult.ExitCode -ne 0) { throw "sc create failed: $($scResult.Output)" }
 } else {
-    $out = sc.exe config $svcName binPath= $binPath start= delayed-auto DisplayName= "Radial Guard Service" 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "sc config failed: $out" }
+    $scResult = Invoke-Sc "config $svcName binPath= $binPathQuoted start= delayed-auto DisplayName= `"Radial Guard Service`""
+    if ($scResult.ExitCode -ne 0) { throw "sc config failed: $($scResult.Output)" }
 }
 
 $descriptionOut = & sc.exe description $svcName "Pauses or throttles background network hogs while a game is running." 2>&1
@@ -197,7 +293,7 @@ if ($LASTEXITCODE -ne 0) { throw "sc start failed: $startOut" }
 
 Start-Sleep 2
 $svc = Get-Service $svcName
-Start-Process -FilePath $agentExe -WorkingDirectory $installDir -WindowStyle Hidden
+Start-AgentForInteractiveUser
 Write-Host "Installed $svcName -> Status=$($svc.Status)"
 Write-Host "InstallDir : $installDir"
 Write-Host "DataDir    : $dataDir (write access: SYSTEM/Administrators only)"

@@ -28,7 +28,7 @@ Log "===== STEP 3: Baseline Metrics (Idle) ====="
 & $cli metrics
 
 Log "===== STEP 4: Synthetic Download Attribution Test (curl.exe 25MB) ====="
-$tmpFile = Join-Path $env:TEMP 'radialguard_m3_curl.bin'
+$tmpFile = Join-Path $env:TEMP ("radialguard_m3_curl-" + [guid]::NewGuid().ToString('N') + ".bin")
 Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
 $curl = Start-Process -FilePath 'curl.exe' -ArgumentList "-s -o `"$tmpFile`" `"https://speed.cloudflare.com/__down?bytes=25000000`"" -PassThru -WindowStyle Hidden
 try {

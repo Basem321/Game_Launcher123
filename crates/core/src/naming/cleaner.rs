@@ -15,6 +15,11 @@ impl NameCleaner {
         if raw_name.trim().is_empty() {
             return String::new();
         }
+        // BUG-034: bound work on adversarial/corrupt manifest names —
+        // real titles are far below this; the quadratic helpers below
+        // never see unbounded input.
+        let truncated: String = raw_name.chars().take(512).collect();
+        let raw_name: &str = &truncated;
         // 1. Strip bracketed blocks [...] (...) {...}
         let s = strip_brackets(raw_name);
         // 2. Replace '.' and '_' with spaces (while stripping version tokens)

@@ -38,7 +38,9 @@ impl KernelProcessSession {
                     event_id,
                     &parser,
                     record.raw_timestamp() as u64,
-                    &mut callback_starts.lock().unwrap(),
+                    &mut callback_starts
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()),
                 );
                 if let Some(event) = event {
                     events.publish(event);

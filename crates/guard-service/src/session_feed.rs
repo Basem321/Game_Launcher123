@@ -46,7 +46,10 @@ impl SessionFeed {
             audio_pids: sanitize_pids(audio_pids),
             foreground_pid: foreground_pid.filter(|pid| *pid > 4),
         };
-        let mut guard = self.entry.lock().unwrap();
+        let mut guard = self
+            .entry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         *guard = Some(Entry {
             session_id,
             snapshot,
@@ -57,7 +60,10 @@ impl SessionFeed {
     /// Returns the inputs only for a fresh report from the active session.
     pub fn snapshot(&self, active_session: Option<u32>, now: Instant) -> Option<ContextSnapshot> {
         let active = active_session?;
-        let guard = self.entry.lock().unwrap();
+        let guard = self
+            .entry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let entry = guard.as_ref()?;
         if entry.session_id != active {
             return None;

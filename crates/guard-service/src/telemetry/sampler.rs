@@ -46,6 +46,7 @@ pub(super) fn run_sampler(
     let mut env_signature: Option<u64> = None;
     let mut services: HashSet<u32> = HashSet::new();
     let mut service_ticks = 0u32;
+    let mut last_drain: Option<Instant> = None;
 
     while !stop.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(RTT_SAMPLE_INTERVAL_MS));
@@ -54,10 +55,20 @@ pub(super) fn run_sampler(
         }
 
         let drained: HashMap<u32, NetBytes> = {
-            let mut guard = byte_map.lock().unwrap();
+            let mut guard = byte_map
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             std::mem::take(&mut *guard)
         };
-        let rates = history.push(&drained);
+        // BUG-015: measure the real drain interval — ticks stretch
+        // under ICMP timeouts, and rates must divide by elapsed time.
+        let drain_now = Instant::now();
+        let interval_secs = last_drain
+            .map(|t| drain_now.duration_since(t).as_secs_f64())
+            .unwrap_or(1.0)
+            .clamp(0.05, 30.0);
+        last_drain = Some(drain_now);
+        let rates = history.push(&drained, interval_secs);
         let names = snapshot_proc_names();
 
         let env = probes::network_environment();
@@ -87,15 +98,17 @@ pub(super) fn run_sampler(
         // service desktop, whose window belongs to session 0.
         let active_session = process_probe::active_console_session();
         let agent_context = session_feed.snapshot(Some(active_session), Instant::now());
+        // BUG-010: with no fresh agent report the foreground/audio state
+        // is UNKNOWN. The session-0 desktop probes are deliberately not
+        // used as a fallback (they cannot see the interactive session);
+        // exclusions receive known=false and forbid suspension instead.
+        let session_context_known = agent_context.is_some();
         let (foreground, audio) = match &agent_context {
             Some(context) => (
                 context.foreground_pid,
                 context.audio_pids.iter().copied().collect::<HashSet<u32>>(),
             ),
-            None => (
-                probes::foreground_pid(),
-                probes::audio_pids().into_iter().collect(),
-            ),
+            None => (None, HashSet::new()),
         };
         if service_ticks == 0 {
             services = process_probe::service_pids();
@@ -161,7 +174,10 @@ pub(super) fn run_sampler(
             })
             .collect();
 
-        let game_exe = active_game_exe.lock().unwrap().clone();
+        let game_exe = active_game_exe
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         let analysis_rows: Vec<(u32, String, u64, u64)> = status
             .iter()
             .map(|row| (row.pid, row.exe.clone(), row.rx_bps, row.tx_bps))
@@ -189,9 +205,12 @@ pub(super) fn run_sampler(
             session_started_unix_ms: 0,
             protected: Default::default(),
             processes,
+            session_context_known,
         };
 
-        let mut snap = snapshot.lock().unwrap();
+        let mut snap = snapshot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         snap.per_process_bps = status;
         snap.ping_ms = internet_ms;
         snap.baseline_ping_ms = session_baseline;

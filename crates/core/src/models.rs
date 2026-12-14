@@ -1,10 +1,12 @@
-//! Core data models matching the established `library.json`, `ItemConfig`, and `settings.json` schemas.
+﻿//! Core data models matching the established `library.json`, `ItemConfig`, and `settings.json` schemas.
 
 use crate::naming::{NameCleaner, NameNormalizer};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::path::Path;
+
+pub use crate::group_config::GroupConfig;
 
 /// Matches the established `DetectedGame` model (`library.json` schema).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,44 +105,6 @@ pub struct ItemConfig {
     pub genre: Option<String>,
 }
 
-/// Matches the public fields in the established `GroupConfig` shape used by wheel JSON files.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct GroupConfig {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub icon_path: Option<String>,
-    #[serde(default = "default_accent")]
-    pub accent: Option<String>,
-    #[serde(default)]
-    pub theme: Option<String>,
-    #[serde(default)]
-    pub source: Option<String>,
-    #[serde(default)]
-    pub center: Option<String>,
-    #[serde(default)]
-    pub items: Vec<ItemConfig>,
-}
-
-fn default_accent() -> Option<String> {
-    Some("#FF7A2E".into())
-}
-
-impl Default for GroupConfig {
-    fn default() -> Self {
-        Self {
-            name: None,
-            icon_path: None,
-            accent: default_accent(),
-            theme: None,
-            source: None,
-            center: None,
-            items: Vec::new(),
-        }
-    }
-}
-
 /// Non-secret `%APPDATA%\RadialLauncher\settings.json` fields, matching `AppSettings`.
 /// Encrypted credentials are opaque blobs here; Rust never decrypts or logs them.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -219,8 +183,11 @@ impl Serialize for LauncherSettings {
         state.serialize_entry("HasMediaProxy", &self.has_media_proxy())?;
         state.serialize_entry("HasIgdbCredentials", &self.has_igdb_credentials)?;
         state.serialize_entry("HasSteamGridDbKey", &self.has_steam_grid_db_key)?;
+        // BUG-051: never let a programmatically-built `extra` duplicate
+        // a known serialized key (only HasMediaProxy was filtered).
+        const KNOWN_KEYS_CSV: &str = "IgdbCredentialsConfigured,SteamGridDbKeyConfigured,IgdbClientId,MediaProxyUrl,SoundsEnabled,SoundVolume,AccentColors,SlideArtwork,SpinEnabled,MascotAnimationEnabled,MascotEasterEggVoice,GameGuardEnabled,IgdbClientSecretEncrypted,SteamGridDbApiKeyEncrypted,HasMediaProxy,HasIgdbCredentials,HasSteamGridDbKey";
         for (key, value) in &self.extra {
-            if key != "HasMediaProxy" {
+            if !KNOWN_KEYS_CSV.split(',').any(|known| known == key.as_str()) {
                 state.serialize_entry(key, value)?;
             }
         }

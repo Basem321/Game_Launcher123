@@ -1,4 +1,4 @@
-use super::common::game;
+use super::common::{contained_join, game, percent_encode};
 use super::GameProvider;
 use crate::registry::enum_subkeys;
 use crate::registry::read_reg_string;
@@ -18,29 +18,37 @@ impl GameProvider for GogProvider {
         enum_subkeys(HKEY_LOCAL_MACHINE, GOG_GAMES)
             .into_iter()
             .filter_map(|id| {
+                // BUG-067: GOG ids are numeric; non-numeric subkey names
+                // are not games and must not reach the launch URI.
+                id.parse::<u64>().ok()?;
                 let key = format!("{GOG_GAMES}\\{id}");
                 let name = read_reg_string(HKEY_LOCAL_MACHINE, &key, "GAMENAME")
                     .or_else(|| read_reg_string(HKEY_LOCAL_MACHINE, &key, "gameName"))?;
                 let path = read_reg_string(HKEY_LOCAL_MACHINE, &key, "PATH")
                     .or_else(|| read_reg_string(HKEY_LOCAL_MACHINE, &key, "path"))
                     .unwrap_or_default();
+                if !path.is_empty() && !Path::new(&path).is_dir() {
+                    return None;
+                }
                 let exe = read_reg_string(HKEY_LOCAL_MACHINE, &key, "EXE")
                     .or_else(|| read_reg_string(HKEY_LOCAL_MACHINE, &key, "exe"))
                     .unwrap_or_default();
-                let launch = if exe.is_empty() {
-                    format!("goggalaxy://openGameView/{id}")
+                let joined_exe = if exe.is_empty() {
+                    String::new()
                 } else if Path::new(&exe).is_absolute() {
                     exe.clone()
                 } else {
-                    Path::new(&path).join(&exe).to_string_lossy().into_owned()
+                    // BUG-066: relative EXE must stay inside PATH.
+                    contained_join(Path::new(&path), &exe)
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or_default()
                 };
-                let full_exe = if exe.is_empty() {
-                    String::new()
-                } else if Path::new(&exe).is_absolute() {
-                    exe
+                let launch = if joined_exe.is_empty() {
+                    format!("goggalaxy://openGameView/{}", percent_encode(&id))
                 } else {
-                    Path::new(&path).join(exe).to_string_lossy().into_owned()
+                    joined_exe.clone()
                 };
+                let full_exe = joined_exe;
                 Some(game(
                     &name,
                     "GOG",

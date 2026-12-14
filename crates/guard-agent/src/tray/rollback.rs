@@ -18,7 +18,7 @@ pub(super) fn refresh_status_from_service() {
     }) = send_request(Request::Status)
     {
         with_tray_state(|(st, _): &TrayCtx| {
-            let mut state = st.lock().unwrap();
+            let mut state = st.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             state.active = active;
             state.rollback_pending = rollback_pending;
             state.game_exe = game_exe;
@@ -55,15 +55,23 @@ pub(super) fn retry_recovery(hwnd: HWND) {
     match send_request(Request::Recover) {
         Ok(Response::Ack { message }) => {
             refresh_status_from_service();
-            let pending = with_tray_state(|(st, _): &TrayCtx| st.lock().unwrap().rollback_pending)
-                .unwrap_or(false);
+            let pending = with_tray_state(|(st, _): &TrayCtx| {
+                st.lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .rollback_pending
+            })
+            .unwrap_or(false);
             unsafe { update_tray_icon(hwnd, pending) };
             show_msg(hwnd, "Radial Guard recovery", &message);
         }
         Ok(Response::Error { msg, .. }) | Err(msg) => {
             refresh_status_from_service();
-            let pending = with_tray_state(|(st, _): &TrayCtx| st.lock().unwrap().rollback_pending)
-                .unwrap_or(true);
+            let pending = with_tray_state(|(st, _): &TrayCtx| {
+                st.lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .rollback_pending
+            })
+            .unwrap_or(true);
             unsafe { update_tray_icon(hwnd, pending) };
             show_msg(hwnd, "Radial Guard recovery", &msg);
         }

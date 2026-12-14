@@ -3,8 +3,7 @@
 //! and merges elapsed minutes into `Documents\Game Groups\_playtime.json`.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use windows::core::PWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -26,6 +25,11 @@ impl Drop for OwnedHandle {
     }
 }
 
+/// BUG-092: dedupe trackers per (game, exe) so repeated launches of
+/// the same title do not spawn competing snapshot-polling threads.
+static ACTIVE_TRACKERS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
 pub fn track_launched_game(game_name: String, exe_path: String) {
     let target_exe = Path::new(exe_path.trim())
         .file_name()
@@ -36,7 +40,28 @@ pub fn track_launched_game(game_name: String, exe_path: String) {
         return;
     }
     let target_path = normalize_path(&exe_path);
+    let dedupe_key = format!("{game_name}\u{1f}{target_path}");
+    {
+        let active = ACTIVE_TRACKERS.get_or_init(|| std::sync::Mutex::new(Default::default()));
+        let mut guard = active.lock().unwrap_or_else(|p| p.into_inner());
+        if !guard.insert(dedupe_key.clone()) {
+            return;
+        }
+    }
+    let dedupe_key_for_thread = dedupe_key.clone();
     std::thread::spawn(move || {
+        // Always release the dedupe slot when this tracker finishes.
+        struct ReleaseKey(String);
+        impl Drop for ReleaseKey {
+            fn drop(&mut self) {
+                if let Some(active) = ACTIVE_TRACKERS.get() {
+                    if let Ok(mut guard) = active.lock() {
+                        guard.remove(&self.0);
+                    }
+                }
+            }
+        }
+        let _release = ReleaseKey(dedupe_key_for_thread);
         // Wait up to 30s for the launched process to appear.
         let mut seen = false;
         for _ in 0..30 {
@@ -107,7 +132,7 @@ fn is_target_running(target_exe: &str, target_path: &str) -> bool {
 fn query_process_path(pid: u32) -> Option<String> {
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
     let _owned = OwnedHandle(handle);
-    let mut buf = vec![0u16; 1024];
+    let mut buf = vec![0u16; 4096];
     let mut len = buf.len() as u32;
     unsafe {
         QueryFullProcessImageNameW(
@@ -143,14 +168,28 @@ fn normalize_path(path: &str) -> String {
 }
 
 pub fn merge_playtime_file(path: &Path, game_name: &str, added_minutes: f64) -> Result<(), String> {
-    let existing = fs::read_to_string(path).unwrap_or_else(|_| "{}".to_owned());
-    let updated = merge_playtime_map(&existing, game_name, added_minutes)?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    // BUG-093: locked atomic update through the shared store — the
+    // previous fixed-name .tmp raced between tracker threads and a
+    // corrupt file was silently reset to {} (losing all history).
+    if !added_minutes.is_finite() || added_minutes <= 0.0 {
+        return Err("added_minutes must be positive".to_owned());
     }
-    let tmp = PathBuf::from(format!("{}.tmp", path.display()));
-    fs::write(&tmp, updated).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
+    let game_name_owned = game_name.to_owned();
+    crate::json_store::update_json_object(path, |obj| {
+        // Reuse the pure map-merge (case-insensitive key reuse +
+        // centi-minute rounding) inside the locked atomic update.
+        let current_json = serde_json::Value::Object(obj.clone()).to_string();
+        let merged = merge_playtime_map(&current_json, &game_name_owned, added_minutes)?;
+        let parsed: BTreeMap<String, f64> =
+            serde_json::from_str(&merged).map_err(|e| e.to_string())?;
+        *obj = serde_json::to_value(parsed)
+            .map_err(|e| e.to_string())?
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        Ok(())
+    })?;
+    Ok(())
 }
 
 pub fn merge_playtime_map(

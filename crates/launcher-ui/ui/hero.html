@@ -89,6 +89,12 @@
       fill: currentColor;
     }
 
+    /* Initial hidden states live in CSS, not style attributes: Tauri
+       adds a nonce to this frame's style-src, which makes Chromium
+       ignore 'unsafe-inline' and BLOCK style attributes. */
+    #playerContainer, #ovPauseIcon, #pauseIcon, #volumeIcon { display: none; }
+    .hero-meta-row { display: flex; align-items: center; margin-top: 6px; }
+
     .playtime-meta {
       display: none;
       align-items: center;
@@ -239,7 +245,10 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 4px;
+      /* BUG-122: >=40px touch target (18px icon + padding). */
+      min-width: 40px;
+      min-height: 40px;
+      padding: 11px;
       opacity: 0.85;
       transition: opacity 0.15s ease, transform 0.15s ease;
     }
@@ -258,7 +267,10 @@
     /* Progress bar: click + hold-and-drag scrubbing (YouTube-like) */
     .progress-wrap {
       flex: 1;
+      /* BUG-122: 6px visual track centred in a >=26px hit area. */
       height: 6px;
+      padding: 10px 0;
+      background-clip: content-box;
       background: rgba(255, 255, 255, 0.25);
       border-radius: 3px;
       position: relative;
@@ -327,6 +339,8 @@
       position: relative;
       width: 64px;
       height: 6px;
+      padding: 10px 0;
+      background-clip: content-box;
       background: rgba(255, 255, 255, 0.25);
       border-radius: 3px;
       cursor: pointer;
@@ -382,6 +396,14 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
+    /* BUG-124: honor reduced-motion in the hero too (shell already does). */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
   </style>
   <script src="hls.min.js"></script>
 </head>
@@ -390,7 +412,7 @@
   <div class="hero-card" id="heroCard">
     <div class="hero-header">
       <div class="hero-title" id="heroTitle">GAME TITLE</div>
-      <div style="display:flex;align-items:center;margin-top:6px;">
+      <div class="hero-meta-row">
         <div class="hero-badge" id="heroBadge">
           <svg viewBox="0 0 24 24"><path d="M14.5 2.5L12 5l2.5 2.5L16 6l4 4-1.5 1.5L20 13l-4-4-1.5 1.5 2.5 2.5-2.5 2.5-3.5-3.5L9 14l-4.5 4.5L3 17l4.5-4.5L9 11l-2-2-3.5 3.5-1.5-1.5L4 9l-1.5-1.5L4 6l4 4 1.5-1.5L7 6l2.5-2.5 2.5 2.5 2.5-3.5z"/></svg>
           <span id="genreText">Action RPG</span>
@@ -402,22 +424,22 @@
       </div>
     </div>
 
-    <div class="player-container" id="playerContainer" style="display:none;">
+    <div class="player-container" id="playerContainer">
       <img id="posterImg" class="poster-img" src="" alt="" />
       <video id="videoPlayer" playsinline preload="metadata" muted></video>
 
-      <div class="play-overlay-btn" id="playOverlayBtn" title="Play/Pause">
+      <div class="play-overlay-btn" id="playOverlayBtn" title="Play/Pause" role="button" tabindex="0" aria-label="Play or pause">
         <svg id="ovPlayIcon" class="ov-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-        <svg id="ovPauseIcon" style="display:none;" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        <svg id="ovPauseIcon" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
       </div>
 
       <div class="controls-bar" id="controlsBar">
         <button class="ctrl-btn" id="playPauseBtn" title="Play/Pause">
           <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-          <svg id="pauseIcon" style="display:none;" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          <svg id="pauseIcon" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
         </button>
 
-        <div class="progress-wrap" id="progressWrap">
+        <div class="progress-wrap" id="progressWrap" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div class="progress-hover" id="progressHover"></div>
           <div class="progress-bar" id="progressBar"></div>
           <div class="progress-thumb" id="progressThumb"></div>
@@ -427,10 +449,10 @@
 
         <button class="ctrl-btn" id="muteBtn" title="Mute/Unmute">
           <svg id="muteIcon" viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
-          <svg id="volumeIcon" style="display:none;" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+          <svg id="volumeIcon" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
         </button>
 
-        <div class="volume-wrap" id="volumeWrap" title="Volume">
+        <div class="volume-wrap" id="volumeWrap" title="Volume" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70">
           <div class="volume-fill" id="volumeFill"></div>
           <div class="volume-thumb" id="volumeThumb"></div>
         </div>
@@ -522,11 +544,17 @@
              (currentVideoIds.length > 0 || !!currentVideoUrl);
     }
 
-    // Notify the WPF host (wheel sounds are muted while the trailer is fullscreen)
+    // Notify the host shell (wheel sounds are muted while the trailer
+    // is fullscreen). BUG-111: the legacy chrome.webview channel does
+    // not exist under Tauri — post to the parent window instead; the
+    // adapter verifies event.source is this frame before acting.
     function postToHost(msg) {
       try {
-        if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage)
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage(msg, location.origin);
+        } else if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
           window.chrome.webview.postMessage(msg);
+        }
       } catch { }
     }
 
@@ -572,6 +600,7 @@
     }
 
     function renderVolumeUI() {
+      volumeWrap.setAttribute('aria-valuenow', String(Math.round(volume * 100)));
       const pct = volume * 100;
       volumeFill.style.width = pct + '%';
       volumeThumb.style.left = pct + '%';
@@ -602,7 +631,7 @@
       try {
         ytIframe.contentWindow.postMessage(JSON.stringify({
           event: 'command', func: func, args: args || [], id: 1, channel: 'widget'
-        }), '*');
+        }), 'https://www.youtube-nocookie.com');
       } catch { }
     }
 
@@ -682,6 +711,7 @@
     }
 
     function updateScrubVisual(pos) {
+      progressWrap.setAttribute('aria-valuenow', String(Math.round(clamp01(pos) * 100)));
       const pct = pos * 100;
       progressBar.style.width = pct + '%';
       progressThumb.style.left = pct + '%';
@@ -730,6 +760,18 @@
     progressWrap.addEventListener('lostpointercapture', () => { if (scrubbing) endScrub(null); });
     progressWrap.addEventListener('pointerleave', () => { if (!scrubbing) setProgressHoverUI(null); });
 
+    // BUG-123: keyboard seeking (arrows ±5s) mirrors pointer scrubbing.
+    progressWrap.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      const dur = usingYouTube() ? ytDuration : (video.duration || 0);
+      if (!dur || !isFinite(dur) || dur <= 0) return;
+      const cur = usingYouTube() ? ytCurrentTime : (video.currentTime || 0);
+      const delta = e.key === 'ArrowRight' ? 5 : -5;
+      applySeek(clamp01((cur + delta) / dur));
+      showControls();
+    });
+
     // ------------------------------------------------------------------
     // Volume slider (drag)
     // ------------------------------------------------------------------
@@ -765,6 +807,19 @@
     volumeWrap.addEventListener('pointercancel', endVolumeDrag);
     volumeWrap.addEventListener('lostpointercapture', () => { if (volDragging) endVolumeDrag(null); });
 
+    // BUG-123: keyboard volume (arrows ±5%).
+    volumeWrap.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        setVolume(clamp01(volume + 0.05), true);
+        showControls();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setVolume(clamp01(volume - 0.05), true);
+        showControls();
+      }
+    });
+
     // ------------------------------------------------------------------
     // Controls wiring
     // ------------------------------------------------------------------
@@ -784,6 +839,9 @@
 
     playPauseBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
     playOverlayBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
+    playOverlayBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); togglePlay(); }
+    });
 
     // Click anywhere on the video/poster toggles playback (YouTube behaviour)
     playerContainer.addEventListener('click', () => togglePlay());
@@ -864,7 +922,9 @@
     // ------------------------------------------------------------------
     window.addEventListener('message', (event) => {
       const origin = event.origin || '';
-      if (!origin.includes('youtube.com') && !origin.includes('youtube-nocookie.com')) return;
+      let host = '';
+      try { host = new URL(origin).hostname; } catch { return; }
+      if (host !== 'www.youtube.com' && host !== 'youtube.com' && host !== 'www.youtube-nocookie.com') return;
       let data = event.data;
       if (typeof data === 'string') {
         try { data = JSON.parse(data); } catch { return; }
@@ -911,7 +971,7 @@
       ytHandshake = setInterval(() => {
         if (ytIframe && ytIframe.contentWindow) {
           try {
-            ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+            ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), 'https://www.youtube-nocookie.com');
           } catch { }
         }
       }, 500);
@@ -956,12 +1016,14 @@
 
     function insertYouTubePlayer(videoId) {
       clearYouTubePlayer();
-      if (!videoId) { tryNextYouTubeVideo(); return; }
+      // BUG-108: only canonical 11-char YouTube IDs reach the embed URL.
+      if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(String(videoId).trim())) { tryNextYouTubeVideo(); return; }
+      videoId = String(videoId).trim();
       ytIframe = document.createElement('iframe');
       ytIframe.id = 'ytPlayer';
       // autoplay + mute (trailers start muted); controls=0 -> our own bar drives playback,
       // enablejsapi lets us seek / set volume / observe state over postMessage.
-      ytIframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+      ytIframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
       ytIframe.allow = 'autoplay; encrypted-media; fullscreen';
       ytIframe.setAttribute('allowfullscreen', 'true');
       ytIframe.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;border:0;border-radius:16px;z-index:4;';
@@ -984,9 +1046,24 @@
     // Public API called from the shell via the bridge
     // ------------------------------------------------------------------
     let heroUpdateTimer = null;
+    // Generation guard: every update/stop supersedes async completions
+    // (poster loads, HLS manifest/attach) from earlier payloads, so a
+    // previous game's trailer can never land under the new title.
+    let heroGeneration = 0;
     window.updateHero = function(data) {
       // data: { title, genre, desc, posterUrl, logoUrl, videoUrl, videoType, videoIds, source }
       clearTimeout(heroUpdateTimer);
+      const generation = ++heroGeneration;
+      // Clear the previous game's visuals synchronously: without this
+      // the old poster stayed on screen through the debounce + load
+      // window while the parent title already showed the new game.
+      posterImg.onerror = null;
+      posterImg.onload = null;
+      posterImg.removeAttribute('src');
+      posterImg.style.display = 'none';
+      const staleLogo = document.getElementById('heroLogo');
+      if (staleLogo) staleLogo.remove();
+      heroTitle.textContent = data.title || 'GAME TITLE';
       clearYouTubePlayer();
       if (hls) {
         hls.destroy();
@@ -998,7 +1075,14 @@
 
       // Card entrance animation
       heroCard.classList.remove('visible');
+      // BUG-112: a new hero supersedes any in-flight scrub/seek state.
+      scrubbing = false;
+      volDragging = false;
+      pendingSeek = null;
+      clearTimeout(seekTimer);
+      seekTimer = null;
       heroUpdateTimer = setTimeout(() => {
+        if (generation !== heroGeneration) return;
         const accent = (data.accent && String(data.accent).trim()) || '#f33156';
         document.documentElement.style.setProperty('--accent', accent);
         document.documentElement.style.setProperty('--accent-glow', accent + '44');
@@ -1048,7 +1132,7 @@
           const s = String(idOrUrl).trim();
           if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
           const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/);
-          return m ? m[1] : s;
+          return m ? m[1] : '';
         }
 
         const isYouTube = currentVideoIds.length > 0 && String(currentVideoType).trim() === 'youtube';
@@ -1092,6 +1176,7 @@
           posterImg.classList.remove('hidden');
           posterImg.onerror = ytPosterError;
           posterImg.onload = () => {
+            if (generation !== heroGeneration) return;
             // maxresdefault.jpg returns a tiny 120x90 placeholder when unavailable
             if (posterImg.naturalWidth <= 121 && triedMax && !triedHq && ytThumbHq) {
               triedHq = true;
@@ -1108,6 +1193,7 @@
           posterImg.classList.remove('hidden');
           posterImg.onerror = ytPosterError;
           posterImg.onload = () => {
+            if (generation !== heroGeneration) return;
             // maxresdefault.jpg returns a tiny 120x90 placeholder when unavailable
             if (posterImg.naturalWidth <= 121 && triedMax && !triedHq && ytThumbHq) {
               triedHq = true;
@@ -1132,9 +1218,21 @@
           controlsBar.style.display = 'flex';
 
           if (currentVideoUrl.includes('.m3u8') && Hls.isSupported()) {
-            hls = new Hls({ autoStartLoad: true });
-            hls.loadSource(currentVideoUrl);
-            hls.attachMedia(video);
+            const mine = new Hls({ autoStartLoad: true });
+            hls = mine;
+            // A superseded payload's late manifest must never attach
+            // its stream over the current game's video.
+            mine.on(Hls.Events.MANIFEST_PARSED, () => {
+              if (generation !== heroGeneration) {
+                mine.destroy();
+                if (hls === mine) hls = null;
+                video.pause();
+                video.removeAttribute('src');
+                video.load();
+              }
+            });
+            mine.loadSource(currentVideoUrl);
+            mine.attachMedia(video);
           } else {
             video.src = currentVideoUrl;
           }
@@ -1164,6 +1262,17 @@
     };
 
     window.stopVideo = function() {
+      // BUG-112: an explicit stop is terminal — cancel any pending
+      // deferred updateHero/seek work so stopped media cannot resurrect,
+      // and reset scrub/volume drag state left by an interrupted drag.
+      clearTimeout(heroUpdateTimer);
+      heroUpdateTimer = null;
+      heroGeneration++;
+      clearTimeout(seekTimer);
+      seekTimer = null;
+      pendingSeek = null;
+      scrubbing = false;
+      volDragging = false;
       if (document.fullscreenElement) {
         document.exitFullscreen().catch(() => { });
       }

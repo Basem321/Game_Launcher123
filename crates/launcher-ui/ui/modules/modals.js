@@ -3,6 +3,40 @@ import { applyWheelStyle, escapeHtml } from "./theme.js";
 import { refreshAutoCollections, sortedGames } from "./collections.js";
 import { requestMedia } from "./hero-media.js";
 
+/// BUG-107: preference values interpolated into HTML must be numeric
+/// (coerced + clamped) and escaped — never raw backend strings.
+function clamp01(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
+}
+
+/// BUG-123: modal focus management — move focus in on open, trap Tab
+/// inside the overlay, restore it on close.
+let modalReturnFocus = null;
+function focusModalFirst() {
+  modalReturnFocus = document.activeElement;
+  const first = dom.modalOverlay().querySelector("button, input, select, [tabindex]");
+  first?.focus();
+}
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab") return;
+  const overlay = dom.modalOverlay();
+  if (!overlay || overlay.style.display === "none") return;
+  const focusables = [...overlay.querySelectorAll("button, input, select, [tabindex]")].filter(
+    (el) => !el.disabled && el.offsetParent !== null,
+  );
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+
 function featureCheck(key, label) {
   return `<label class="settings-row">${label}<input type="checkbox" data-feature="${key}" ${state.features[key] ? "checked" : ""}></label>`;
 }
@@ -15,11 +49,11 @@ export function openSettingsModal() {
     <div class="settings-section">Audio</div>
     <label class="settings-row">Sound effects <input type="checkbox" id="optSound" ${state.prefs.soundsEnabled ? "checked" : ""}></label>
     <label class="settings-row">Mute all sounds <input type="checkbox" id="optMute" ${state.prefs.muted ? "checked" : ""}></label>
-    <label class="settings-row">Master volume <input type="range" id="optVolume" min="0" max="1" step="0.05" value="${state.prefs.soundVolume ?? 0.7}"></label>
-    <label class="settings-row">Interface volume <input type="range" id="optUiVolume" min="0" max="1" step="0.05" value="${state.prefs.uiVolume ?? 1}"></label>
-    <label class="settings-row">Wheel volume <input type="range" id="optWheelVolume" min="0" max="1" step="0.05" value="${state.prefs.wheelVolume ?? 1}"></label>
-    <label class="settings-row">Game volume <input type="range" id="optGameVolume" min="0" max="1" step="0.05" value="${state.prefs.gameVolume ?? 1}"></label>
-    <label class="settings-row">Notification volume <input type="range" id="optNotificationVolume" min="0" max="1" step="0.05" value="${state.prefs.notificationVolume ?? 1}"></label>
+    <label class="settings-row">Master volume <input type="range" id="optVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.soundVolume, 0.7))}"></label>
+    <label class="settings-row">Interface volume <input type="range" id="optUiVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.uiVolume, 1))}"></label>
+    <label class="settings-row">Wheel volume <input type="range" id="optWheelVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.wheelVolume, 1))}"></label>
+    <label class="settings-row">Game volume <input type="range" id="optGameVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.gameVolume, 1))}"></label>
+    <label class="settings-row">Notification volume <input type="range" id="optNotificationVolume" min="0" max="1" step="0.05" value="${escapeHtml(clamp01(state.prefs.notificationVolume, 1))}"></label>
     <label class="settings-row">Startup sound <input type="checkbox" id="optStartup" ${state.prefs.startupSoundEnabled !== false ? "checked" : ""}></label>
     <label class="settings-row">Game hover sound <select id="optHover" style="background:#191d26;color:#fff;padding:5px;border-radius:6px;">
       <option value="game_hover" ${state.hoverSound === "game_hover" ? "selected" : ""}>Game sector</option>
@@ -60,6 +94,7 @@ export function openSettingsModal() {
     ${featureCheck("settings_export_import", "Settings export and import")}
     ${state.features.settings_export_import ? `<div class="settings-row"><button class="sec-btn" data-settings-action="export">Export settings</button><button class="sec-btn" data-settings-action="import">Import settings</button></div>` : ""}`;
   dom.modalOverlay().style.display = "grid";
+  focusModalFirst();
 }
 
 export function openFixMatchModal(game) {
@@ -80,6 +115,7 @@ export function openFixMatchModal(game) {
     <label>Selected match ID<input id="fixMatchId" type="text" inputmode="numeric" value="${escapeHtml(game.SteamAppId || "")}" placeholder="Choose a search result or enter an ID"></label>
     <p style="color:var(--text-muted)">Steam App ID 480 is blocked. IGDB and SteamGridDB searches need saved credentials. Matches are saved in the shared override file.</p>`;
   dom.modalOverlay().style.display = "grid";
+  focusModalFirst();
   // Match the established dialog behavior: run the initial Steam search as soon as it opens.
   requestAnimationFrame(() => document.querySelector("[data-fix-search]")?.click());
 }
@@ -88,6 +124,10 @@ export function closeModal(silent = false) {
   if (!silent) sfx("popup_close");
   dom.modalOverlay().style.display = "none";
   state.modalMode = null;
+  if (modalReturnFocus && typeof modalReturnFocus.focus === "function") {
+    modalReturnFocus.focus();
+  }
+  modalReturnFocus = null;
 }
 
 export async function saveModal(callbacks) {
@@ -127,6 +167,12 @@ export async function saveModal(callbacks) {
       await invoke("set_features", { features: nextFeatures });
       state.prefs = nextPrefs;
       state.features = nextFeatures;
+      // BUG-114: stop the 120ms gamepad wakeups entirely when disabled
+      // instead of polling-and-early-returning forever.
+      if (!state.features.xinput && state.gamepadTimer) {
+        clearInterval(state.gamepadTimer);
+        state.gamepadTimer = null;
+      }
       state.themeOverride = state.features.themes_json
         ? await invoke("get_theme_override", {}).catch(() => null)
         : null;
@@ -188,6 +234,7 @@ export function showItemMenu(game, x, y, callbacks) {
     ["Fix Match…", () => openFixMatchModal(game)],
     ["Open File Location", () => invoke("open_game_location", {
       launchTarget: game.LaunchTarget || "", exePath: game.ExePath || "",
+      uniqueId: game.UniqueId || "",
     })],
     ["Hide Game", async () => {
       await invoke("hide_game", { uniqueId: game.UniqueId });
@@ -207,6 +254,7 @@ export function showItemMenu(game, x, y, callbacks) {
   for (const [label, action] of actions) {
     const button = document.createElement("button");
     button.type = "button";
+    button.setAttribute("role", "menuitem"); // BUG-124 semantics
     button.textContent = label;
     button.addEventListener("click", async () => {
       menuEl.style.display = "none";

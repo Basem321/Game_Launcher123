@@ -44,12 +44,18 @@ impl VdfParser {
         }
         let chars: Vec<char> = text.chars().collect();
         let mut idx = 0;
-        parse_block(&chars, &mut idx, &mut root);
+        parse_block(&chars, &mut idx, &mut root, 0);
         root
     }
 }
 
-fn parse_block(chars: &[char], idx: &mut usize, map: &mut VdfMap) {
+/// Hard nesting limit (BUG-033): crafted/corrupt ACF files with deeply
+/// nested braces previously recursed without bound and overflowed the
+/// stack. Beyond the limit the remainder is consumed shallowly so the
+/// partial map stays usable by providers.
+const MAX_VDF_DEPTH: usize = 64;
+
+fn parse_block(chars: &[char], idx: &mut usize, map: &mut VdfMap, depth: usize) {
     while *idx < chars.len() {
         skip_ws(chars, idx);
         if *idx >= chars.len() {
@@ -62,19 +68,56 @@ fn parse_block(chars: &[char], idx: &mut usize, map: &mut VdfMap) {
         let Some(key) = read_token(chars, idx) else {
             break;
         };
+        // Conditional tokens like [$WIN32] annotate the following
+        // key/value or section — they are not keys themselves.
+        if key.starts_with("[$") {
+            continue;
+        }
         skip_ws(chars, idx);
+        // Conditional between key and block/value: `"k" [$WIN32] { … }`.
+        if *idx < chars.len() && chars[*idx] == '[' {
+            let _ = read_token(chars, idx);
+            skip_ws(chars, idx);
+        }
         if *idx >= chars.len() {
             break;
         }
         if chars[*idx] == '{' {
             *idx += 1;
             let mut child = VdfMap::default();
-            parse_block(chars, idx, &mut child);
-            map.insert(key, VdfValue::Section(child));
+            if depth < MAX_VDF_DEPTH {
+                parse_block(chars, idx, &mut child, depth + 1);
+                map.insert(key, VdfValue::Section(child));
+            } else {
+                skip_block(chars, idx);
+            }
         } else {
             let val = read_token(chars, idx).unwrap_or_default();
             map.insert(key, VdfValue::Str(val));
         }
+    }
+}
+
+/// Consumes a braced block without building it (depth-limit path).
+fn skip_block(chars: &[char], idx: &mut usize) {
+    let mut depth = 1usize;
+    while *idx < chars.len() && depth > 0 {
+        match chars[*idx] {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            '"' => {
+                // Skip quoted string contents (braces inside don't nest).
+                *idx += 1;
+                while *idx < chars.len() && chars[*idx] != '"' {
+                    if chars[*idx] == '\\' {
+                        *idx += 1;
+                    }
+                    *idx += 1;
+                }
+            }
+            _ => {}
+        }
+        *idx += 1;
     }
 }
 
@@ -211,5 +254,29 @@ mod tests {
                 Some(case.expected.state_flags.as_str())
             );
         }
+    }
+
+    #[test]
+    fn deep_nesting_is_bounded_and_conditionals_skipped() {
+        // BUG-033: 500 nested sections must not overflow the stack.
+        let mut deep = String::from("\"root\" {");
+        for _ in 0..500 {
+            deep.push_str(" \"n\" {");
+        }
+        deep.push_str(" \"leaf\" \"x\" ");
+        for _ in 0..501 {
+            deep.push('}');
+        }
+        let parsed = VdfParser::parse(&deep);
+        assert!(parsed.get_section("root").is_some());
+
+        let conditional = "\"AppState\" [$WIN32] { \"appid\" \"440\" }";
+        let parsed = VdfParser::parse(conditional);
+        assert_eq!(
+            parsed
+                .get_section("AppState")
+                .and_then(|s| s.get_str("appid")),
+            Some("440")
+        );
     }
 }

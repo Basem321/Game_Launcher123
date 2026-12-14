@@ -15,25 +15,31 @@ impl EventHub {
     pub(crate) fn subscribe(&self) -> (u64, Receiver<GuardEventEnvelope>) {
         let (sender, receiver) = mpsc::channel();
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        self.subscribers.lock().unwrap().push((id, sender));
+        self.subscribers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push((id, sender));
         (id, receiver)
     }
 
     pub(crate) fn unsubscribe(&self, id: u64) {
         self.subscribers
             .lock()
-            .unwrap()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .retain(|(existing, _)| *existing != id);
     }
 
     pub(crate) fn subscriber_count(&self) -> usize {
-        self.subscribers.lock().unwrap().len()
+        self.subscribers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
     }
 
     pub(crate) fn publish(&self, event: GuardEventEnvelope) {
         self.subscribers
             .lock()
-            .unwrap()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .retain(|(_, subscriber)| subscriber.send(event.clone()).is_ok());
     }
 }

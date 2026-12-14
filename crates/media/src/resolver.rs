@@ -20,6 +20,8 @@ use std::collections::HashMap;
 #[path = "resolver_merge.rs"]
 mod resolver_merge;
 use resolver_merge::merge_into;
+#[path = "resolver_run.rs"]
+mod resolver_run;
 
 pub struct MediaResolver<'a> {
     pub paths: MediaPaths,
@@ -65,6 +67,14 @@ impl<'a> MediaResolver<'a> {
         self.igdb_state.invalidate_token();
         self.failures.clear_all();
         let _ = self.failures.save(&self.paths.failure_cache_file);
+        // BUG-056: drop cached no-artwork placeholders written by older
+        // builds so new credentials can actually resolve artwork now.
+        let before = self.cache.len();
+        self.cache
+            .retain(|_, entry| entry.has_image() || entry.has_video());
+        if self.cache.len() != before {
+            let _ = save_media_cache(&self.paths.cache_file, &self.cache);
+        }
     }
 
     pub fn on_rescan_game(&mut self, unique_id: &str, cache_key: &str) {
@@ -135,7 +145,23 @@ impl<'a> MediaResolver<'a> {
             )
         });
 
-        // 2. IGDB
+        // 2. Media Proxy (optional, before IGDB per contract)
+        if !merged.has_image() || !merged.has_video() {
+            let proxy_url = self.creds.media_proxy_url.clone();
+            let proxy_token = self.creds.media_proxy_token.clone();
+            let transport = self.transport;
+            self.run_source(unique_id, effective_name, "Proxy", &mut merged, |_, _| {
+                resolve_proxy(
+                    effective_name,
+                    &proxy_url,
+                    &proxy_token,
+                    &candidates,
+                    transport,
+                )
+            });
+        }
+
+        // 3. IGDB
         if !merged.has_image() || !merged.has_video() {
             let igdb_ov = ov.as_ref().map(|o| o.igdb_game_id.clone());
             let creds = self.creds.clone();
@@ -156,15 +182,6 @@ impl<'a> MediaResolver<'a> {
                 )
             });
             self.igdb_state = igdb_state;
-        }
-
-        // 3. Media Proxy (optional)
-        if !merged.has_image() || !merged.has_video() {
-            let proxy_url = self.creds.media_proxy_url.clone();
-            let transport = self.transport;
-            self.run_source(unique_id, effective_name, "Proxy", &mut merged, |_, _| {
-                resolve_proxy(effective_name, &proxy_url, &candidates, transport)
-            });
         }
 
         // 4. SteamGridDB
@@ -229,67 +246,15 @@ impl<'a> MediaResolver<'a> {
             );
             let _ = save_resolution_cache(&self.paths.resolution_cache_file, &self.resolutions);
         }
-        self.cache.insert(cache_key, merged.clone());
-        let _ = save_media_cache(&self.paths.cache_file, &self.cache);
+        // BUG-056: only real artwork/video results enter the 30-day
+        // success cache. A local/no-image fallback (offline, no keys)
+        // must be retried next time, not frozen for a month â€” and
+        // adding valid credentials later must revive artwork.
+        if merged.has_image() || merged.has_video() {
+            self.cache.insert(cache_key, merged.clone());
+            let _ = save_media_cache(&self.paths.cache_file, &self.cache);
+        }
         let _ = self.failures.save(&self.paths.failure_cache_file);
         merged
-    }
-
-    fn run_source<F>(
-        &mut self,
-        unique_id: &str,
-        title: &str,
-        source_name: &str,
-        merged: &mut MediaResult,
-        op: F,
-    ) where
-        F: FnOnce(&str, &str) -> SourceOutcome,
-    {
-        if let Some((kind, remaining_h)) =
-            self.failures.is_blocked(unique_id, source_name, self.clock)
-        {
-            append_media_log(
-                &self.paths.log_file,
-                title,
-                source_name,
-                &format!(
-                    "skipped: cached {} (retry after {:.1}h)",
-                    kind.as_str(),
-                    remaining_h
-                ),
-                self.clock,
-            );
-            return;
-        }
-        match op(unique_id, title) {
-            SourceOutcome::Found(found) => {
-                append_media_log(&self.paths.log_file, title, source_name, "hit", self.clock);
-                merge_into(merged, found);
-            }
-            SourceOutcome::Skipped { reason } => {
-                append_media_log(
-                    &self.paths.log_file,
-                    title,
-                    source_name,
-                    &reason,
-                    self.clock,
-                );
-            }
-            SourceOutcome::Failed { kind, reason } => {
-                append_media_log(
-                    &self.paths.log_file,
-                    title,
-                    source_name,
-                    &reason,
-                    self.clock,
-                );
-                if !matches!(kind, MediaFailureKind::InvalidKey)
-                    || kind == MediaFailureKind::InvalidKey
-                {
-                    self.failures
-                        .record(unique_id, source_name, kind, self.clock);
-                }
-            }
-        }
     }
 }

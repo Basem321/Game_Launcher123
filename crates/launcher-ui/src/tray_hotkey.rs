@@ -10,7 +10,8 @@ use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
+    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+    MOD_SHIFT,
 };
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
@@ -51,7 +52,12 @@ pub fn init(app: &tauri::AppHandle, features: &FeaturesConfig) {
             lpszClassName: class_name,
             ..Default::default()
         };
-        RegisterClassW(&wc);
+        // BUG-098: only tolerate the already-registered class error.
+        if RegisterClassW(&wc) == 0 && windows::Win32::Foundation::GetLastError().0 != 1410
+        // ERROR_CLASS_ALREADY_EXISTS
+        {
+            return;
+        }
         let Ok(hwnd) = CreateWindowExW(
             Default::default(),
             class_name,
@@ -73,7 +79,11 @@ pub fn init(app: &tauri::AppHandle, features: &FeaturesConfig) {
             add_tray_icon(hwnd);
         }
         if let Some((mods, vk)) = hotkey {
-            let _ = RegisterHotKey(Some(hwnd), HOTKEY_ID, mods, vk);
+            // BUG-097: MOD_NOREPEAT (no key-repeat spam) and surface
+            // registration failure instead of discarding it silently.
+            if let Err(error) = RegisterHotKey(Some(hwnd), HOTKEY_ID, mods | MOD_NOREPEAT, vk) {
+                eprintln!("Radial Launcher: global hotkey registration failed: {error}");
+            }
         }
 
         let mut msg = MSG::default();
@@ -86,6 +96,12 @@ pub fn init(app: &tauri::AppHandle, features: &FeaturesConfig) {
         }
         if enable_tray {
             remove_tray_icon(hwnd);
+        }
+        // BUG-098: the tray thread only ends via its own Exit command
+        // (PostQuitMessage) — exit the app AFTER tray cleanup ran,
+        // instead of app.exit() racing it from inside the handler.
+        if let Some(app) = APP_HANDLE.get() {
+            app.exit(0);
         }
     });
 }
@@ -108,6 +124,11 @@ pub fn parse_hotkey(spec: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
             _ => return None,
         }
     }
+    // BUG-097: bare keys (no modifiers) are refused — a configured
+    // "R" or "Space" must never hijack that key system-wide.
+    if mods.0 == 0 {
+        return None;
+    }
     key.map(|vk| (mods, vk))
 }
 
@@ -123,12 +144,11 @@ fn show_main_window() {
 
 fn exit_with_clean_guard() {
     // Best-effort shutdown sound; process exit may truncate it.
+    // NOTE: no app.exit() here (BUG-098) — the tray thread exits the
+    // app after its cleanup once PostQuitMessage ends the loop.
     let _ = crate::audio::play_event("application_shutdown");
     if let Ok(Response::Status { active: true, .. }) = send_to_agent(Request::Status) {
         let _ = send_to_agent(Request::Off);
-    }
-    if let Some(app) = APP_HANDLE.get() {
-        app.exit(0);
     }
 }
 
@@ -234,5 +254,8 @@ mod tests {
         );
         assert_eq!(parse_hotkey("Alt+Space"), Some((MOD_ALT, 0x20)));
         assert_eq!(parse_hotkey("Invalid+KeyName"), None);
+        // BUG-097: bare keys without modifiers are refused.
+        assert_eq!(parse_hotkey("R"), None);
+        assert_eq!(parse_hotkey("Space"), None);
     }
 }

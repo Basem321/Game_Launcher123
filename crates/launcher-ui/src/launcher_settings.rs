@@ -102,46 +102,41 @@ impl LauncherSettings {
 
     pub fn save(&self, data_dir: &Path) -> Result<(), String> {
         let path = settings_path(data_dir);
-        let mut value = fs::read_to_string(&path)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-            .filter(Value::is_object)
-            .unwrap_or_else(|| Value::Object(Map::new()));
-        let obj = value
-            .as_object_mut()
-            .ok_or_else(|| "settings.json root must be an object".to_owned())?;
-        obj.insert("SoundsEnabled".into(), Value::Bool(self.sounds_enabled));
-        obj.insert(
-            "SoundVolume".into(),
-            serde_json::json!(self.sound_volume.clamp(0.0, 1.0)),
-        );
-        obj.insert("Muted".into(), Value::Bool(self.muted));
-        for (key, value) in [
-            ("UiVolume", self.ui_volume),
-            ("WheelVolume", self.wheel_volume),
-            ("GameVolume", self.game_volume),
-            ("NotificationVolume", self.notification_volume),
-        ] {
-            obj.insert(key.into(), serde_json::json!(value.clamp(0.0, 1.0)));
-        }
-        obj.insert(
-            "StartupSoundEnabled".into(),
-            Value::Bool(self.startup_sound_enabled),
-        );
-        obj.insert("SpinEnabled".into(), Value::Bool(self.spin_enabled));
-        obj.insert("AccentColors".into(), Value::Bool(self.accent_colors));
-        obj.insert("SlideArtwork".into(), Value::Bool(self.slide_artwork));
-        obj.insert(
-            "GameGuardEnabled".into(),
-            Value::Bool(self.game_guard_enabled),
-        );
-        obj.insert(
-            "MediaProxyUrl".into(),
-            Value::String(self.media_proxy_url.trim().to_owned()),
-        );
-        fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-        let json = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;
-        fs::write(path, json).map_err(|e| e.to_string())
+        // BUG-090: locked, atomic read-modify-write via the shared store;
+        // corrupt files are preserved and refused, never reset to {}.
+        crate::json_store::update_json_object(&path, |obj| {
+            obj.insert("SoundsEnabled".into(), Value::Bool(self.sounds_enabled));
+            obj.insert(
+                "SoundVolume".into(),
+                serde_json::json!(self.sound_volume.clamp(0.0, 1.0)),
+            );
+            obj.insert("Muted".into(), Value::Bool(self.muted));
+            for (key, value) in [
+                ("UiVolume", self.ui_volume),
+                ("WheelVolume", self.wheel_volume),
+                ("GameVolume", self.game_volume),
+                ("NotificationVolume", self.notification_volume),
+            ] {
+                obj.insert(key.into(), serde_json::json!(value.clamp(0.0, 1.0)));
+            }
+            obj.insert(
+                "StartupSoundEnabled".into(),
+                Value::Bool(self.startup_sound_enabled),
+            );
+            obj.insert("SpinEnabled".into(), Value::Bool(self.spin_enabled));
+            obj.insert("AccentColors".into(), Value::Bool(self.accent_colors));
+            obj.insert("SlideArtwork".into(), Value::Bool(self.slide_artwork));
+            obj.insert(
+                "GameGuardEnabled".into(),
+                Value::Bool(self.game_guard_enabled),
+            );
+            obj.insert(
+                "MediaProxyUrl".into(),
+                Value::String(self.media_proxy_url.trim().to_owned()),
+            );
+            Ok(())
+        })?;
+        Ok(())
     }
 }
 

@@ -2,7 +2,6 @@
 
 use crate::engine::{status_response_from_disk, GuardEngine};
 use crate::paths::log_msg;
-use radial_core::guard::ProtectedList;
 use radial_ipc::pipe_server::{
     build_user_pipe_sddl, run_overlapped_accept_loop, OverlappedPipeStream,
 };
@@ -12,13 +11,11 @@ use radial_ipc::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use windows::core::PWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Pipes::GetNamedPipeClientProcessId;
 use windows::Win32::System::Threading::{
-    OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 const PIPE_IO_TIMEOUT_MS: u32 = 10_000;
@@ -33,7 +30,9 @@ pub fn run_pipe_loop(
     session_feed: Arc<crate::session_feed::SessionFeed>,
 ) {
     let (sddl, log_path, status) = {
-        let guard = engine.lock().unwrap();
+        let guard = engine
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         (
             build_user_pipe_sddl(guard.cfg.allowed_user_sid.as_deref()),
             guard.paths.log_file.clone(),
@@ -81,7 +80,9 @@ fn handle_client(
     session_feed: &Arc<crate::session_feed::SessionFeed>,
 ) {
     let (install_dir, log_path) = {
-        let guard = engine.lock().unwrap();
+        let guard = engine
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         (guard.cfg.install_dir.clone(), guard.paths.log_file.clone())
     };
 
@@ -95,7 +96,7 @@ fn handle_client(
         return;
     };
 
-    if let Err(reason) = verify_client_exe(client_pid, &install_dir) {
+    if let Err(reason) = crate::client_verify::verify_client_exe(client_pid, &install_dir) {
         log_msg(
             &log_path,
             &format!("Rejected IPC client PID {client_pid}: {reason}"),
@@ -114,8 +115,12 @@ fn handle_client(
         let env = match read_request_frame(&mut stream) {
             Ok(env) => env,
             Err(error) => {
+                // BUG-011: an idle-timeout close is quiet — writing a
+                // spurious BAD_REQUEST frame to a healthy-but-idle
+                // persistent client (and then dropping it) was wrong.
                 if error.kind() != std::io::ErrorKind::UnexpectedEof
                     && error.kind() != std::io::ErrorKind::Interrupted
+                    && error.kind() != std::io::ErrorKind::TimedOut
                 {
                     let _ = write_frame(
                         &mut stream,
@@ -140,7 +145,11 @@ fn handle_client(
             }
         } else if matches!(&env.kind, Request::Status) {
             let mut warnings = status.warnings.to_vec();
-            if let Some(err) = etw_error.lock().unwrap().as_ref() {
+            if let Some(err) = etw_error
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_ref()
+            {
                 warnings.push(err.clone());
             }
             match engine.try_lock() {
@@ -159,7 +168,10 @@ fn handle_client(
             }
         } else if matches!(&env.kind, Request::Off) {
             off_signal.store(true, Ordering::Release);
-            engine.lock().unwrap().handle(env.kind)
+            engine
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .handle(env.kind)
         } else if let Request::SessionContext {
             active_audio_pids,
             foreground_pid,
@@ -174,7 +186,10 @@ fn handle_client(
             )
         } else if request_requires_elevation(&env.kind) {
             match client_is_elevated(client_pid) {
-                Ok(true) => engine.lock().unwrap().handle(env.kind),
+                Ok(true) => engine
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .handle(env.kind),
                 Ok(false) => Response::Error {
                     code: "ADMIN_REQUIRED".into(),
                     msg: "RecoverForceClear requires an elevated administrator client".into(),
@@ -185,42 +200,14 @@ fn handle_client(
                 },
             }
         } else {
-            engine.lock().unwrap().handle(env.kind)
+            engine
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .handle(env.kind)
         };
         if write_frame(&mut stream, &resp).is_err() {
             break;
         }
-    }
-}
-
-fn verify_client_exe(pid: u32, install_dir: &str) -> Result<(), String> {
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-        .map_err(|e| format!("cannot inspect client PID {pid}: {e}"))?;
-    let mut buf = vec![0u16; 1024];
-    let mut len = buf.len() as u32;
-    let ok = unsafe {
-        QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-    };
-    unsafe {
-        let _ = CloseHandle(handle);
-    }
-    ok.map_err(|e| format!("QueryFullProcessImageNameW failed: {e}"))?;
-
-    let client_path =
-        ProtectedList::normalize_path(&String::from_utf16_lossy(&buf[..len as usize]));
-    let mut allowed_dir = ProtectedList::normalize_path(install_dir);
-    if !allowed_dir.ends_with('/') {
-        allowed_dir.push('/');
-    }
-    if client_path.starts_with(&allowed_dir) {
-        Ok(())
-    } else {
-        Err("client executable is outside installed RadialGuard directory".into())
     }
 }
 

@@ -45,10 +45,15 @@ export async function openTab(tab) {
   document.querySelectorAll(".nav-tab").forEach((button) => {
     const active = button.dataset.tab === tab;
     button.classList.toggle("active", active);
-    button.setAttribute("aria-selected", active ? "true" : "false");
+    // BUG-124: plain nav buttons use aria-current, not tab semantics.
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   });
-  document.getElementById("tab-launcher").style.display = tab === "launcher" ? "grid" : "none";
+  document.getElementById("tab-launcher").style.display = tab === "launcher" ? "flex" : "none";
   document.getElementById("tab-panel").style.display = tab === "launcher" ? "none" : "block";
+  // The launcher details card never scrolls; the Guard tools tab keeps
+  // its own scrolling (long status/log content lives there).
+  document.getElementById("rightCard")?.classList.toggle("details-locked", tab === "launcher");
   if (tab === "launcher") {
     document.querySelector(".main-shell")?.setAttribute("data-tab", "launcher");
   } else {
@@ -57,8 +62,13 @@ export async function openTab(tab) {
   }
 }
 
+let guardPanelSeq = 0;
 export async function refreshGuardPanel(tab = state.currentTab) {
   if (tab === "launcher") return;
+  // BUG-117: sequence refreshes — a slower earlier response must never
+  // overwrite a newer tab's panel.
+  const seq = ++guardPanelSeq;
+  const isCurrent = () => seq === guardPanelSeq;
   const out = document.getElementById("panelOutput");
   const structured = document.getElementById("panelStructured");
   const summary = document.getElementById("panelSummary");
@@ -93,8 +103,11 @@ export async function refreshGuardPanel(tab = state.currentTab) {
     try {
       response = await invoke(cmd, args);
     } finally {
-      if (tab === "dryrun") stopNamedLoop("guard_scan", true);
+      if (tab === "dryrun" && (isCurrent() || state.currentTab !== "dryrun")) {
+        stopNamedLoop("guard_scan", true);
+      }
     }
+    if (!isCurrent()) return;
     out.textContent = JSON.stringify(response, null, 2);
     if (tab === "guard" && response?.type === "Status") {
       const active = !!response.active;
@@ -201,7 +214,7 @@ function renderGuardTelemetryHtml(m) {
   const diag = m.diagnosis ? `<p><strong>Diagnosis:</strong> ${escapeHtml(m.diagnosis)}</p>` : "";
   const sugg = m.suggestion ? `<p><strong>Suggestion:</strong> ${escapeHtml(m.suggestion)}</p>` : "";
   const rows = (m.per_process_bps || []).slice(0, 12).map((p) =>
-    `<tr><td>${escapeHtml(p.exe)}</td><td>${p.pid}</td><td>${(p.rx_bps / 1000).toFixed(1)} kbps</td><td>${(p.tx_bps / 1000).toFixed(1)} kbps</td></tr>`
+    `<tr><td>${escapeHtml(p.exe)}</td><td>${Number.isFinite(Number(p.pid)) ? Math.trunc(Number(p.pid)) : ""}</td><td>${(Number(p.rx_bps || 0) / 1000).toFixed(1)} kbps</td><td>${(Number(p.tx_bps || 0) / 1000).toFixed(1)} kbps</td></tr>`
   ).join("");
   const table = rows ? `<table><thead><tr><th>Process</th><th>PID</th><th>RX</th><th>TX</th></tr></thead><tbody>${rows}</tbody></table>` : "<p>No active traffic samples.</p>";
   return `${diag}${sugg}${table}`;
@@ -211,7 +224,7 @@ function renderGuardTelemetryHtml(m) {
 // Launcher pill always returns to the base hub wheel; action pills own
 // .active while their wheel is showing.
 function markActiveNav(predicate) {
-  document.querySelectorAll(".nav-tab").forEach((b) => { const on = predicate(b); b.classList.toggle("active", on); if (b.dataset.tab) b.setAttribute("aria-selected", on ? "true" : "false"); });
+  document.querySelectorAll(".nav-tab").forEach((b) => { const on = predicate(b); b.classList.toggle("active", on); if (b.dataset.tab) { if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); } });
 }
 export function returnToBaseWheel() {
   while (state.wheelHistory.length && goBackWheel()) { /* unwind to hub */ }

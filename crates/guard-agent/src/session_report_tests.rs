@@ -32,7 +32,11 @@ fn a_changed_pid_set_is_sent_immediately() {
 
 #[test]
 fn the_collected_report_never_carries_system_pids() {
-    let (audio, foreground) = collect();
+    let Some((audio, foreground)) = collect() else {
+        // Audio probe unavailable on this host: nothing to assert, and
+        // collect() must not fabricate a report (BUG-027).
+        return;
+    };
     assert!(audio.iter().all(|pid| *pid > 4));
     assert!(foreground.is_none_or(|pid| pid > 4));
 }

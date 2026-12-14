@@ -14,7 +14,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Pipes::WaitNamedPipeW;
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, ResetEvent, WaitForSingleObject,
+    CreateEventW, CreateMutexW, ResetEvent, WaitForSingleObject, INFINITE,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
@@ -137,7 +137,8 @@ impl OverlappedClientPipe {
     fn cancel_io(&self, overlapped: &OVERLAPPED) {
         unsafe {
             let _ = CancelIoEx(self.handle, Some(overlapped));
-            let _ = WaitForSingleObject(self.event, 500);
+            // BUG-019: observe completion before buffers/handle release.
+            let _ = WaitForSingleObject(self.event, INFINITE);
             let mut done = 0u32;
             let _ = GetOverlappedResult(self.handle, overlapped, &mut done, false);
         }

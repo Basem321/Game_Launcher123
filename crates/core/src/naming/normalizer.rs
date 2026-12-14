@@ -31,6 +31,9 @@ impl NameNormalizer {
         if name.trim().is_empty() {
             return String::new();
         }
+        // BUG-034: same input bound as NameCleaner (512 chars).
+        let truncated: String = name.chars().take(512).collect();
+        let name: &str = &truncated;
         let mut s = name.to_lowercase().replace(['™', '®', '©'], "");
         strip_known_for_suffix(&mut s);
         // Strip punctuation to spaces for word-boundary phrase matching, keeping apostrophes for collector's

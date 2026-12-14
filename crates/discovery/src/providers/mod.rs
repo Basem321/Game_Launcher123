@@ -14,10 +14,18 @@ mod ubisoft;
 mod xbox;
 
 use radial_core::models::DetectedGame;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub trait GameProvider: Send {
     fn name(&self) -> &'static str;
     fn discover(&self) -> Vec<DetectedGame>;
+    /// Cooperative cancellation (BUG-070): providers with long loops
+    /// override to abort promptly when the scan timeout fires, instead
+    /// of leaving zombie threads running detached forever.
+    fn discover_cancellable(&self, cancel: &AtomicBool) -> Vec<DetectedGame> {
+        let _ = cancel.load(Ordering::Relaxed);
+        self.discover()
+    }
 }
 
 pub fn default_providers() -> Vec<Box<dyn GameProvider>> {

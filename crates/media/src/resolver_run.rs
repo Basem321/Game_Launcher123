@@ -1,0 +1,72 @@
+﻿use super::*;
+
+impl<'a> MediaResolver<'a> {
+    pub(super) fn run_source<F>(
+        &mut self,
+        unique_id: &str,
+        title: &str,
+        source_name: &str,
+        merged: &mut MediaResult,
+        op: F,
+    ) where
+        F: FnOnce(&str, &str) -> SourceOutcome,
+    {
+        if let Some((kind, remaining_h)) =
+            self.failures.is_blocked(unique_id, source_name, self.clock)
+        {
+            append_media_log(
+                &self.paths.log_file,
+                title,
+                source_name,
+                &format!(
+                    "skipped: cached {} (retry after {:.1}h)",
+                    kind.as_str(),
+                    remaining_h
+                ),
+                self.clock,
+            );
+            return;
+        }
+        match op(unique_id, title) {
+            SourceOutcome::Found(found) => {
+                append_media_log(&self.paths.log_file, title, source_name, "hit", self.clock);
+                merge_into(merged, found);
+            }
+            SourceOutcome::Skipped { reason } => {
+                append_media_log(
+                    &self.paths.log_file,
+                    title,
+                    source_name,
+                    &reason,
+                    self.clock,
+                );
+            }
+            SourceOutcome::Failed { kind, reason } => {
+                append_media_log(
+                    &self.paths.log_file,
+                    title,
+                    source_name,
+                    &reason,
+                    self.clock,
+                );
+                // BUG-061: the old condition was a tautology recording
+                // everything. Keyless sources (Steam/Wikipedia/Proxy
+                // without a configured URL) can never produce an
+                // InvalidKey verdict Ã¢â‚¬â€ their 401/403 (e.g. WAF pages)
+                // is a transient Network failure instead.
+                let keyless = match source_name {
+                    "Steam" | "Wikipedia" => true,
+                    "Proxy" => self.creds.media_proxy_url.trim().is_empty(),
+                    _ => false,
+                };
+                let kind = if keyless && kind == MediaFailureKind::InvalidKey {
+                    MediaFailureKind::Network
+                } else {
+                    kind
+                };
+                self.failures
+                    .record(unique_id, source_name, kind, self.clock);
+            }
+        }
+    }
+}

@@ -11,6 +11,10 @@ pub struct RuntimeContext {
     pub protected: ProtectedContext,
     /// Map of lowercased service name -> list of active dependent service names.
     pub service_dependents: BTreeMap<String, Vec<String>>,
+    /// Services whose dependent enumeration failed (BUG-009). The planner
+    /// treats these fail-closed: never disable a service whose dependents
+    /// could not be determined. Keys are normalized service names.
+    pub service_dependent_errors: Vec<String>,
 }
 
 /// Concrete reversible action approved by the policy engine.
@@ -105,6 +109,18 @@ impl PolicyEngine {
         ctx: &RuntimeContext,
         out: &mut PlanResult,
     ) {
+        // BUG-030: normalize map keys here instead of trusting callers to
+        // lowercase them; also normalize the error list for comparison.
+        let dependents: BTreeMap<String, Vec<String>> = ctx
+            .service_dependents
+            .iter()
+            .map(|(k, v)| (ProtectedList::normalize_name(k), v.clone()))
+            .collect();
+        let dependent_errors: Vec<String> = ctx
+            .service_dependent_errors
+            .iter()
+            .map(|s| ProtectedList::normalize_name(s))
+            .collect();
         for svc in services {
             let Some(entry) = catalog.find(CatalogEntryKind::Service, svc) else {
                 out.warnings
@@ -112,11 +128,14 @@ impl PolicyEngine {
                 continue;
             };
             let key = ProtectedList::normalize_name(&entry.target);
-            let deps = ctx
-                .service_dependents
-                .get(&key)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
+            if dependent_errors.iter().any(|e| e == &key) {
+                out.skipped.push(SkippedTarget {
+                    target: entry.target.clone(),
+                    reason: "dependent enumeration failed; treated as unknown".into(),
+                });
+                continue;
+            }
+            let deps = dependents.get(&key).map(Vec::as_slice).unwrap_or(&[]);
             if ProtectedList::is_protected_service(&entry.target, deps) {
                 let reason = if deps.is_empty() {
                     "protected service deny list".into()
@@ -191,16 +210,54 @@ impl PolicyEngine {
         pctx: &ProtectedContext,
         out: &mut PlanResult,
     ) {
+        // BUG-031: actuators receive executable names only — strip any
+        // directories a profile/user entry may carry, warn when the
+        // 16 kbps floor raises a requested rate, and never plan a
+        // throttle for an exe already planned for suspension.
+        fn exe_basename(raw: &str) -> String {
+            raw.rsplit(['\\', '/'])
+                .find(|part| !part.is_empty())
+                .unwrap_or(raw)
+                .to_owned()
+        }
+        let suspended: std::collections::BTreeSet<String> = out
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PlannedAction::SuspendApp { exe } => Some(ProtectedList::normalize_name(exe)),
+                _ => None,
+            })
+            .collect();
         let mut combined: BTreeMap<String, (String, u32, bool)> = BTreeMap::new();
         for t in profile_throttles {
-            let k = ProtectedList::normalize_name(&t.exe);
-            combined.insert(k, (t.exe.clone(), t.kbps.max(16), false));
+            let exe = exe_basename(&t.exe);
+            let k = ProtectedList::normalize_name(&exe);
+            if t.kbps < 16 {
+                out.warnings.push(format!(
+                    "throttle rate for '{exe}' raised from {} to 16 kbps (floor)",
+                    t.kbps
+                ));
+            }
+            combined.insert(k, (exe, t.kbps.max(16), false));
         }
         for t in user_throttles {
-            let k = ProtectedList::normalize_name(&t.exe);
-            combined.insert(k, (t.exe.clone(), t.kbps.max(16), true));
+            let exe = exe_basename(&t.exe);
+            let k = ProtectedList::normalize_name(&exe);
+            if t.kbps < 16 {
+                out.warnings.push(format!(
+                    "throttle rate for '{exe}' raised from {} to 16 kbps (floor)",
+                    t.kbps
+                ));
+            }
+            combined.insert(k, (exe, t.kbps.max(16), true));
         }
         for (stem, (exe, kbps, is_user)) in combined {
+            if suspended.contains(&stem) {
+                out.warnings.push(format!(
+                    "throttle for '{exe}' skipped: already planned for suspension"
+                ));
+                continue;
+            }
             if !is_user && catalog.find(CatalogEntryKind::ThrottleApp, &exe).is_none() {
                 out.warnings
                     .push(format!("throttle app '{exe}' ignored: not in catalog"));

@@ -30,11 +30,24 @@ const UNSAFE_WRITE_MASK: u32 = 0x4000_0000 // GENERIC_WRITE
     | 0x0000_0002; // FILE_WRITE_DATA
 
 pub(super) fn verify_secure_input_files(paths: &GuardPaths) -> Result<(), String> {
+    // BUG-014: every file the service later trusts must be checked —
+    // including tuning_gate.json (enables SYSTEM registry/power/QoS
+    // tuning with self-attested contents), its backups, the profiles
+    // fallback backup, and the journal backup.
+    let journal_bak = paths.journal_file.with_extension("json.bak");
+    let profiles_bak = paths.profiles_file.with_extension("json.bak");
+    let tuning_bak = paths.tuning_gate_file.with_extension("json.bak");
     for path in [
         &paths.config_file,
         &paths.catalog_file,
         &paths.profiles_file,
         &paths.journal_file,
+        &paths.tuning_gate_file,
+        &paths.adaptive_memory_file,
+        &paths.adaptive_baseline_file,
+        &journal_bak,
+        &profiles_bak,
+        &tuning_bak,
     ] {
         match fs::metadata(path) {
             Ok(_) => verify_secure_path(path, "Guard input file")?,

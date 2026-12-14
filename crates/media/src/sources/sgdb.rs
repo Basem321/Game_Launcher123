@@ -20,8 +20,16 @@ pub fn resolve_sgdb(
     let auth = format!("Bearer {key}");
     let headers = [("Authorization", auth.as_str())];
 
-    let game_id = if let Some(id) = override_id.map(str::trim).filter(|s| !s.is_empty()) {
-        id.to_owned()
+    // BUG-075: override ids are interpolated into the API path — only
+    // numeric ids are honored; anything else falls back to search
+    // instead of steering the bearer-authenticated request elsewhere.
+    let numeric_override = override_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|n| n.to_string());
+    let game_id = if let Some(id) = numeric_override {
+        id
     } else {
         match search_sgdb_game(candidates, &headers, transport) {
             Ok(Some(id)) => id,
@@ -67,8 +75,17 @@ pub fn resolve_sgdb(
         .iter()
         .filter_map(|item| {
             let url = item.get("url").and_then(Value::as_str)?.to_owned();
-            let width = item.get("width").and_then(Value::as_i64).unwrap_or(1920) as i32;
-            let height = item.get("height").and_then(Value::as_i64).unwrap_or(620) as i32;
+            // BUG-075: clamp before narrowing casts; area compared in i64.
+            let width = item
+                .get("width")
+                .and_then(Value::as_i64)
+                .unwrap_or(1920)
+                .clamp(0, 100_000) as i32;
+            let height = item
+                .get("height")
+                .and_then(Value::as_i64)
+                .unwrap_or(620)
+                .clamp(0, 100_000) as i32;
             let score = item.get("score").and_then(Value::as_f64).unwrap_or(0.0);
             Some(GameMediaImageCandidate {
                 url,
@@ -85,8 +102,13 @@ pub fn resolve_sgdb(
         b.score
             .total_cmp(&a.score)
             .then_with(|| aspect_diff_16_9(a).total_cmp(&aspect_diff_16_9(b)))
-            .then_with(|| (b.width * b.height).cmp(&(a.width * a.height)))
+            .then_with(|| {
+                (i64::from(b.width) * i64::from(b.height))
+                    .cmp(&(i64::from(a.width) * i64::from(a.height)))
+            })
     });
+    // BUG-076: cap stored candidates (was: every hero the API returned).
+    ranked.truncate(20);
 
     let Some(best) = ranked.first().cloned() else {
         return SourceOutcome::Failed {
@@ -115,16 +137,27 @@ fn search_sgdb_game(
     headers: &[(&str, &str)],
     transport: &dyn HttpTransport,
 ) -> Result<Option<String>, (MediaFailureKind, String)> {
+    // BUG-077: remember the first failure, keep trying candidates.
+    let mut first_failure: Option<(MediaFailureKind, String)> = None;
     for candidate in candidates.iter().take(6) {
         let url = format!(
             "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
             url_encode(&candidate.name)
         );
-        let resp = transport
-            .get(&url, headers)
-            .map_err(|e| (MediaFailureKind::Network, e))?;
+        let resp = match transport.get(&url, headers) {
+            Ok(r) => r,
+            Err(e) => {
+                if first_failure.is_none() {
+                    first_failure = Some((MediaFailureKind::Network, e));
+                }
+                continue;
+            }
+        };
         if resp.status >= 400 {
-            return Err(classify_http_status(resp.status));
+            if first_failure.is_none() {
+                first_failure = Some(classify_http_status(resp.status));
+            }
+            continue;
         }
         let Ok(json) = serde_json::from_str::<Value>(&resp.body) else {
             continue;
@@ -143,7 +176,10 @@ fn search_sgdb_game(
             }
         }
     }
-    Ok(None)
+    match first_failure {
+        Some((kind, reason)) => Err((kind, reason)),
+        None => Ok(None),
+    }
 }
 
 fn aspect_diff_16_9(c: &GameMediaImageCandidate) -> f64 {

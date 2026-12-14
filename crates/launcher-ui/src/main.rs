@@ -2,9 +2,12 @@
 
 mod agent_bridge;
 mod audio;
+mod command_manifest;
 mod features;
 mod guard_commands;
 mod icon_commands;
+mod json_store;
+mod launch_target;
 mod launcher_settings;
 mod legacy_theme;
 mod library_commands;
@@ -18,8 +21,31 @@ mod tray_hotkey;
 mod ui_commands;
 mod voice_commands;
 
+#[cfg(test)]
+#[path = "command_manifest_tests.rs"]
+mod command_manifest_tests;
+
 use agent_bridge::SingleInstanceGuard;
 use features::FeaturesConfig;
+
+/// BUG-098: visible explanation when single-instance refusal stops a
+/// duplicate launch (previously the process vanished with no trace).
+fn show_already_running_message() {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+    let text: Vec<u16> = "Radial Launcher is already running."
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            windows::core::PCWSTR(text.as_ptr()),
+            w!("Radial Launcher"),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -47,6 +73,8 @@ fn main() {
     let _single_instance = if features.tray_single_instance {
         let guard = SingleInstanceGuard::try_acquire();
         if guard.is_none() {
+            // BUG-098: never exit silently on a duplicate launch.
+            show_already_running_message();
             return;
         }
         guard

@@ -3,6 +3,7 @@ use super::GameProvider;
 use radial_core::models::DetectedGame;
 use radial_core::naming::{NameCleaner, NameNormalizer, TitleSanity};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[path = "folder_scan_support.rs"]
 mod support;
@@ -22,6 +23,9 @@ impl GameProvider for FolderScanProvider {
         "FolderScan"
     }
     fn discover(&self) -> Vec<DetectedGame> {
+        self.discover_cancellable(&std::sync::atomic::AtomicBool::new(false))
+    }
+    fn discover_cancellable(&self, cancel: &std::sync::atomic::AtomicBool) -> Vec<DetectedGame> {
         let mut desktops = Vec::new();
         if let Some(known_desktop) = known_folder_path(&windows::Win32::UI::Shell::FOLDERID_Desktop)
         {
@@ -37,10 +41,16 @@ impl GameProvider for FolderScanProvider {
         let mut games = Vec::new();
         let mut seen = Vec::new();
         for desktop in &desktops {
-            self.scan_shortcuts(desktop, &mut games, &mut seen);
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
+            self.scan_shortcuts(desktop, &mut games, &mut seen, cancel);
         }
         for desktop in desktops {
-            self.scan_desktop_directories(&desktop, &mut games, &mut seen);
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
+            self.scan_desktop_directories(&desktop, &mut games, &mut seen, cancel);
         }
 
         let mut containers = Vec::new();
@@ -76,8 +86,14 @@ impl GameProvider for FolderScanProvider {
             }
         }
         for container in containers {
-            self.scan_shortcuts(&container, &mut games, &mut seen);
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
+            self.scan_shortcuts(&container, &mut games, &mut seen, cancel);
             for dir in child_dirs(&container) {
+                if cancel.load(Ordering::Relaxed) {
+                    return games;
+                }
                 self.scan_game_dir(&dir, &mut games, &mut seen, false);
             }
         }
@@ -91,8 +107,12 @@ impl FolderScanProvider {
         desktop: &Path,
         games: &mut Vec<DetectedGame>,
         seen: &mut Vec<String>,
+        cancel: &AtomicBool,
     ) {
         for dir in child_dirs(desktop) {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
             let name = dir
                 .file_name()
                 .and_then(|value| value.to_str())
@@ -101,7 +121,7 @@ impl FolderScanProvider {
                 continue;
             }
             if is_game_container(name) {
-                self.scan_shortcuts(&dir, games, seen);
+                self.scan_shortcuts(&dir, games, seen, cancel);
                 for child in child_dirs(&dir) {
                     self.scan_game_dir(&child, games, seen, false);
                 }
@@ -157,11 +177,20 @@ impl FolderScanProvider {
         games.push(found);
     }
 
-    fn scan_shortcuts(&self, folder: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
+    fn scan_shortcuts(
+        &self,
+        folder: &Path,
+        games: &mut Vec<DetectedGame>,
+        seen: &mut Vec<String>,
+        cancel: &AtomicBool,
+    ) {
         let Ok(entries) = std::fs::read_dir(folder) else {
             return;
         };
         for entry in entries.filter_map(Result::ok) {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
             let path = entry.path();
             if path
                 .extension()
@@ -193,15 +222,19 @@ impl FolderScanProvider {
                 continue;
             };
             let clean = NameCleaner::clean(name);
-            let app_id = target
+            // BUG-068: only Steam rungameid .url shortcuts become games.
+            let Some(app_id) = target
+                .trim()
                 .strip_prefix("steam://rungameid/")
-                .unwrap_or("")
-                .trim_end_matches('/');
-            let uid = if app_id.is_empty() {
-                format!("URL_{}", NameNormalizer::normalize(&clean))
-            } else {
-                format!("Steam_{app_id}")
+                .map(|rest| rest.trim_end_matches('/'))
+                .filter(|id| {
+                    id.parse::<u64>().is_ok_and(|n| n > 0 && n != 480)
+                        && id.bytes().all(|b| b.is_ascii_digit())
+                })
+            else {
+                continue;
             };
+            let uid = format!("Steam_{app_id}");
             if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) {
                 continue;
             }
@@ -222,16 +255,18 @@ impl FolderScanProvider {
         let Some(target) = super::lnk::target(path) else {
             return;
         };
-        if !target.is_file()
-            || !target.extension().is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("exe")
-                    || ext.eq_ignore_ascii_case("bat")
-                    || ext.eq_ignore_ascii_case("cmd")
-            })
+        // BUG-068/069: exe targets only; UNC skips the is_file probe
+        // (dead shares hang on SMB timeouts) but keeps the ext check.
+        let is_unc = path_string(&target).starts_with("\\\\");
+        if !target
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+            || (!is_unc && !target.is_file())
         {
             return;
         }
-        let target_lower = path_string(&target).to_ascii_lowercase();
+        // Normalize separators so the forward-slash spelling cannot bypass.
+        let target_lower = path_string(&target).replace('/', "\\").to_ascii_lowercase();
         if target_lower.contains("\\windows\\") {
             return;
         }

@@ -1,4 +1,4 @@
-use super::common::{find_named_dirs, first_exe, game, path_string, program_files};
+use super::common::{find_named_dirs, first_exe, game, path_string, percent_encode, program_files};
 use super::GameProvider;
 use radial_core::models::DetectedGame;
 use radial_core::naming::NameNormalizer;
@@ -58,7 +58,7 @@ impl GameProvider for BattleNetProvider {
                         out.push(game(
                             &name,
                             "Battle.net",
-                            &format!("battlenet://{uid}"),
+                            &format!("battlenet://{}", percent_encode(&uid)),
                             &dir,
                             &exe,
                             "",
@@ -93,19 +93,30 @@ impl GameProvider for BattleNetProvider {
                 let Some(exe) = first_exe(&dir, true) else {
                     continue;
                 };
-                let matched = products.iter().find(|(_, title)| {
-                    name.to_ascii_lowercase()
-                        .contains(&title.to_ascii_lowercase())
-                        || title
-                            .to_ascii_lowercase()
-                            .contains(&name.to_ascii_lowercase())
-                });
+                // BUG-071: deterministic best match — exact title match
+                // first, then longest title, then uid order. (HashMap
+                // iteration order previously made this a coin flip.)
+                let name_lower = name.to_ascii_lowercase();
+                let matched = products
+                    .iter()
+                    .filter(|(_, title)| {
+                        let title_lower = title.to_ascii_lowercase();
+                        name_lower.contains(&title_lower) || title_lower.contains(&name_lower)
+                    })
+                    .max_by(|(uid_a, title_a), (uid_b, title_b)| {
+                        let exact = |t: &str| t.eq_ignore_ascii_case(name) as u8;
+                        exact(title_a)
+                            .cmp(&exact(title_b))
+                            .then_with(|| title_a.len().cmp(&title_b.len()))
+                            .then_with(|| uid_b.cmp(uid_a))
+                    });
                 let target = matched
-                    .map(|(uid, _)| format!("battlenet://{uid}"))
+                    .map(|(uid, _)| format!("battlenet://{}", percent_encode(uid)))
                     .unwrap_or_else(|| path_string(&exe));
                 let uid = matched
                     .map(|(uid, _)| format!("BNet_{uid}"))
                     .unwrap_or_else(|| format!("BNet_{}", NameNormalizer::normalize(name)));
+                seen.push(dir.clone());
                 out.push(game(
                     name,
                     "Battle.net",
