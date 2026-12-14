@@ -23,5 +23,12 @@ incremental = false
 opt-level = "s"
 lto = "thin"
 codegen-units = 4
-panic = "abort"
+# Panic recovery is a production feature: the discovery worker
+# manager catches provider panics with `catch_unwind`, retires the
+# worker, and spawns a replacement. `panic = "abort"` would make
+# that recovery impossible in the shipped executable (a panicking
+# provider would terminate the whole launcher), so the Release
+# profile must unwind. Verified by the `panic-probe` binary, which
+# is built with this exact profile.
+panic = "unwind"
 strip = true

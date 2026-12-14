@@ -19,16 +19,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub trait GameProvider: Send {
     fn name(&self) -> &'static str;
     fn discover(&self) -> Vec<DetectedGame>;
-    /// Cooperative cancellation (BUG-070): providers with long loops
-    /// override to abort promptly when the scan timeout fires, instead
-    /// of leaving zombie threads running detached forever.
+    /// Cooperative cancellation (BUG-070): providers check `cancel`
+    /// between items of work and return their partial results when
+    /// it fires, so a timed-out scan stops starting new expensive
+    /// work. The default refuses to start at all when already
+    /// cancelled; every built-in provider overrides this with
+    /// per-item checks.
+    ///
+    /// Honest limit: a single synchronous OS call (registry
+    /// enumeration, `read_dir` on a dead share, Shell link
+    /// resolution) cannot be interrupted once started. Those cases
+    /// stay bounded by the persistent worker manager — one worker
+    /// per provider, marked busy until the call returns — never by
+    /// spawning replacement threads.
     fn discover_cancellable(&self, cancel: &AtomicBool) -> Vec<DetectedGame> {
-        let _ = cancel.load(Ordering::Relaxed);
+        if cancel.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
         self.discover()
     }
 }
 
-pub fn default_providers() -> Vec<Box<dyn GameProvider>> {
+pub fn default_providers() -> Vec<Box<dyn GameProvider + Send>> {
     vec![
         Box::new(steam::SteamProvider),
         Box::new(epic::EpicProvider),

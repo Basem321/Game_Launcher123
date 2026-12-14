@@ -24,25 +24,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14.5 9.2 7h5.6l4.2 7.5-2.2 4H7.2zM9 15l2-2 2 2-2 2zM15.8 10.7h.1" /></svg>
         <span>Launcher</span>
       </button>
-      <button class="nav-tab nav-action" type="button" data-nav-action="collections" title="Cycle collections (Tab)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
-        <span>Collections</span>
-      </button>
-      <button class="nav-tab nav-action" type="button" data-nav-action="wrapped" title="Gaming Wrapped (W)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2" /></svg>
-        <span>Gaming Wrapped</span>
-      </button>
       <button class="nav-tab" id="tabbtn-guard" data-tab="guard">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 7 3v5.5c0 4.3-2.8 7.8-7 9.5-4.2-1.7-7-5.2-7-9.5V6zM9 12l2 2 4-4" /></svg>
-        <span>Guard Settings</span>
-      </button>
-      <button class="nav-tab" id="tabbtn-dryrun" data-tab="dryrun">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M6 16V9m6 7V5m6 11v-4M4 7l3-3 3 3" /></svg>
-        <span>Dry-Run Dialog</span>
-      </button>
-      <button class="nav-tab" id="tabbtn-telemetry" data-tab="telemetry">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9h4v10zm6 0V4h4v15zm6 0v-7h4v7z" /></svg>
-        <span>Telemetry</span>
+        <span>Guard</span>
       </button>
     </nav>
     <div class="top-right">
@@ -60,6 +44,43 @@
 
   <main class="shell" id="launcher">
     <section class="wheel-col" aria-label="Game library">
+      <div class="library-toolbar">
+        <div class="view-switch" role="group" aria-label="Library display mode">
+          <button type="button" class="view-switch-btn active" id="viewWheelBtn" data-view-mode="wheel" aria-pressed="true">◎ Wheel View</button>
+          <button type="button" class="view-switch-btn" id="viewCardsBtn" data-view-mode="cards" aria-pressed="false">▦ Cards View</button>
+        </div>
+        <select id="collectionSelect" class="collection-select" aria-label="Collection" title="Collection (Tab cycles)" hidden></select>
+      </div>
+      <div class="cards-controls" id="cardsControls" hidden>
+        <div class="cards-search">
+          <input id="cardSearch" type="search" placeholder="Search your games…" aria-label="Search games" autocomplete="off" />
+          <button type="button" id="cardSearchClear" class="cards-search-clear" aria-label="Clear search" hidden>×</button>
+        </div>
+        <select id="cardSort" aria-label="Sort games by" title="First Seen is when Radial Launcher first recorded the game — the library has no historical install date.">
+          <option value="recent">Sort by: Recently Played</option>
+          <option value="most">Sort by: Most Played</option>
+          <option value="least">Sort by: Least Played</option>
+          <option value="nameAsc">Sort by: Name A–Z</option>
+          <option value="nameDesc">Sort by: Name Z–A</option>
+          <option value="seenNew">Sort by: First Seen — Newest First</option>
+          <option value="seenOld">Sort by: First Seen — Oldest First</option>
+        </select>
+        <select id="cardTime" aria-label="Time filter" title="Filter by last played date. This is not playtime earned in the period; lifetime playtime is shown on each card.">
+          <option value="all">Time: All Time</option>
+          <option value="today">Time: Today</option>
+          <option value="7d">Time: Last 7 Days</option>
+          <option value="30d">Time: Last 30 Days</option>
+        </select>
+        <button type="button" class="sec-btn cards-clear-btn" id="cardClearFilters">× Clear Filters</button>
+        <span class="cards-count" id="cardsCount" aria-live="polite"></span>
+      </div>
+      <div class="cards-view" id="cardsView" hidden>
+        <div class="cards-grid" id="cardsGrid"></div>
+        <div class="cards-empty" id="cardsEmpty" hidden>
+          <p id="cardsEmptyText">No games match your filters.</p>
+          <button type="button" class="sec-btn" id="cardsEmptyClear">Clear Filters</button>
+        </div>
+      </div>
       <div class="wheel-stage">
         <div class="wheel-orbit orbit-outer" aria-hidden="true"></div>
         <div class="wheel-orbit orbit-inner" aria-hidden="true"></div>
@@ -86,7 +107,7 @@
         <div class="hint-bar" id="hintBar"><span class="hint-mouse" aria-hidden="true">◉</span><span>Tab · Collections&nbsp; / &nbsp;Scroll · Page&nbsp; / &nbsp;S · Spin&nbsp; / &nbsp;Right-click · Pin&nbsp; / &nbsp;Esc · Back</span></div>
         <div class="wheel-actions">
           <button class="surprise-btn" id="spinBtn"><span class="gift-icon" aria-hidden="true">✿</span> Surprise Me</button>
-          <button class="sec-btn utility-btn" id="rescanBtn" title="Rescan installed games" aria-label="Rescan installed games">↻</button>
+          <button class="sec-btn utility-btn" id="rescanBtn" title="Rescan installed games" aria-label="Rescan installed games">Rescan</button>
           <button class="sec-btn page-btn" id="pageBtn">Page 1/1</button>
         </div>
       </div>
@@ -111,6 +132,11 @@
       </div>
 
       <div id="tab-panel" class="tools-panel" aria-label="Guard tools" style="display:none;">
+        <div class="guard-subtabs" role="group" aria-label="Guard sections">
+          <button type="button" class="guard-subtab active" data-guard-section="overview" aria-pressed="true">Overview</button>
+          <button type="button" class="guard-subtab" data-guard-section="preview" aria-pressed="false">Preview</button>
+          <button type="button" class="guard-subtab" data-guard-section="network" aria-pressed="false">Network</button>
+        </div>
         <div class="panel-heading">
           <div>
             <div class="badge"><span class="badge-dot"></span><span id="panelEyebrow">SYSTEM TOOLS</span></div>

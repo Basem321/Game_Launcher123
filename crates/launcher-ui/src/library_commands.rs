@@ -21,7 +21,6 @@ use library_launch::{
 };
 use library_wheel::{load_startup_wheel_sync, load_sub_wheel_sync};
 use radial_core::models::DetectedGame;
-use radial_discovery::discover_and_deduplicate_with_diagnostics;
 use radial_media::time::{format_iso_utc_ms, Clock, SystemClock};
 use std::collections::HashMap;
 use std::io::Write;
@@ -34,9 +33,80 @@ pub async fn discover_games() -> Result<Vec<DetectedGame>, String> {
         .map_err(|err| err.to_string())
 }
 
+/// Cached library (`library.json`) for instant first paint at
+/// startup; the live `discover_games` scan replaces it in the
+/// background. Applies the same hidden/Spacewar filtering as the
+/// scan tail (the cache was written post-filter, so this is a
+/// belt-and-braces pass for hand-edited caches).
+#[tauri::command]
+pub async fn get_cached_games() -> Result<Vec<DetectedGame>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let hidden = read_id_list(&data_dir().join("hidden.json"));
+        Ok(
+            radial_discovery::scan_service::load_library_cache(&data_dir().join("library.json"))
+                .into_iter()
+                .filter(|game| game_visible(game, &hidden))
+                .collect::<Vec<DetectedGame>>(),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+/// Library visibility after discovery: only explicit user hides
+/// (`hidden.json`) and the Spacewar/480 system entry are excluded.
+/// A missing external metadata match NEVER removes a locally
+/// discovered game — the legacy GameIdentityGate/NotAGame cache
+/// verdicts are migrated away in `discover_games_sync` and are not
+/// consulted here (or anywhere) anymore.
+pub(crate) fn game_visible(game: &DetectedGame, hidden: &[String]) -> bool {
+    let is_spacewar = game.steam_app_id.trim() == "480"
+        || radial_core::naming::NameNormalizer::normalize(&game.name) == "spacewar";
+    !is_spacewar && !contains_id(hidden, &game.unique_id)
+}
+
+/// One-time migration: strip legacy GameIdentityGate/NotAGame
+/// records from `cache_failures.json`, preserving every unrelated
+/// per-provider media failure entry. Returns entries removed.
+fn migrate_legacy_identity_gate(path: &std::path::Path) -> usize {
+    // Transactional: merges into the latest committed cache under
+    // the shared path lock, so a concurrent resolver failure
+    // record can never be lost (or resurrect gate entries).
+    let removed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = std::sync::Arc::clone(&removed);
+    let _ = radial_media::failure_cache::MediaFailureCache::update_transaction(path, |cache| {
+        counter.store(
+            cache.remove_identity_gate_entries(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        Ok(())
+    });
+    removed.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn discover_games_sync() -> Vec<DetectedGame> {
+    // Serialize scans process-wide: overlapping UI rescans queue
+    // instead of accumulating provider worker threads.
+    static SCAN_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    let _scan_guard = SCAN_LOCK
+        .get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let hidden = read_id_list(&data_dir().join("hidden.json"));
-    let (games, diagnostics) = discover_and_deduplicate_with_diagnostics();
+    let migrated = migrate_legacy_identity_gate(&data_dir().join("cache_failures.json"));
+    let previous_cached =
+        radial_discovery::scan_service::load_library_cache(&data_dir().join("library.json"));
+    let (games, mut diagnostics) = radial_discovery::scan_service::discover_with_timeouts(
+        radial_discovery::providers::default_providers(),
+        &previous_cached,
+        std::time::Duration::from_secs(20),
+        &std::sync::atomic::AtomicBool::new(false),
+    );
+    if migrated > 0 {
+        diagnostics.push(format!(
+            "migrated legacy identity-gate cache: removed {migrated} entries"
+        ));
+    }
     if !diagnostics.is_empty() {
         let log_dir = data_dir().join("Logs");
         if std::fs::create_dir_all(&log_dir).is_ok() {
@@ -62,24 +132,17 @@ pub(crate) fn discover_games_sync() -> Vec<DetectedGame> {
             }
         }
     }
-    let failures = radial_media::failure_cache::MediaFailureCache::load(
-        &data_dir().join("cache_failures.json"),
-    );
-    games
+    let visible: Vec<DetectedGame> = games
         .into_iter()
-        .filter(|game| {
-            let is_spacewar = game.steam_app_id.trim() == "480"
-                || radial_core::naming::NameNormalizer::normalize(&game.name) == "spacewar";
-            let is_manual = game.unique_id.to_ascii_lowercase().starts_with("manual_");
-            let blocked_not_a_game = !is_manual
-                && failures
-                    .is_blocked(&game.unique_id, "GameIdentityGate", &SystemClock)
-                    .is_some_and(|(kind, _)| {
-                        kind == radial_media::failure_cache::MediaFailureKind::NotAGame
-                    });
-            !is_spacewar && !blocked_not_a_game && !contains_id(&hidden, &game.unique_id)
-        })
-        .collect()
+        .filter(|game| game_visible(game, &hidden))
+        .collect();
+    // Persist the merged library so the next startup's first paint
+    // is fresh even if this session never rescans again.
+    let _ = radial_discovery::scan_service::save_library_cache_atomic(
+        &data_dir().join("library.json"),
+        &visible,
+    );
+    visible
 }
 
 #[tauri::command]

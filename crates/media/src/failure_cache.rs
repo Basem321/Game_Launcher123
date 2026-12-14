@@ -3,7 +3,8 @@ use crate::time::{format_iso_utc_ms, parse_iso_utc_ms, Clock};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const FAILURE_CACHE_SCHEMA: i32 = 2;
 pub const NOT_FOUND_TTL_MS: i64 = 7 * 24 * 3_600_000;
@@ -75,7 +76,10 @@ impl MediaFailureCache {
         let Ok(raw) = fs::read_to_string(path) else {
             return Self::default();
         };
-        let Ok(file) = serde_json::from_str::<FailureFile>(&raw) else {
+        // Tolerate a BOM-prefixed file (mirrors the library-cache
+        // loader, BUG-082): legacy writers could emit one.
+        let raw = raw.trim_start_matches('\u{feff}');
+        let Ok(file) = serde_json::from_str::<FailureFile>(raw) else {
             return Self::default();
         };
         if file.schema != FAILURE_CACHE_SCHEMA {
@@ -162,8 +166,61 @@ impl MediaFailureCache {
             .retain(|k, _| !k.to_ascii_lowercase().starts_with(&prefix));
     }
 
+    /// Legacy migration: drop ONLY obsolete identity-gate records
+    /// (source `GameIdentityGate`, or any `NotAGame`-kind entry).
+    /// A missing external metadata match must never suppress a
+    /// locally discovered game, so these entries must not hide
+    /// library entries. Unrelated per-provider media failures
+    /// (NotFound/Network/RateLimited/InvalidKey) are preserved.
+    /// Returns how many entries were removed.
+    pub fn remove_identity_gate_entries(&mut self) -> usize {
+        let before = self.entries.len();
+        self.entries.retain(|key, entry| {
+            let source_suffix = key.rsplit('|').next().unwrap_or("");
+            !(source_suffix.eq_ignore_ascii_case("GameIdentityGate")
+                || entry.kind.eq_ignore_ascii_case("NotAGame"))
+        });
+        before - self.entries.len()
+    }
+
     pub fn clear_all(&mut self) {
         self.entries.clear();
+    }
+
+    /// Transactional read-modify-write of the shared failure cache.
+    ///
+    /// Atomic file replacement alone does NOT make concurrent
+    /// updates safe: two writers that stage-file from the same
+    /// loaded snapshot silently discard each other's changes.
+    /// This transaction holds a per-path lock for the WHOLE
+    /// load → mutate → save sequence, so every writer (resolver
+    /// failure recording/clearing, legacy identity-gate migration)
+    /// observes the latest committed state and merges its own
+    /// delta into it. The save still uses the existing atomic
+    /// write + TTL pruning.
+    ///
+    /// Scope: in-process. The launcher is single-instance by
+    /// default, and every writer lives in this process (guard
+    /// crates never touch this file); cross-process writers are
+    /// not a supported configuration.
+    pub fn update_transaction<F>(path: &Path, mutate: F) -> Result<(), String>
+    where
+        F: FnOnce(&mut MediaFailureCache) -> Result<(), String>,
+    {
+        #[cfg(test)]
+        fire_tx_hook(TxHookEvent::Attempted);
+        let lock = path_lock(path);
+        let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+        #[cfg(test)]
+        fire_tx_hook(TxHookEvent::Acquired);
+        let mut cache = Self::load(path);
+        #[cfg(test)]
+        fire_tx_hook(TxHookEvent::Loaded);
+        mutate(&mut cache)?;
+        cache.save(path).map_err(|e| e.to_string())?;
+        #[cfg(test)]
+        fire_tx_hook(TxHookEvent::Saved);
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -175,6 +232,50 @@ impl MediaFailureCache {
     }
 }
 
+/// Test-only `update_transaction` lifecycle events, fired at
+/// the actual production lock boundaries (attempted/acquired/
+/// loaded/saved) so tests prove ordering at the lock itself.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TxHookEvent {
+    Attempted,
+    Acquired,
+    Loaded,
+    Saved,
+}
+
+#[cfg(test)]
+type TxHook = Arc<dyn Fn(TxHookEvent) + Send + Sync>;
+
+#[cfg(test)]
+static TX_HOOK: Mutex<Option<TxHook>> = Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn set_transaction_hook_for_test(hook: Option<TxHook>) {
+    let mut guard = TX_HOOK.lock().unwrap_or_else(|p| p.into_inner());
+    *guard = hook;
+}
+
+#[cfg(test)]
+fn fire_tx_hook(event: TxHookEvent) {
+    let hook = TX_HOOK.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some(hook) = hook {
+        hook(event);
+    }
+}
+
+static PATH_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+
+fn path_lock(path: &Path) -> Arc<Mutex<()>> {
+    let registry = PATH_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let mut guard = registry.lock().unwrap_or_else(|p| p.into_inner());
+    guard
+        .entry(key)
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
+
 fn make_key(unique_id: &str, source: &str) -> String {
     // BUG-078: canonical lowercase keys (clear_for_game already assumed
     // this form; is_blocked/record previously did not).
@@ -184,3 +285,15 @@ fn make_key(unique_id: &str, source: &str) -> String {
         source.trim().to_ascii_lowercase()
     )
 }
+
+#[cfg(test)]
+#[path = "failure_cache_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "failure_cache_concurrency_tests.rs"]
+mod concurrency_tests;
+
+#[cfg(test)]
+#[path = "failure_cache_lock_tests.rs"]
+mod lock_tests;

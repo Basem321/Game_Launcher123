@@ -5,6 +5,7 @@ use radial_core::naming::NameNormalizer;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const PRODUCTS_JSON: &str = include_str!("../../../../assets/data/battlenet_products.json");
 
@@ -30,6 +31,9 @@ impl GameProvider for BattleNetProvider {
         "Battle.net"
     }
     fn discover(&self) -> Vec<DetectedGame> {
+        self.discover_cancellable(&AtomicBool::new(false))
+    }
+    fn discover_cancellable(&self, cancel: &AtomicBool) -> Vec<DetectedGame> {
         let products = products();
         let mut out = Vec::new();
         let mut seen = Vec::new();
@@ -39,6 +43,9 @@ impl GameProvider for BattleNetProvider {
             {
                 if let Ok(config) = serde_json::from_str::<Config>(&text) {
                     for (uid, install) in config.games.unwrap_or_default() {
+                        if cancel.load(Ordering::Relaxed) {
+                            return out;
+                        }
                         let Some(path) = install
                             .install_path
                             .map(PathBuf::from)
@@ -75,7 +82,13 @@ impl GameProvider for BattleNetProvider {
             .collect::<Vec<_>>();
         roots.extend(find_named_dirs("Blizzard Entertainment"));
         for root in roots {
+            if cancel.load(Ordering::Relaxed) {
+                return out;
+            }
             for dir in super::common::child_dirs(&root) {
+                if cancel.load(Ordering::Relaxed) {
+                    return out;
+                }
                 if seen.iter().any(|path| {
                     path.to_string_lossy()
                         .eq_ignore_ascii_case(&dir.to_string_lossy())

@@ -92,6 +92,86 @@ fn franchise_children_keep_fields_and_resolve_relative_launch_paths() {
     assert_eq!(child["Date"], "2020");
 }
 
+fn visible_test_game(name: &str, unique_id: &str, steam_app_id: &str) -> DetectedGame {
+    DetectedGame {
+        name: name.to_owned(),
+        source: "Steam".to_owned(),
+        launch_target: String::new(),
+        launch_args: String::new(),
+        install_dir: String::new(),
+        exe_path: String::new(),
+        steam_app_id: steam_app_id.to_owned(),
+        unique_id: unique_id.to_owned(),
+        raw_name: None,
+    }
+}
+
+#[test]
+fn legacy_identity_gate_entries_never_hide_discovered_games() {
+    // Realistic legacy cache: two games previously judged
+    // "not a game" by the old identity gate, plus live provider
+    // failures that must survive the migration untouched.
+    let dir = std::env::temp_dir().join(format!(
+        "radiallauncher-gate-migration-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cache_failures.json");
+    // Relative timestamps: save() prunes by real-clock TTLs, so
+    // fixed historical dates would make preserved entries vanish.
+    let now = radial_media::time::SystemClock.now_unix_ms();
+    let iso = |ago_ms: i64| radial_media::time::format_iso_utc_ms(now - ago_ms);
+    let legacy = serde_json::json!({
+        "schema": 2,
+        "entries": {
+            "steam_570|gameidentitygate": {"kind": "NotAGame", "at": iso(11 * 86_400_000)},
+            "reg_valorant|gameidentitygate": {"kind": "NotAGame", "at": iso(7 * 86_400_000)},
+            "steam_570|steam": {"kind": "NotFound", "at": iso(3_600_000)},
+            "reg_valorant|igdb": {"kind": "Network", "at": iso(3_600_000)}
+        }
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
+
+    let removed = migrate_legacy_identity_gate(&path);
+    assert_eq!(removed, 2);
+
+    // Both previously gated games are visible after migration.
+    let hidden: Vec<String> = vec!["user_hidden_one".to_owned()];
+    assert!(game_visible(
+        &visible_test_game("Dota 2", "Steam_570", "570"),
+        &hidden
+    ));
+    assert!(game_visible(
+        &visible_test_game("VALORANT", "Reg_valorant", ""),
+        &hidden
+    ));
+    // Manual entries are unaffected by migration and visibility.
+    assert!(game_visible(
+        &visible_test_game("My Game", "manual_1", ""),
+        &hidden
+    ));
+    // Explicit user hide still wins.
+    assert!(!game_visible(
+        &visible_test_game("Hidden", "user_hidden_one", ""),
+        &hidden
+    ));
+    // Spacewar/480 system filtering still applies.
+    assert!(!game_visible(
+        &visible_test_game("Spacewar", "steam_480", "480"),
+        &hidden
+    ));
+    assert!(!game_visible(
+        &visible_test_game("Spacewar", "steam_x", "0480"),
+        &hidden
+    ));
+
+    // Unrelated provider failures survive the migration on disk.
+    let reloaded = radial_media::failure_cache::MediaFailureCache::load(&path);
+    assert_eq!(reloaded.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn group_launch_log_preserves_and_increments_the_schema() {
     let mut log = serde_json::json!({

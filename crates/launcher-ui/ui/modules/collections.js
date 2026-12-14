@@ -1,5 +1,6 @@
 import { state } from "./state.js";
 import { applyWheelStyle } from "./theme.js";
+import { normalizeTimestampMs } from "./card-filters.js";
 
 export function isPinned(game) {
   return !!game?.UniqueId && state.pinnedIds.some((id) => id.toLowerCase() === game.UniqueId.toLowerCase());
@@ -8,9 +9,13 @@ export function isPinned(game) {
 export function lastPlayedTime(game) {
   const id = String(game?.UniqueId || game?.Name || "");
   const entry = Object.entries(state.playHistory).find(([key]) => key.toLowerCase() === id.toLowerCase())?.[1];
-  const raw = entry?.lastPlayed || entry?.LastPlayed || entry?.timestamp || entry;
-  const ms = typeof raw === "number" ? raw : Date.parse(String(raw || ""));
-  return Number.isFinite(ms) ? ms : 0;
+  // launch_history.json (written by record_launch_history) stores
+  // `lastLaunchedUtc` as an ISO-8601 UTC string; legacy/imported
+  // shapes use lastPlayed/timestamp or a bare number/string. Older
+  // builds missed `lastLaunchedUtc` and reported 0 (never played).
+  const raw = entry?.lastPlayed || entry?.LastPlayed || entry?.lastLaunchedUtc
+    || entry?.LastLaunchedUtc || entry?.timestamp || entry;
+  return normalizeTimestampMs(raw);
 }
 
 export function playtimeMinutes(game) {

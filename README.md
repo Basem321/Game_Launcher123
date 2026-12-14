@@ -59,6 +59,12 @@ Radial Launcher automatically discovers games installed across your entire PC wi
 - **Rescan Media** context-menu action re-runs the chain for one game (bypasses caches), and **Fix Match** now searches Steam, IGDB, and SteamGridDB in three tabs; overrides in `overrides.json` always win.
 - Per-game media diagnostics are written to `%APPDATA%\RadialLauncher\logs\media_lookup.log`.
 
+### 🃏 Cards View (Wheel / Cards Library Modes)
+- The left library area switches between the classic **Wheel View** and a **Cards View** grid (up to three portrait cards per row, independently scrollable); the right-side details/video panel, selection, and trusted launch flow are identical in both modes. The last-used mode persists in `settings.json` (`DisplayMode`).
+- Cards support real search (title/aliases/source/genre), sorting (Recently/Most/Least Played, Name, First Seen — when Radial Launcher first recorded the game; the library has no historical install date), last-played time filters (Today = local calendar day; 7/30 days = rolling windows), the collection selector (All Games, Pinned, Recently Played, sources, genres), and pin/unpin via the existing context menu.
+- Portrait artwork resolves resolver media first (manual Fix Match overrides win), then verified Steam library capsules/header (keyless CDN, AppID-gated) or SteamGridDB grids (API v2, optional DPAPI/env credentials only), cached under `%APPDATA%\RadialLauncher\artwork\` with a 24h negative cache; failures fall back to the exe icon and a deterministic per-game placeholder — never wrong or blank art. **No API keys are required for anything**: see `docs/ZERO_API_KEY_EXPERIENCE.md`.
+- Top-level navigation is **Launcher** and **Guard**; Collections lives in the Launcher toolbar, and Guard organizes Overview (status), Preview (dry-run), and Network (telemetry) in one screen. See `docs/LIBRARY_CARDS_REPORT.md`.
+
 ### 🎬 Full-Screen Artwork & Living Covers
 - **Living Wallpaper**: Hovering a game crossfades a fully decoded image across the complete window; wide fallback art keeps its aspect ratio over a color gradient.
 - **Balanced Contrast**: A dark linear gradient protects wheel and card readability without blurring the artwork.

@@ -4,6 +4,7 @@ use crate::registry::{read_hkcu_string, read_hklm_string};
 use radial_core::models::DetectedGame;
 use radial_core::parsing::{VdfParser, VdfValue};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct SteamProvider;
 
@@ -104,27 +105,38 @@ impl GameProvider for SteamProvider {
         "Steam"
     }
     fn discover(&self) -> Vec<DetectedGame> {
+        self.discover_cancellable(&AtomicBool::new(false))
+    }
+    fn discover_cancellable(&self, cancel: &AtomicBool) -> Vec<DetectedGame> {
         let Some(steam) = Self::steam_path() else {
             return Vec::new();
         };
-        Self::library_paths(&steam)
-            .into_iter()
-            .flat_map(|library| {
-                let steamapps = library.join("steamapps");
-                std::fs::read_dir(steamapps)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Result::ok)
-                    .map(|entry| entry.path())
-                    .filter(|path| {
-                        path.file_name()
-                            .and_then(|v| v.to_str())
-                            .is_some_and(|n| n.starts_with("appmanifest_") && n.ends_with(".acf"))
-                    })
-                    .filter_map(|path| Self::parse_manifest(&path, &library.join("steamapps")))
-                    .collect::<Vec<_>>()
-            })
-            .collect()
+        let mut games = Vec::new();
+        for library in Self::library_paths(&steam) {
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
+            let steamapps = library.join("steamapps");
+            let Ok(entries) = std::fs::read_dir(&steamapps) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                if cancel.load(Ordering::Relaxed) {
+                    return games;
+                }
+                let path = entry.path();
+                let is_manifest = path
+                    .file_name()
+                    .and_then(|v| v.to_str())
+                    .is_some_and(|n| n.starts_with("appmanifest_") && n.ends_with(".acf"));
+                if is_manifest {
+                    if let Some(game) = Self::parse_manifest(&path, &steamapps) {
+                        games.push(game);
+                    }
+                }
+            }
+        }
+        games
     }
 }
 

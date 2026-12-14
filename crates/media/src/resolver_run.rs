@@ -1,4 +1,4 @@
-﻿use super::*;
+use super::*;
 
 impl<'a> MediaResolver<'a> {
     pub(super) fn run_source<F>(
@@ -66,6 +66,11 @@ impl<'a> MediaResolver<'a> {
                 };
                 self.failures
                     .record(unique_id, source_name, kind, self.clock);
+                self.pending_failure_records.push((
+                    unique_id.to_owned(),
+                    source_name.to_owned(),
+                    kind,
+                ));
             }
         }
     }

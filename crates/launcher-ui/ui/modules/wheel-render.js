@@ -57,9 +57,9 @@ export function renderDetails(setPageFn) {
   } else {
     dom.titleEl().textContent = titleWords[0] || "Game";
   }
-  const description = media.Description || game.Desc || media.Genre || game.Genre || "Resolving artwork and game detailsâ€¦";
+  const description = media.Description || game.Desc || media.Genre || game.Genre || "Resolving artwork and game details…";
   const playtime = formatPlaytime(game);
-  dom.descEl().textContent = playtime ? `${description} Â· ${playtime}` : description;
+  dom.descEl().textContent = playtime ? `${description} · ${playtime}` : description;
   const statsEl = document.getElementById("gameStats");
   const lastPlayed = lastPlayedTime(game);
   const stats = [];

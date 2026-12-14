@@ -1,13 +1,23 @@
 //! Path filters and known-folder helpers for `FolderScanProvider`.
 
+use crate::providers::common::{game, path_string};
+use radial_core::models::DetectedGame;
+use radial_core::naming::{NameCleaner, NameNormalizer};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-pub(super) fn child_exes(root: &Path, depth: usize) -> Vec<PathBuf> {
+pub(super) fn child_exes(
+    root: &Path,
+    depth: usize,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Vec<PathBuf> {
     let mut found = Vec::new();
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.filter_map(Result::ok) {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return found;
+            }
             let path = entry.path();
             if path.is_file()
                 && path
@@ -19,7 +29,7 @@ pub(super) fn child_exes(root: &Path, depth: usize) -> Vec<PathBuf> {
                 && path.is_dir()
                 && !is_excluded(path.file_name().and_then(|v| v.to_str()).unwrap_or(""))
             {
-                found.extend(child_exes(&path, depth - 1));
+                found.extend(child_exes(&path, depth - 1, cancel));
             }
         }
     }
@@ -185,4 +195,55 @@ fn excluded_shortcut_names() -> &'static std::collections::HashSet<String> {
         })
         .unwrap_or_default()
     })
+}
+
+pub(super) fn scan_lnk(path: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
+    let Some(name) = path.file_stem().and_then(|value| value.to_str()) else {
+        return;
+    };
+    if is_excluded_shortcut(name) {
+        return;
+    }
+    let Some(target) = crate::providers::lnk::target(path) else {
+        return;
+    };
+    // BUG-068/069: exe targets only; UNC skips the is_file probe
+    // (dead shares hang on SMB timeouts) but keeps the ext check.
+    let is_unc = path_string(&target).starts_with("\\\\");
+    if !target
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        || (!is_unc && !target.is_file())
+    {
+        return;
+    }
+    // Normalize separators so the forward-slash spelling cannot bypass.
+    let target_lower = path_string(&target).replace('/', "\\").to_ascii_lowercase();
+    if target_lower.contains("\\windows\\") {
+        return;
+    }
+    let clean = NameCleaner::clean(name);
+    let clean = if clean.trim().is_empty() {
+        name
+    } else {
+        &clean
+    };
+    let uid = format!("LNK_{}", NameNormalizer::normalize(clean));
+    if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) {
+        return;
+    }
+    let exe = path_string(&target);
+    let install = target.parent().map(path_string).unwrap_or_default();
+    seen.push(uid.clone());
+    let mut found = game(
+        clean,
+        "FolderScan",
+        &path_string(path),
+        &install,
+        &exe,
+        "",
+        &uid,
+    );
+    found.raw_name = Some(name.to_owned());
+    games.push(found);
 }

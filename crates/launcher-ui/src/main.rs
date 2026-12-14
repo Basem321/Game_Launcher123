@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent_bridge;
+mod artwork_commands;
 mod audio;
 mod command_manifest;
 mod features;
+mod first_seen;
 mod guard_commands;
 mod icon_commands;
 mod json_store;
@@ -84,9 +86,25 @@ fn main() {
 
     let features_for_setup = features.clone();
     tauri::Builder::default()
+        // Artwork files are served by Tauri's asset protocol, whose
+        // shipped scope in tauri.conf.json permits ONLY the real
+        // roaming profile (`$DATA/RadialLauncher/{artwork,Cache}`)
+        // and `$DOCUMENT/Game Groups/Art`. Nothing is broadened at
+        // runtime; `get_card_artwork` returns absolute paths inside
+        // that scope and the frontend converts them with
+        // `convertFileSrc`.
         .setup(move |app| {
             tray_hotkey::init(app.handle(), &features_for_setup);
             Ok(())
+        })
+        .on_window_event(|_window, event| {
+            // Stop the bounded discovery workers from accepting new
+            // work and signal in-flight runs to cancel. Workers in
+            // uninterruptible OS calls are not joined (they cannot
+            // be safely killed); they exit once their call returns.
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                radial_discovery::worker_manager::shutdown_discovery_workers();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             settings_commands::get_features,
@@ -101,6 +119,7 @@ fn main() {
             settings_commands::import_settings,
             settings_commands::poll_gamepad,
             library_commands::discover_games,
+            library_commands::get_cached_games,
             library_commands::load_startup_wheel,
             library_commands::load_sub_wheel,
             library_commands::launch_game,
@@ -109,8 +128,11 @@ fn main() {
             library_commands::hide_game,
             library_commands::open_game_location,
             library_commands::get_play_history,
+            first_seen::get_first_seen,
+            first_seen::record_first_seen,
             library_commands::get_imported_playtime,
             library_commands::get_local_game_art,
+            artwork_commands::get_card_artwork,
             icon_commands::get_game_icon,
             media_commands::get_cached_media,
             media_commands::get_media_credential_status,

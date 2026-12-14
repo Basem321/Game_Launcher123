@@ -1,14 +1,17 @@
 #[path = "media_credentials.rs"]
-mod media_credentials;
+pub(crate) mod media_credentials;
 #[path = "media_dpapi.rs"]
 mod media_dpapi;
 #[path = "media_legacy_keys.rs"]
 mod media_legacy_keys;
+#[path = "media_override.rs"]
+mod media_override;
 #[path = "media_resolve.rs"]
 mod media_resolve;
 #[path = "media_search.rs"]
 mod media_search;
 use media_credentials::load_media_credentials;
+pub(crate) use media_resolve::resolve_card_media_sync;
 use media_resolve::{resolve_media_for_game, save_game_override_sync, set_media_credentials_sync};
 use media_search::{search_media_matches_sync, search_steam_matches_sync};
 
@@ -171,8 +174,13 @@ fn test_sgdb_connection(api_key: &str) -> (bool, String) {
         return (false, "missing key".to_owned());
     }
     let authorization = format!("Bearer {}", api_key.trim());
+    // NOTE: SteamGridDB API v2 has no `/me` endpoint (it 404s for
+    // every key, valid or not — verified live). Autocomplete is a
+    // real, cheap authenticated endpoint: 200 = key works,
+    // 401 = key rejected. (Live check without a key: /me -> 404,
+    // /search/autocomplete/hades -> 401.)
     let response = UreqTransport.get(
-        "https://www.steamgriddb.com/api/v2/me",
+        "https://www.steamgriddb.com/api/v2/search/autocomplete/hades",
         &[("Authorization", authorization.as_str())],
     );
     match response {

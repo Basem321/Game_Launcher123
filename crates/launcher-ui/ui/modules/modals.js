@@ -68,8 +68,10 @@ export function openSettingsModal() {
     <label class="settings-row">Artwork on wheel slices <input type="checkbox" id="optArtwork" ${state.prefs.slideArtwork !== false ? "checked" : ""}></label>
     <label class="settings-row">Game Guard notifications <input type="checkbox" id="optGuard" ${state.prefs.gameGuardEnabled ? "checked" : ""}></label>
     <label class="settings-row">Media Proxy URL <input type="text" id="optProxy" value="${escapeHtml(state.prefs.mediaProxyUrl || "")}" placeholder="https://…"></label>
-    <div class="settings-section">Media Provider Credentials</div>
-    <p class="settings-note">Saved keys stay encrypted with Windows DPAPI. Leave blank to keep saved values. IGDB: ${state.mediaCredentialStatus.igdbCredentialsConfigured ? "configured" : "not configured"}; SteamGridDB: ${state.mediaCredentialStatus.steamGridDbKeyConfigured ? "configured" : "not configured"}.</p>
+    <div class="settings-section">Artwork &amp; Metadata — No API Key Needed</div>
+    <p class="settings-note">Basic discovery and artwork work with no keys at all: local game detection, Steam CDN artwork for verified Steam games, Wikipedia fallback, executable icons, cached images, and deterministic built-in placeholders. The providers below are optional enrichment only — the launcher is fully usable without them, including offline.</p>
+    <div class="settings-section">Optional Providers (API keys)</div>
+    <p class="settings-note">Saved keys stay encrypted with Windows DPAPI and are only ever sent from the Rust backend. Leave blank to keep saved values. IGDB: ${state.mediaCredentialStatus.igdbCredentialsConfigured ? "configured" : "not configured"}; SteamGridDB: ${state.mediaCredentialStatus.steamGridDbKeyConfigured ? "configured" : "not configured"}.</p>
     <label class="settings-row">IGDB Client ID <input type="text" id="optIgdbId" autocomplete="off"></label>
     <label class="settings-row">New IGDB Client Secret <input type="password" id="optIgdbSecret" autocomplete="new-password"></label>
     <label class="settings-row">New SteamGridDB API Key <input type="password" id="optSgdbKey" autocomplete="new-password"></label>
@@ -78,7 +80,7 @@ export function openSettingsModal() {
     <button class="sec-btn" type="button" data-test-connections>Test IGDB and SteamGridDB keys</button>
     <p class="settings-note" id="providerTestStatus" aria-live="polite"></p>
     <p class="settings-note">How to get free keys: create a Twitch developer application at dev.twitch.tv/console/apps (redirect http://localhost, category Game Integration) for the IGDB Client ID and secret; get a SteamGridDB key from your SteamGridDB profile settings.</p>
-    <p class="settings-note">Game data provided by IGDB. Artwork via SteamGridDB.</p>
+    <p class="settings-note">When configured, game data can be enriched by IGDB and artwork by SteamGridDB; otherwise the keyless sources above are used.</p>
     <div class="settings-section">Optional Rust Features</div>
     ${featureCheck("accent_per_game", "Per-game accent color")}
     ${featureCheck("playtime_lastplayed", "Record launch history & playtime")}
@@ -147,6 +149,7 @@ export async function saveModal(callbacks) {
         slideArtwork: document.getElementById("optArtwork").checked,
         gameGuardEnabled: document.getElementById("optGuard").checked,
         mediaProxyUrl: document.getElementById("optProxy").value.trim(),
+        displayMode: state.prefs.displayMode || localStorage.getItem("radial-display-mode") || "wheel",
       };
       const nextFeatures = { ...state.features };
       document.querySelectorAll("[data-feature]").forEach((input) => {
@@ -194,6 +197,10 @@ export async function saveModal(callbacks) {
         game.Name = title;
         if (provider === "steam") game.SteamAppId = matchId;
         delete state.mediaCache[game.UniqueId];
+        // Drop the in-session derivative path so the next render
+        // asks the backend for the NEW match instead of replaying
+        // the previous game's artwork.
+        document.dispatchEvent(new CustomEvent("radial-artwork-invalidate", { detail: { key: game.UniqueId } }));
         callbacks.renderWheel();
         callbacks.renderDetails();
       }

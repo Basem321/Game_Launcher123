@@ -1,9 +1,11 @@
 //! Rust game discovery primitives for the Rust launcher.
 
 pub mod dedup;
+pub mod library_cache;
 pub mod providers;
 pub mod registry;
 pub mod scan_service;
+pub mod worker_manager;
 
 use radial_core::models::DetectedGame;
 
