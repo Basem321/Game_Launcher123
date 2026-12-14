@@ -29,6 +29,10 @@ pub async fn guard_metrics() -> Result<Response, String> {
 
 #[tauri::command]
 pub async fn guard_stop() -> Result<Response, String> {
+    // Deliberately NOT gated on `guard_controls` (unlike start/restore/
+    // protect/profile): Off only rolls back to the pre-Guard state, so
+    // the user must always be able to stop protection from the app —
+    // even mid-session after unchecking the flag.
     run_blocking(|| send_to_agent(Request::Off)).await
 }
 
@@ -56,6 +60,7 @@ fn exe_basename(raw: &str) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn guard_start(exe_hint: String, profile: String) -> Result<Response, String> {
+    ensure_guard_controls(guard_controls_enabled())?;
     let exe_hint = exe_basename(&exe_hint)?;
     run_blocking(move || send_to_agent(Request::GameStarted { exe_hint, profile })).await
 }

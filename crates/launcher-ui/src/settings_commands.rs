@@ -5,20 +5,6 @@ use crate::p8_features;
 use radial_core::models::DetectedGame;
 use std::path::PathBuf;
 
-/// BUG-091: `guard_controls` survives only at its on-disk value â€” the
-/// command surface it gates must not be able to raise it. Other flags
-/// (including `settings_export_import`, whose endpoints are separately
-/// path-restricted) remain user-settable through settings.
-fn preserve_privileged_flags(
-    incoming: FeaturesConfig,
-    existing: &FeaturesConfig,
-) -> FeaturesConfig {
-    FeaturesConfig {
-        guard_controls: existing.guard_controls,
-        ..incoming
-    }
-}
-
 #[tauri::command]
 pub async fn get_features() -> Result<FeaturesConfig, String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -31,13 +17,13 @@ pub async fn get_features() -> Result<FeaturesConfig, String> {
 #[tauri::command]
 pub async fn set_features(features: FeaturesConfig) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        // BUG-091: the frontend must not self-escalate the flag that
-        // gates privileged Guard mutations. `guard_controls` is
-        // preserved from the on-disk config (the user edits it in
-        // features.json directly), never raised by this command.
-        let existing = FeaturesConfig::load_from(&FeaturesConfig::default_path());
-        let sanitized = preserve_privileged_flags(features, &existing);
-        sanitized
+        // Owner approval 2026-12-14 reverses the BUG-091 posture for
+        // `guard_controls`: the Settings checkbox is the user's own
+        // explicit toggle, so the flag round-trips like every other
+        // feature. The mutations it gates remain backend-enforced
+        // (`ensure_guard_controls`, agent pipe allowlist, exe-basename
+        // validation, service fail-closed checks) — see guard_commands.
+        features
             .save_to(&FeaturesConfig::default_path())
             .map_err(|error| error.to_string())
     })
@@ -186,25 +172,26 @@ pub async fn poll_gamepad() -> Result<Option<u16>, String> {
 }
 #[cfg(test)]
 mod tests {
-    use super::preserve_privileged_flags;
     use crate::features::FeaturesConfig;
+    use std::path::PathBuf;
 
+    /// Owner approval 2026-12-14: `guard_controls` is settable from
+    /// Settings like every other flag (reverses BUG-091). The flag
+    /// round-trips both ways through the on-disk store; the gated
+    /// commands enforce it backend-side (see guard_commands tests).
     #[test]
-    fn frontend_cannot_self_enable_guard_controls() {
-        let existing = FeaturesConfig::default();
-        let incoming = FeaturesConfig {
-            guard_controls: true,
-            accent_per_game: true,
-            ..Default::default()
-        };
-        let sanitized = preserve_privileged_flags(incoming, &existing);
-        assert!(!sanitized.guard_controls);
-        assert!(sanitized.accent_per_game, "other flags still apply");
-        let existing_on = FeaturesConfig {
-            guard_controls: true,
-            ..Default::default()
-        };
-        let off = preserve_privileged_flags(FeaturesConfig::default(), &existing_on);
-        assert!(off.guard_controls, "on-disk opt-in is preserved");
+    fn guard_controls_round_trips_both_ways_through_settings_store() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-ui/settings-guard-flag");
+        let path = dir.join("features.json");
+        for value in [true, false] {
+            let cfg = FeaturesConfig {
+                guard_controls: value,
+                ..Default::default()
+            };
+            cfg.save_to(&path).unwrap();
+            assert_eq!(FeaturesConfig::load_from(&path).guard_controls, value);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

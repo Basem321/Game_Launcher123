@@ -14,8 +14,15 @@ fn default_true() -> bool {
 /// (process-presence polling of launcher-launched games only, an in-UI `/`
 /// search plus one configurable global hotkey, and a single-instance mutex
 /// with a tray icon). Explicit `false` values already saved by the user are
-/// always respected. Everything else — notably `guard_controls`, which gates
-/// interactive Guard mutations from the UI — stays `false` by default.
+/// always respected.
+///
+/// `guard_controls` also defaults to `true` (owner approval 2026-12-14,
+/// overriding the earlier default-off/BUG-091 posture): the owner asked to
+/// start/stop the Guard from the app at any time. Interactive Guard
+/// mutations (start, restore, protect, profile) stay backend-gated on this
+/// flag; Stop (Off/rollback) is deliberately never gated. An explicit
+/// `false` saved by an existing install is respected until the user ticks
+/// "Interactive Guard controls" in Settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FeaturesConfig {
@@ -36,6 +43,7 @@ pub struct FeaturesConfig {
     pub themes_json: bool,
     pub cinematic_mode: bool,
     pub settings_export_import: bool,
+    #[serde(default = "default_true")]
     pub guard_controls: bool,
     pub global_hotkey: Option<String>,
 }
@@ -55,7 +63,7 @@ impl Default for FeaturesConfig {
             themes_json: false,
             cinematic_mode: false,
             settings_export_import: false,
-            guard_controls: false,
+            guard_controls: true,
             global_hotkey: None,
         }
     }
@@ -116,7 +124,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn three_parity_features_default_on_and_explicit_values_round_trip() {
+    fn parity_and_guard_features_default_on_and_explicit_values_round_trip() {
         let cfg = FeaturesConfig::default();
         assert!(!cfg.use_tauri_launcher);
         assert!(!cfg.accent_per_game);
@@ -130,7 +138,7 @@ mod tests {
         assert!(!cfg.themes_json);
         assert!(!cfg.cinematic_mode);
         assert!(!cfg.settings_export_import);
-        assert!(!cfg.guard_controls);
+        assert!(cfg.guard_controls, "owner-approved default-on (2026-12-14)");
         assert!(cfg.global_hotkey.is_none());
 
         // Missing keys in an existing file take the same defaults.
@@ -155,7 +163,7 @@ mod tests {
         assert!(!loaded.playtime_lastplayed);
         assert!(!loaded.hotkey_search);
         assert!(!loaded.tray_single_instance);
-        assert!(!loaded.guard_controls);
+        assert!(loaded.guard_controls);
         let _ = fs::remove_dir_all(&dir);
     }
 }

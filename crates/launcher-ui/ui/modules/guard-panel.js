@@ -1,4 +1,4 @@
-import { invoke, sfx, state } from "./state.js";
+import { displayedDetailsGame, invoke, sfx, state } from "./state.js";
 import { escapeHtml } from "./theme.js";
 import { startNamedLoop, stopNamedLoop } from "./hero-media.js";
 import { cycleCollection, goBackWheel, openTimeline, openWrapped, setPage } from "./navigation.js";
@@ -30,6 +30,27 @@ document.addEventListener("click", async (event) => {
     guardErrorSound();
     document.getElementById("panelSummary").textContent = `Guard action failed: ${String(error)}`;
     return;
+  }
+  await refreshGuardPanel();
+});
+
+// Manual start hint: selected game's exe basename (service adopts its
+// PID if running) or a synthetic manual hint like the tray toggle.
+function guardStartHint() {
+  const game = displayedDetailsGame();
+  const base = String(game?.ExePath || game?.LaunchTarget || "").split(/[\\/]/).pop() || "";
+  return /\.exe$/i.test(base) ? base : "manual-panel.exe";
+}
+document.getElementById("guardStartBtn")?.addEventListener("click", async () => {
+  sfx("button_confirm");
+  const profile = document.getElementById("dryRunProfile")?.value || "balanced";
+  try {
+    await invoke("guard_start", { exeHint: guardStartHint(), profile });
+    sfx("guard_activate");
+    state.lastGuardActive = true;
+  } catch (error) {
+    guardErrorSound();
+    document.getElementById("panelSummary").textContent = `Guard start failed: ${String(error)}`;
   }
   await refreshGuardPanel();
 });
@@ -83,6 +104,7 @@ export async function refreshGuardPanel(tab = state.currentTab) {
   const summary = document.getElementById("panelSummary");
   const profileSelect = document.getElementById("dryRunProfile");
   const stopBtn = document.getElementById("guardStopBtn");
+  const startBtn = document.getElementById("guardStartBtn");
   const interactive = !!state.features.guard_controls;
   const sect = tab === "guard" ? "overview" : tab === "dryrun" ? "preview" : tab === "telemetry" ? "network" : tab;
   const titles = { overview: "Guard Overview", preview: "Guard Preview", network: "Guard Network" };
@@ -96,6 +118,7 @@ export async function refreshGuardPanel(tab = state.currentTab) {
   document.getElementById("panelSub").textContent = subtitles[sect];
   profileSelect.hidden = !(sect === "preview" || (interactive && sect === "overview"));
   stopBtn.hidden = true;
+  startBtn.hidden = true;
   structured.hidden = !interactive;
   out.hidden = interactive;
   out.textContent = "Querying Radial Guard…";
@@ -134,6 +157,7 @@ export async function refreshGuardPanel(tab = state.currentTab) {
       document.getElementById("guardDot").classList.remove("guard-offline");
       if (interactive) {
         stopBtn.hidden = !active;
+        startBtn.hidden = active;
         const firstSuspend = (response.adaptive?.actions || []).find(
           (action) => action.kind === "suspend" && action.active && !notifiedSuspensions.has(action.id)
         );

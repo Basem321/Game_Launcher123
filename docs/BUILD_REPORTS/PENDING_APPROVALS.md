@@ -278,3 +278,14 @@
   Evidence: `docs/BUILD_REPORTS/live/pipe-squat-20261209-093754.json`.
 - **Command:** `powershell -ExecutionPolicy Bypass -File .\scripts\user\verify-pipe-squat.ps1`
 - **Automated coverage:** `sddl_grants_explicit_rw_without_append_or_dac_and_blocks_extra_user_instances` in `crates/ipc/tests/pipe_server_test.rs`.
+
+## GC-01 — Interactive Guard Controls in the Launcher UI (Owner Decision)
+
+- **Question:** May the launcher app itself start/stop the Guard at any time (Start/Stop buttons in the Guard panel), instead of the panel staying read-only behind `guard_controls=false`?
+- **Decision:** **Approved by owner — 2026-12-14.** The owner asked to control the Guard from the app itself.
+- **Implemented:**
+  - `guard_controls` defaults to `true` for fresh/missing `features.json` keys (explicit saved `false` still respected; tick "Interactive Guard controls" in Settings once to enable on existing installs).
+  - The Settings checkbox is functional: the BUG-091 `preserve_privileged_flags` sanitizer is removed for this flag; it round-trips like every other feature (`guard_controls_round_trips_both_ways_through_settings_store`).
+  - Guard panel gains a **Start Guard** button beside Stop (overview tab, interactive mode): the exe hint is the selected game's exe basename or a synthetic `manual-panel.exe`, mirroring the agent tray toggle; the agent still enforces the configured profile and the service fail-closed checks apply.
+  - Backend gating: `guard_start`, `guard_restore_offender`, `guard_protect_app`, and `set_guard_profile` require `guard_controls`; `guard_stop` (Off/rollback) is deliberately never gated so protection can always be stopped from the app.
+- **Unchanged:** N-10 still stands — `AddUserProtected`/`AddUserThrottle` remain CLI-only and blocked at the agent pipe; nothing here exposes them in the UI.
