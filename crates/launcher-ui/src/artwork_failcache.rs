@@ -41,10 +41,8 @@ pub(super) fn fail_record_lock() -> &'static Mutex<()> {
     FAIL_RECORD_LOCK.get_or_init(|| Mutex::new(()))
 }
 
-/// RAII handle for the artwork configuration lock. The inner
-/// guard is explicitly taken/dropped BEFORE the test
-/// `Released` event fires, so the event never precedes the
-/// actual unlock.
+/// RAII lock handle; inner guard drops BEFORE any `Released`
+/// test event fires, so events never precede the real unlock.
 pub(crate) struct ArtworkConfigGuard<'a>(Option<MutexGuard<'a, ()>>);
 
 impl Drop for ArtworkConfigGuard<'_> {
@@ -61,16 +59,13 @@ mod lockhook;
 #[cfg(test)]
 pub(crate) use lockhook::{set_fail_lock_hook_for_test, FailLockEvent};
 
-/// Acquire the artwork configuration lock. Holders must not call
-/// the locking `clear_*`/`write_fail_record_guarded` functions
-/// (use the `_locked` variants) or the lock deadlocks.
+/// Acquire the artwork configuration lock (holders must use
+/// `_locked` variants internally or they deadlock).
 pub(crate) fn lock_artwork_config() -> ArtworkConfigGuard<'static> {
     #[cfg(test)]
     {
         lockhook::fire_fail_lock_hook(FailLockEvent::Attempted);
-        // Probe the REAL production mutex first: success takes
-        // the normal fast path; WouldBlock proves this thread
-        // observed the lock held (Contended), then blocks.
+        // Probe the REAL mutex: WouldBlock proves observed contention.
         match fail_record_lock().try_lock() {
             Ok(guard) => {
                 lockhook::fire_fail_lock_hook(FailLockEvent::Acquired);
@@ -175,16 +170,11 @@ pub(crate) fn artwork_config_revision() -> u64 {
 
 fn bump_artwork_config_revision_locked(dir: &Path) {
     let next = revision_cell().fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    // Best-effort ATOMIC persistence of the new generation BEFORE
-    // record deletions (tmp write + rename, so a crash mid-write
-    // cannot leave a torn generation file): if a deletion then
-    // fails, the generation check alone keeps the stale record
-    // logically invalid in this process, and the persisted file
-    // keeps it invalid after a restart. Residual limitation: if
-    // BOTH this persist and the deletions fail in the same
-    // invalidation (compound disk failure), a stale record could
-    // become generation-valid again after restart — in-process
-    // it stays invalid via the bumped counter.
+    // Best-effort ATOMIC persistence (tmp+rename) BEFORE record
+    // deletions: failed deletions stay generation-invalid via
+    // this file after restart. Residual: if BOTH persist and
+    // deletions fail together, restart could revalidate a stale
+    // record (in-process it stays invalid via the counter).
     let _ = std::fs::create_dir_all(dir);
     let tmp = dir.join(format!(".{GEN_FILE}.tmp-{}", std::process::id()));
     if std::fs::write(&tmp, next.to_string()).is_ok()
