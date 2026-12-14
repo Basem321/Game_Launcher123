@@ -82,15 +82,7 @@ export function openSettingsModal() {
     <p class="settings-note">How to get free keys: create a Twitch developer application at dev.twitch.tv/console/apps (redirect http://localhost, category Game Integration) for the IGDB Client ID and secret; get a SteamGridDB key from your SteamGridDB profile settings.</p>
     <p class="settings-note">When configured, game data can be enriched by IGDB and artwork by SteamGridDB; otherwise the keyless sources above are used.</p>
     <div class="settings-section">Optional Rust Features</div>
-    ${featureCheck("accent_per_game", "Per-game accent color")}
-    ${featureCheck("playtime_lastplayed", "Record launch history & playtime")}
-    ${featureCheck("pin_collections", "Keep pinned games at the top")}
     ${featureCheck("images_per_slice", "Artwork on wheel slices")}
-    ${featureCheck("hotkey_search", "Keyboard game search (/) & global hotkey")}
-    ${featureCheck("tray_single_instance", "Single instance & tray icon (restart required)")}
-    ${featureCheck("guard_controls", "Interactive Guard controls")}
-    ${featureCheck("welcome_first_run", "Show first-run welcome")}
-    ${featureCheck("xinput", "Xbox controller input")}
     ${featureCheck("themes_json", "Load themes.json overrides")}
     ${featureCheck("cinematic_mode", "Dim launcher chrome")}
     ${featureCheck("settings_export_import", "Settings export and import")}

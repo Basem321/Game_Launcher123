@@ -8,31 +8,24 @@ fn default_true() -> bool {
 
 /// Feature flags persisted in `%APPDATA%\RadialLauncher\features.json`.
 ///
-/// Phase 3 (Rust-only parity): `playtime_lastplayed`, `hotkey_search`, and
-/// `tray_single_instance` default to `true` for fresh/missing keys because
-/// they are local, user-session features with no security-sensitive effect
-/// (process-presence polling of launcher-launched games only, an in-UI `/`
-/// search plus one configurable global hotkey, and a single-instance mutex
-/// with a tray icon). Explicit `false` values already saved by the user are
-/// always respected.
+/// Nine core flags are LOCKED ON (owner direction 2026-12-14): no user
+/// setting — Settings UI toggles (not rendered for them), a hand-edited
+/// `features.json`, or imported values — can turn them off.
+/// `lock_core_flags` enforces this on both load and save:
+/// `use_tauri_launcher`, `accent_per_game`, `playtime_lastplayed`,
+/// `pin_collections`, `hotkey_search`, `tray_single_instance`,
+/// `welcome_first_run`, `xinput`, and `guard_controls`.
 ///
-/// `guard_controls` also defaults to `true` (owner approval 2026-12-14,
-/// overriding the earlier default-off/BUG-091 posture): the owner asked to
-/// start/stop the Guard from the app at any time. Interactive Guard
-/// mutations (start, restore, protect, profile) stay backend-gated on this
-/// flag; Stop (Off/rollback) is deliberately never gated. An explicit
-/// `false` saved by an existing install is respected until the user ticks
-/// "Interactive Guard controls" in Settings.
+/// `guard_controls` gates interactive Guard mutations (start, restore,
+/// protect, profile) so the Guard can be started/stopped from the app at
+/// any time; Stop (Off/rollback) is deliberately never gated.
 ///
-/// Owner-directed defaults (2026-12-14): core features default ON —
-/// `use_tauri_launcher` (the tray must open this Tauri UI, not the retired
-/// C# launcher), `accent_per_game`, `pin_collections`, `welcome_first_run`
-/// (self-limiting, once per install), and `xinput` (gamepad navigation).
-/// Four flags stay opt-in `false`: `images_per_slice` (artwork decode cost
-/// on the animated wheel), `themes_json` (power-user theme overrides),
-/// `cinematic_mode` (pure cosmetic preference), and
-/// `settings_export_import` (file import/export surface, enable when
-/// needed). Explicit saved values always win over these defaults.
+/// The remaining four flags stay opt-in `false`: `images_per_slice`
+/// (artwork decode cost on the animated wheel), `themes_json`
+/// (power-user theme overrides), `cinematic_mode` (pure cosmetic
+/// preference), and `settings_export_import` (file import/export
+/// surface, enable when needed). Explicit saved values for these four
+/// are respected.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FeaturesConfig {
@@ -101,18 +94,38 @@ impl FeaturesConfig {
         Self::resolve_data_dir().join("features.json")
     }
 
+    /// Locked core flags: always `true`, whatever the file or caller
+    /// says (owner direction 2026-12-14). Applied on load and save so a
+    /// hand-edited `features.json` or stale settings payload cannot
+    /// disable them; the Settings UI renders no toggles for them.
+    fn lock_core_flags(&mut self) {
+        self.use_tauri_launcher = true;
+        self.accent_per_game = true;
+        self.playtime_lastplayed = true;
+        self.pin_collections = true;
+        self.hotkey_search = true;
+        self.tray_single_instance = true;
+        self.welcome_first_run = true;
+        self.xinput = true;
+        self.guard_controls = true;
+    }
+
     pub fn load_from(path: &Path) -> Self {
-        fs::read_to_string(path)
+        let mut cfg: Self = fs::read_to_string(path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        cfg.lock_core_flags();
+        cfg
     }
 
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
         // BUG-090: merge known fields into the existing object through
         // the shared atomic store so unknown/future keys survive and a
         // corrupt file is preserved rather than silently replaced.
-        let known = serde_json::to_value(self)
+        let mut effective = self.clone();
+        effective.lock_core_flags();
+        let known = serde_json::to_value(&effective)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let known = known
             .as_object()
@@ -166,22 +179,25 @@ mod tests {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../artifacts/test-data/rust-ui/features");
         let path = dir.join("features.json");
+        // Locked core flags: saved/hand-set `false` values are forced
+        // back to `true` on save and load. Opt-in flags round-trip.
         let custom = FeaturesConfig {
-            accent_per_game: true,
             playtime_lastplayed: false,
-            hotkey_search: false,
-            tray_single_instance: false,
+            guard_controls: false,
+            images_per_slice: true,
+            cinematic_mode: true,
             ..Default::default()
         };
         custom.save_to(&path).unwrap();
         let loaded = FeaturesConfig::load_from(&path);
-        assert!(loaded.accent_per_game);
-        assert!(loaded.use_tauri_launcher);
-        // An explicit user opt-out must survive the round-trip unchanged.
-        assert!(!loaded.playtime_lastplayed);
-        assert!(!loaded.hotkey_search);
-        assert!(!loaded.tray_single_instance);
-        assert!(loaded.guard_controls);
+        assert!(loaded.playtime_lastplayed, "locked core flag forced on");
+        assert!(loaded.guard_controls, "locked core flag forced on");
+        assert!(loaded.images_per_slice, "opt-in flag round-trips");
+        assert!(loaded.cinematic_mode, "opt-in flag round-trips");
+        // A hand-edited file cannot disable locked flags either.
+        fs::write(&path, r#"{"guard_controls":false,"xinput":false}"#).unwrap();
+        let hand_edited = FeaturesConfig::load_from(&path);
+        assert!(hand_edited.guard_controls && hand_edited.xinput);
         let _ = fs::remove_dir_all(&dir);
     }
 }

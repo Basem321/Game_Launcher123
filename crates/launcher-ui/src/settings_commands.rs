@@ -17,12 +17,12 @@ pub async fn get_features() -> Result<FeaturesConfig, String> {
 #[tauri::command]
 pub async fn set_features(features: FeaturesConfig) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        // Owner approval 2026-12-14 reverses the BUG-091 posture for
-        // `guard_controls`: the Settings checkbox is the user's own
-        // explicit toggle, so the flag round-trips like every other
-        // feature. The mutations it gates remain backend-enforced
-        // (`ensure_guard_controls`, agent pipe allowlist, exe-basename
-        // validation, service fail-closed checks) — see guard_commands.
+        // Locked core flags (owner direction 2026-12-14): `save_to`
+        // forces the nine core flags back to `true`, so no settings
+        // payload can disable them; the Settings UI renders toggles
+        // only for the four opt-in flags. The guarded Guard mutations
+        // remain backend-enforced (`ensure_guard_controls`, agent pipe
+        // allowlist, exe-basename validation, fail-closed checks).
         features
             .save_to(&FeaturesConfig::default_path())
             .map_err(|error| error.to_string())
@@ -175,22 +175,25 @@ mod tests {
     use crate::features::FeaturesConfig;
     use std::path::PathBuf;
 
-    /// Owner approval 2026-12-14: `guard_controls` is settable from
-    /// Settings like every other flag (reverses BUG-091). The flag
-    /// round-trips both ways through the on-disk store; the gated
-    /// commands enforce it backend-side (see guard_commands tests).
+    /// Locked core flags (owner direction 2026-12-14): `guard_controls`
+    /// can no longer be turned off through the settings store — saving
+    /// `false` still loads `true`. Opt-in flags (e.g. cinematic_mode)
+    /// round-trip both ways.
     #[test]
-    fn guard_controls_round_trips_both_ways_through_settings_store() {
+    fn locked_core_flags_stay_true_through_settings_store() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../artifacts/test-data/rust-ui/settings-guard-flag");
         let path = dir.join("features.json");
         for value in [true, false] {
             let cfg = FeaturesConfig {
                 guard_controls: value,
+                cinematic_mode: value,
                 ..Default::default()
             };
             cfg.save_to(&path).unwrap();
-            assert_eq!(FeaturesConfig::load_from(&path).guard_controls, value);
+            let loaded = FeaturesConfig::load_from(&path);
+            assert!(loaded.guard_controls, "locked core flag stays on");
+            assert_eq!(loaded.cinematic_mode, value, "opt-in flag round-trips");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

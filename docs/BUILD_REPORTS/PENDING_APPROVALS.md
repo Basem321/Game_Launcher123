@@ -289,3 +289,10 @@
   - Guard panel gains a **Start Guard** button beside Stop (overview tab, interactive mode): the exe hint is the selected game's exe basename or a synthetic `manual-panel.exe`, mirroring the agent tray toggle; the agent still enforces the configured profile and the service fail-closed checks apply.
   - Backend gating: `guard_start`, `guard_restore_offender`, `guard_protect_app`, and `set_guard_profile` require `guard_controls`; `guard_stop` (Off/rollback) is deliberately never gated so protection can always be stopped from the app.
 - **Unchanged:** N-10 still stands — `AddUserProtected`/`AddUserThrottle` remain CLI-only and blocked at the agent pipe; nothing here exposes them in the UI.
+
+## GC-02 — Core Feature Flags Locked On (Owner Direction)
+
+- **Direction:** **Owner — 2026-12-14 (supersedes GC-01's explicit-false wording).** The nine currently-true core flags must not be user-alterable at all; only the remaining opt-in flags stay in Settings.
+- **Locked `true` (forced on load and save by `FeaturesConfig::lock_core_flags`, toggles removed from the Settings UI):** `use_tauri_launcher`, `accent_per_game`, `playtime_lastplayed`, `pin_collections`, `hotkey_search`, `tray_single_instance`, `welcome_first_run`, `xinput`, `guard_controls`. A hand-edited `features.json` cannot disable them (load forces `true`).
+- **Agent side:** `guard-agent` no longer consults `features.json` for `use_tauri_launcher` (`is_tauri_launcher_enabled()` is unconditionally `true`; the tray still falls through to other targets if `launcher-ui.exe` is absent beside the agent).
+- **Still user-settable (Settings checkboxes remain):** `images_per_slice`, `themes_json`, `cinematic_mode`, `settings_export_import`.
