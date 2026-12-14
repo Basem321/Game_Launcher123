@@ -9,6 +9,7 @@ mod media_resolve;
 #[path = "media_search.rs"]
 mod media_search;
 use media_credentials::load_media_credentials;
+pub(crate) use media_resolve::resolve_card_media_sync;
 use media_resolve::{resolve_media_for_game, save_game_override_sync, set_media_credentials_sync};
 use media_search::{search_media_matches_sync, search_steam_matches_sync};
 

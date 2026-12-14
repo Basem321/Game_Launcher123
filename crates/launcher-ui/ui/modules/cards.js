@@ -109,27 +109,23 @@ function openMenu(game, x, y) {
   showItemMenu(game, x, y, handlers);
 }
 
-// --- Artwork: resolver media first (manual Fix Match overrides
-// win), then verified backend cache, then exe icon, then placeholder.
-function mediaArtUrl(game) {
-  const m = mediaFor(game);
-  // Existing local/user artwork outranks remote covers; the wide
-  // local hero is only a last-resort crop for the portrait frame.
-  return toMediaUrl(state.localArtCache[gameKey(game)] || "")
-    || toMediaUrl(m.CoverUrl || m.PosterUrl || "")
-    || toMediaUrl(m.LocalHeroPath || "");
+// --- Artwork: ONE backend pipeline (`get_card_artwork` resolves
+// manual Fix Match > resolver media > verified cache > Steam >
+// SGDB server-side and returns the normalized derivative). The
+// frontend never renders an original directly in a card.
+function applyArtUrl(img, tile, u) {
+  if (!u || !img.isConnected) return;
+  img.src = u; img.hidden = false; tile.querySelector(".tile-placeholder").hidden = true; tile.querySelector(".tile-art").style.setProperty("--tile-art-bg", `url("${String(u).replace(/"/g, "%22")}")`);
 }
 function showIconFallback(game, img, tile) {
   const box = tile.querySelector(".tile-placeholder");
-  const show = (u) => { if (u && img.isConnected) { img.src = u; img.hidden = false; box.hidden = true; tile.querySelector(".tile-art").style.setProperty("--tile-art-bg", `url("${String(u).replace(/"/g, "%22")}")`); } };
+  const show = (u) => applyArtUrl(img, tile, u);
   if (!show(itemIcon(game))) requestGameIcon(game, () => show(itemIcon(game)));
 }
 function ensureArtwork(game, img, tile) {
   const key = gameKey(game), box = tile.querySelector(".tile-placeholder");
-  const reveal = (u) => { if (u && img.isConnected) { img.src = u; img.hidden = false; box.hidden = true; tile.querySelector(".tile-art").style.setProperty("--tile-art-bg", `url("${String(u).replace(/"/g, "%22")}")`); } };
+  const reveal = (u) => applyArtUrl(img, tile, u);
   if (artCache[key]) return reveal(toMediaUrl(artCache[key]));
-  const direct = mediaArtUrl(game);
-  if (direct) return reveal(direct);
   if (artFailed.has(key)) return showIconFallback(game, img, tile);
   if (artPending.has(key)) return;
   artPending.add(key); requestMedia(game, false, handlers);
@@ -166,7 +162,8 @@ function buildTile(game, idx) {
   const placeholder = h("div", "tile-placeholder", initials(game.Name));
   const hue = fallbackHueFor(gameKey(game)); placeholder.style.background = `linear-gradient(160deg, hsl(${hue} 42% 27%), hsl(${(hue + 45) % 360} 48% 15%))`;
   img.addEventListener("error", () => { img.hidden = true; placeholder.hidden = false; }, { once: true });
-  const direct = mediaArtUrl(game); if (direct) { img.src = direct; img.hidden = false; placeholder.hidden = true; art.style.setProperty("--tile-art-bg", `url("${String(direct).replace(/"/g, "%22")}")`); }
+  // No direct rendering: artwork arrives only via the unified
+  // backend command (see ensureArtwork), keeping one pipeline.
   art.append(img, placeholder);
   if (isPinned(game)) art.appendChild(h("span", "tile-pin", "📌 Pinned"));
   // No developer/publisher field exists in the data model, so the

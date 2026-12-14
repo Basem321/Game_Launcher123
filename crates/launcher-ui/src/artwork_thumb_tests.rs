@@ -168,3 +168,64 @@ fn normalize_never_stretches_or_crops_foreground() {
         "top is darkened blurred backdrop: {top:?}"
     );
 }
+
+#[test]
+fn same_size_content_change_regenerates_via_fingerprint() {
+    let dir = test_dir("fingerprint");
+    let source = dir.join("game.src");
+    let red = source_bytes(200, 300, [255, 0, 0, 255], ImageFormat::Png);
+    std::fs::write(&source, &red).unwrap();
+    let first = ensure_card_thumbnail(&dir, "game", &source).unwrap();
+    let first_bytes = std::fs::read(&first).unwrap();
+
+    // Same byte LENGTH, different pixels: size+mtime alone could
+    // miss this; the content hash must catch it.
+    let mut blue = source_bytes(200, 300, [0, 0, 255, 255], ImageFormat::Png);
+    if blue.len() < red.len() {
+        blue.resize(red.len(), 0);
+    }
+    assert_eq!(
+        blue.len(),
+        red.len(),
+        "test requires equal-length solid-color PNGs ({} vs {})",
+        blue.len(),
+        red.len()
+    );
+    std::fs::write(&source, &blue).unwrap();
+    let second = ensure_card_thumbnail(&dir, "game", &source).unwrap();
+    assert_eq!(second, first);
+    assert_ne!(
+        std::fs::read(&second).unwrap(),
+        first_bytes,
+        "equal-size content change must regenerate"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_generation_same_source_is_consistent() {
+    let dir = test_dir("concurrent");
+    let source = dir.join("game.src");
+    std::fs::write(
+        &source,
+        source_bytes(600, 400, [90, 60, 200, 255], ImageFormat::Jpeg),
+    )
+    .unwrap();
+    let threads: Vec<_> = (0..4)
+        .map(|_| {
+            let dir = dir.clone();
+            let source = source.clone();
+            std::thread::spawn(move || ensure_card_thumbnail(&dir, "game", &source))
+        })
+        .collect();
+    let mut results = Vec::new();
+    for t in threads {
+        results.push(t.join().unwrap().expect("thumbnail generated"));
+    }
+    assert!(
+        results.windows(2).all(|w| w[0] == w[1]),
+        "one shared derivative"
+    );
+    assert_eq!(thumb_dimensions(&results[0]), (THUMB_WIDTH, THUMB_HEIGHT));
+    let _ = std::fs::remove_dir_all(&dir);
+}

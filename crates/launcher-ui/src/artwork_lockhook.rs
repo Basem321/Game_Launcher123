@@ -12,6 +12,9 @@ use std::sync::{Arc, Mutex};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FailLockEvent {
     Attempted,
+    /// A `try_lock()` on the production mutex returned
+    /// WouldBlock: this thread OBSERVED the lock being held.
+    Contended,
     Acquired,
     Released,
 }

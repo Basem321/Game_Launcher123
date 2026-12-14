@@ -86,6 +86,9 @@ fn main() {
 
     let features_for_setup = features.clone();
     tauri::Builder::default()
+        // Narrow artwork protocol: serves ONLY contract-named
+        // derivative/original files from the runtime artwork
+        // directory (see `artwork_commands::serve_artwork_file`).
         .setup(move |app| {
             tray_hotkey::init(app.handle(), &features_for_setup);
             Ok(())

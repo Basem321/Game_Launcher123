@@ -1980,9 +1980,11 @@ dependencies = [
  "rodio",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "ureq",
+ "url",
  "windows 0.62.2",
 ]
 

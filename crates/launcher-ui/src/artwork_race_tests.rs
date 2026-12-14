@@ -4,14 +4,12 @@
 use super::*;
 
 /// Deterministic race at the REAL lock boundary: production
-/// fail-lock hooks report Attempted/Acquired/Released from
-/// `lock_artwork_config` itself. The writer is paused inside
-/// its protected section (write hook); the invalidator is
-/// observed reaching Attempted yet provably not Acquired while
-/// the writer holds the lock (absence guaranteed by the held
-/// lock; a lock-free implementation would acquire at once);
-/// after release, the invalidator's Acquired must follow the
-/// writer's Released, and no stale record may survive.
+/// fail-lock hooks report Attempted/Contended/Acquired/Released
+/// from `lock_artwork_config` itself (Contended = the thread's
+/// production-path `try_lock` actually observed the held
+/// mutex). The writer pauses inside its protected section; the
+/// invalidator must report Contended, then Acquired only after
+/// the writer's Released; no stale record may survive.
 fn run_write_vs_invalidation_race(suffix: &str, single_game: bool) {
     // Both hooks are process-global: serialize race tests.
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -110,25 +108,14 @@ fn run_write_vs_invalidation_race(suffix: &str, single_game: bool) {
         }
     });
     let invalidator_tid = invalidator_id_rx.recv().unwrap();
+    // The invalidator's production-path try_lock must observe
+    // the held mutex (Contended) while the writer is paused —
+    // real contention at the synchronization boundary, with no
+    // absence-window timing assumption.
     drain_until(&mut events, &|ev| {
         ev.iter()
-            .any(|(tid, e)| tid == &invalidator_tid && *e == FailLockEvent::Attempted)
+            .any(|(tid, e)| tid == &invalidator_tid && *e == FailLockEvent::Contended)
     });
-    // Bounded absence window: Acquired is impossible until the
-    // writer releases; without the lock it would fire at once.
-    let window_end = std::time::Instant::now() + std::time::Duration::from_millis(300);
-    while std::time::Instant::now() < window_end {
-        match event_rx.recv_timeout(window_end - std::time::Instant::now()) {
-            Ok(event) => events.push(event),
-            Err(_) => break,
-        }
-    }
-    assert!(
-        !events
-            .iter()
-            .any(|(tid, e)| tid == &invalidator_tid && *e == FailLockEvent::Acquired),
-        "invalidator entered protected section while writer held lock: {events:?}"
-    );
     // Release writer; it writes + releases, then the
     // invalidator acquires, bumps generation, deletes the record.
     drop(release_guard);
@@ -151,6 +138,11 @@ fn run_write_vs_invalidation_race(suffix: &str, single_game: bool) {
         index_of(&invalidator_tid, FailLockEvent::Acquired)
             > index_of(&writer_tid, FailLockEvent::Released),
         "invalidator acquired only after writer released: {events:?}"
+    );
+    assert!(
+        index_of(&invalidator_tid, FailLockEvent::Contended)
+            < index_of(&invalidator_tid, FailLockEvent::Acquired),
+        "invalidator contended on the held lock before acquiring: {events:?}"
     );
     assert!(written, "guarded write under captured revision completes");
     assert!(

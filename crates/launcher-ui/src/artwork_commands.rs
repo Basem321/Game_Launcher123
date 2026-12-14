@@ -58,11 +58,15 @@ fn steam_asset_url(app_id: &str, file: &str) -> Option<String> {
 
 #[path = "artwork_failcache.rs"]
 mod failcache;
+#[path = "artwork_resolve.rs"]
+mod resolve;
 #[path = "artwork_thumb.rs"]
 mod thumb;
 
 /// Normalized-derivative path for a verified original, falling
 /// back to the original itself when generation is unavailable.
+/// Derivatives live under `artwork/thumbnails/` inside the
+/// asset-protocol scope (see tauri.conf.json).
 fn card_artwork_path(dir: &Path, stem: &str, original: &Path) -> String {
     thumb::ensure_card_thumbnail(dir, stem, original)
         .unwrap_or_else(|| original.to_path_buf())
@@ -186,70 +190,7 @@ pub async fn get_card_artwork(
         let dir = artwork_dir();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let stem = cache_stem(&identity);
-        if let Some(cached) = find_cached(&dir, &stem) {
-            return Ok(card_artwork_path(&dir, &stem, &cached));
-        }
-
-        // Atomic credential/revision snapshot: both are read under
-        // the fail-record lock, so the revision always matches the
-        // configuration the credentials came from (a credential
-        // save holds the same lock across its settings write and
-        // invalidation). The lock is released before any network
-        // work; only the final guarded write re-acquires it.
-        let (credentials, start_revision) = capture_credentials_snapshot();
-        let has_sgdb_key = !credentials.steam_grid_db_api_key.trim().is_empty();
-        // Negative cache: don't hammer providers for a game whose
-        // sources all failed recently under THIS configuration
-        // generation (same key configuration + generation match;
-        // a stale-generation record never blocks, even if its
-        // deletion during invalidation failed).
-        if fail_record_blocks_retry(&dir, &stem, start_revision, has_sgdb_key) {
-            return Err("no verified artwork available (recently failed)".to_owned());
-        }
-        let mut attempts: Vec<(&'static str, String)> = Vec::new();
-        if let Some(url) = steam_capsule_url(&steam_app_id) {
-            attempts.push(("Steam", url));
-        }
-        if let Some(url) = steam_header_url(&steam_app_id) {
-            attempts.push(("Steam", url));
-        }
-        if has_sgdb_key && !name.trim().is_empty() {
-            if let Some(url) = sgdb::sgdb_grid_url(&name, &credentials.steam_grid_db_api_key) {
-                attempts.push(("SteamGridDB", url));
-            }
-        }
-        for (source, url) in attempts {
-            let Some(bytes) = download(&url) else {
-                continue;
-            };
-            let Some(ext) = image_extension(&bytes) else {
-                continue;
-            };
-            let final_path = dir.join(format!("{stem}.{ext}"));
-            static WRITE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let seq = WRITE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let tmp_path = dir.join(format!("{stem}.tmp-{}-{seq}", std::process::id()));
-            std::fs::write(&tmp_path, &bytes).map_err(|e| e.to_string())?;
-            std::fs::rename(&tmp_path, &final_path).map_err(|e| {
-                let _ = std::fs::remove_file(&tmp_path);
-                e.to_string()
-            })?;
-            write_sidecar(&dir, &stem, source, &url);
-            // Serialize with guarded writes/invalidations (positive
-            // artwork itself is never revision-guarded or removed).
-            let _lock = lock_artwork_config();
-            let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
-            drop(_lock);
-            // Original stays preserved on disk (with its sidecar);
-            // cards render the normalized 440×550 derivative.
-            return Ok(card_artwork_path(&dir, &stem, &final_path));
-        }
-        // Guarded: if credentials changed (or this game was
-        // manually matched/rescanned) while our attempts ran, the
-        // invalidation already happened — don't resurrect the
-        // negative entry under the new configuration.
-        write_fail_record_guarded(&dir, &stem, has_sgdb_key, start_revision);
-        Err("no verified artwork available".to_owned())
+        resolve::resolve_card_artwork(&dir, &stem, &unique_id, &name, &steam_app_id)
     })
     .await
     .map_err(|err| err.to_string())?

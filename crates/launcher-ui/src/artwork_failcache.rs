@@ -41,13 +41,15 @@ pub(super) fn fail_record_lock() -> &'static Mutex<()> {
     FAIL_RECORD_LOCK.get_or_init(|| Mutex::new(()))
 }
 
-/// RAII handle for the artwork configuration lock. Fires the
-/// test `Released` event on drop (still the production mutex).
-pub(crate) struct ArtworkConfigGuard<'a>(MutexGuard<'a, ()>);
+/// RAII handle for the artwork configuration lock. The inner
+/// guard is explicitly taken/dropped BEFORE the test
+/// `Released` event fires, so the event never precedes the
+/// actual unlock.
+pub(crate) struct ArtworkConfigGuard<'a>(Option<MutexGuard<'a, ()>>);
 
 impl Drop for ArtworkConfigGuard<'_> {
     fn drop(&mut self) {
-        let _held = &self.0;
+        drop(self.0.take());
         #[cfg(test)]
         lockhook::fire_fail_lock_hook(FailLockEvent::Released);
     }
@@ -64,13 +66,31 @@ pub(crate) use lockhook::{set_fail_lock_hook_for_test, FailLockEvent};
 /// (use the `_locked` variants) or the lock deadlocks.
 pub(crate) fn lock_artwork_config() -> ArtworkConfigGuard<'static> {
     #[cfg(test)]
-    lockhook::fire_fail_lock_hook(FailLockEvent::Attempted);
+    {
+        lockhook::fire_fail_lock_hook(FailLockEvent::Attempted);
+        // Probe the REAL production mutex first: success takes
+        // the normal fast path; WouldBlock proves this thread
+        // observed the lock held (Contended), then blocks.
+        match fail_record_lock().try_lock() {
+            Ok(guard) => {
+                lockhook::fire_fail_lock_hook(FailLockEvent::Acquired);
+                return ArtworkConfigGuard(Some(guard));
+            }
+            Err(std::sync::TryLockError::WouldBlock) => {
+                lockhook::fire_fail_lock_hook(FailLockEvent::Contended);
+            }
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                lockhook::fire_fail_lock_hook(FailLockEvent::Acquired);
+                return ArtworkConfigGuard(Some(poisoned.into_inner()));
+            }
+        }
+    }
     let guard = fail_record_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     #[cfg(test)]
     lockhook::fire_fail_lock_hook(FailLockEvent::Acquired);
-    ArtworkConfigGuard(guard)
+    ArtworkConfigGuard(Some(guard))
 }
 
 pub(crate) fn should_skip_retry(

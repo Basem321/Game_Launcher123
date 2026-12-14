@@ -183,6 +183,24 @@ pub(super) fn save_game_override_sync(
     Ok(())
 }
 
+/// Artwork-only resolver access: resolves media (including
+/// manual Fix Match overrides) server-side so the card artwork
+/// pipeline never needs URLs or paths from the frontend.
+pub(crate) fn resolve_card_media_sync(
+    unique_id: &str,
+    name: &str,
+    steam_app_id: &str,
+) -> radial_media::models::MediaResult {
+    let clock = SystemClock;
+    let transport = UreqTransport;
+    let mut resolver = create_media_resolver(&clock, &transport);
+    resolver.resolve(
+        unique_id,
+        name,
+        (!steam_app_id.trim().is_empty()).then_some(steam_app_id.trim()),
+    )
+}
+
 pub(super) fn resolve_media_for_game(
     unique_id: &str,
     name: &str,
