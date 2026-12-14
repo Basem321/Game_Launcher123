@@ -85,9 +85,9 @@ var
   ResultCode: Integer;
 begin
   ResultCode := 0;
-  ; BUG-125: absolute inbox PowerShell path — a bare 'powershell.exe'
-  ; would resolve next to the downloaded Setup.exe first (plantable
-  ; by a standard user) and run elevated instead of the system copy.
+  // BUG-125: absolute inbox PowerShell path - a bare 'powershell.exe'
+  // would resolve next to the downloaded Setup.exe first (plantable
+  // by a standard user) and run elevated instead of the system copy.
   if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '" ' + Params,
       '', SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
@@ -111,7 +111,7 @@ begin
         'install.ps1 stops the existing service before replacing any files in the install folder, ' +
         'so a failure before that point leaves the previous installation untouched. ' +
         'See the error above, then re-run Setup or uninstall Radial Launcher.', mbError, MB_OK);
-      Abort('RadialGuard.Install.ps1 failed with exit code ' + IntToStr(Code) + '.');
+      Abort;
     end;
   end;
 end;
@@ -132,7 +132,7 @@ begin
         MsgBox('Uninstall was refused by RadialGuard.Uninstall.ps1 (exit code ' +
           IntToStr(Code) + '). No installed files were removed yet; ' +
           'finish the pending Guard rollback, then run uninstall again.', mbError, MB_OK);
-        Abort('RadialGuard.Uninstall.ps1 failed with exit code ' + IntToStr(Code) + '.');
+        Abort;
       end;
     end;
   end;
