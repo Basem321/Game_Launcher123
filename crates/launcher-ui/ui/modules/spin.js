@@ -118,11 +118,13 @@ function animateWheel(target, durationSeconds, handlers) {
 }
 
 
-export async function spinToRandom(list, handlers) {
-  if (spinInProgress || list.length <= 1) return;
+export async function spinToRandom(list, handlers, forcedTarget = null) {
+  if (spinInProgress || (forcedTarget == null && list.length <= 1)) return;
   spinInProgress = true;
   try {
-    const target = Math.floor(Math.random() * list.length);
+    const target = forcedTarget != null && forcedTarget < list.length
+      ? forcedTarget
+      : Math.floor(Math.random() * list.length);
     const plan = await invoke("spin_wheel", { sliceCount: list.length, targetSlice: target })
       .catch(() => ({ targetSlice: target, totalDurationSeconds: 3.2 }));
     await animateWheel(plan.targetSlice, plan.totalDurationSeconds || 3.2, handlers);

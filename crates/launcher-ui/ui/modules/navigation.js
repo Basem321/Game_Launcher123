@@ -106,9 +106,24 @@ export function stepSelection(delta) {
 }
 
 export async function surpriseMe() {
-  const list = currentPageGames();
-  if (!state.prefs.spinEnabled || list.length <= 1) return;
-  await spinToRandom(list, wheelHandlers());
+  if (!state.prefs.spinEnabled) return;
+  // Random pick spans EVERY page of the current wheel/collection
+  // (owner direction 2026-12-14), not just the visible page. Jump to
+  // the winner's page first so the spin visibly lands on it.
+  const all = state.visibleGames;
+  if (all.length <= 1) return;
+  const targetGlobal = Math.floor(Math.random() * all.length);
+  const targetPage = Math.floor(targetGlobal / PAGE_SIZE);
+  const targetIndex = targetGlobal % PAGE_SIZE;
+  if (targetPage !== state.page) {
+    state.page = targetPage;
+    state.selected = 0;
+    state.hoveredIndex = null;
+    state.lastHovered = -1;
+    renderWheel(wheelHandlers());
+    renderDetails(setPage);
+  }
+  await spinToRandom(currentPageGames(), wheelHandlers(), targetIndex);
 }
 
 export function openGamble() { openGambleImpl(setPage); }
