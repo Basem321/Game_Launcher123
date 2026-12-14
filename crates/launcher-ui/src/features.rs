@@ -23,14 +23,27 @@ fn default_true() -> bool {
 /// flag; Stop (Off/rollback) is deliberately never gated. An explicit
 /// `false` saved by an existing install is respected until the user ticks
 /// "Interactive Guard controls" in Settings.
+///
+/// Owner-directed defaults (2026-12-14): core features default ON —
+/// `use_tauri_launcher` (the tray must open this Tauri UI, not the retired
+/// C# launcher), `accent_per_game`, `pin_collections`, `welcome_first_run`
+/// (self-limiting, once per install), and `xinput` (gamepad navigation).
+/// Four flags stay opt-in `false`: `images_per_slice` (artwork decode cost
+/// on the animated wheel), `themes_json` (power-user theme overrides),
+/// `cinematic_mode` (pure cosmetic preference), and
+/// `settings_export_import` (file import/export surface, enable when
+/// needed). Explicit saved values always win over these defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FeaturesConfig {
+    #[serde(default = "default_true")]
     pub use_tauri_launcher: bool,
     // Batch 1
+    #[serde(default = "default_true")]
     pub accent_per_game: bool,
     #[serde(default = "default_true")]
     pub playtime_lastplayed: bool,
+    #[serde(default = "default_true")]
     pub pin_collections: bool,
     pub images_per_slice: bool,
     // Batch 2
@@ -38,7 +51,9 @@ pub struct FeaturesConfig {
     pub hotkey_search: bool,
     #[serde(default = "default_true")]
     pub tray_single_instance: bool,
+    #[serde(default = "default_true")]
     pub welcome_first_run: bool,
+    #[serde(default = "default_true")]
     pub xinput: bool,
     pub themes_json: bool,
     pub cinematic_mode: bool,
@@ -51,15 +66,15 @@ pub struct FeaturesConfig {
 impl Default for FeaturesConfig {
     fn default() -> Self {
         Self {
-            use_tauri_launcher: false,
-            accent_per_game: false,
+            use_tauri_launcher: true,
+            accent_per_game: true,
             playtime_lastplayed: true,
-            pin_collections: false,
+            pin_collections: true,
             images_per_slice: false,
             hotkey_search: true,
             tray_single_instance: true,
-            welcome_first_run: false,
-            xinput: false,
+            welcome_first_run: true,
+            xinput: true,
             themes_json: false,
             cinematic_mode: false,
             settings_export_import: false,
@@ -126,15 +141,18 @@ mod tests {
     #[test]
     fn parity_and_guard_features_default_on_and_explicit_values_round_trip() {
         let cfg = FeaturesConfig::default();
-        assert!(!cfg.use_tauri_launcher);
-        assert!(!cfg.accent_per_game);
+        assert!(
+            cfg.use_tauri_launcher,
+            "owner-directed default-on (2026-12-14)"
+        );
+        assert!(cfg.accent_per_game);
         assert!(cfg.playtime_lastplayed);
-        assert!(!cfg.pin_collections);
-        assert!(!cfg.images_per_slice);
+        assert!(cfg.pin_collections);
+        assert!(!cfg.images_per_slice, "opt-in: wheel artwork decode cost");
         assert!(cfg.hotkey_search);
         assert!(cfg.tray_single_instance);
-        assert!(!cfg.welcome_first_run);
-        assert!(!cfg.xinput);
+        assert!(cfg.welcome_first_run);
+        assert!(cfg.xinput);
         assert!(!cfg.themes_json);
         assert!(!cfg.cinematic_mode);
         assert!(!cfg.settings_export_import);
@@ -158,7 +176,7 @@ mod tests {
         custom.save_to(&path).unwrap();
         let loaded = FeaturesConfig::load_from(&path);
         assert!(loaded.accent_per_game);
-        assert!(!loaded.use_tauri_launcher);
+        assert!(loaded.use_tauri_launcher);
         // An explicit user opt-out must survive the round-trip unchanged.
         assert!(!loaded.playtime_lastplayed);
         assert!(!loaded.hotkey_search);
