@@ -14,7 +14,7 @@ impl GameProvider for SlowProvider {
     }
 }
 
-fn test_game(name: &str, source: &str, unique_id: &str) -> DetectedGame {
+pub(super) fn test_game(name: &str, source: &str, unique_id: &str) -> DetectedGame {
     // Distinct exe/install paths per identity: dedup merges on
     // targeting fields, so shared paths would collapse fixtures.
     let exe = format!(r"C:\Games\{unique_id}\game.exe");
@@ -47,11 +47,6 @@ macro_rules! sleep_provider {
     };
 }
 
-sleep_provider!(StubbornProvider, "Stubborn", 600, || vec![test_game(
-    "Stubborn Game",
-    "Stubborn",
-    "s_1"
-)]);
 sleep_provider!(PatientProviderA, "PatientA", 500, || vec![test_game(
     "Alpha", "PatientA", "a_1"
 )]);
@@ -214,106 +209,4 @@ fn concurrent_scan_still_deduplicates() {
         1,
         "same identity from two sources dedupes to one: {games:?}"
     );
-}
-
-#[test]
-fn worker_lifecycle_bounds_spawn_busy_recovery_and_shutdown() {
-    // A non-cooperative provider (ignores its cancel flag and
-    // sleeps 600ms) must never accumulate workers across rescans.
-    let manager = DiscoveryWorkerManager::new();
-    let cached = vec![test_game("Stubborn Game", "Stubborn", "s_1")];
-    let cancel = AtomicBool::new(false);
-
-    // Scan 1: times out at 60ms; exactly one worker spawned.
-    let (games, diags) = discover_with_timeouts_managed(
-        &manager,
-        vec![Box::new(StubbornProvider)],
-        &cached,
-        Duration::from_millis(60),
-        &cancel,
-    );
-    assert!(
-        games.iter().any(|g| g.unique_id == "s_1"),
-        "cached preserved: {games:?}"
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("Stubborn") && d.contains("result=timeout")),
-        "{diags:?}"
-    );
-    assert_eq!(manager.spawned_count(), 1);
-
-    // Scan 2 (immediately): worker still busy -> rejected as busy,
-    // NO second thread, cached games still preserved.
-    let (games, diags) = discover_with_timeouts_managed(
-        &manager,
-        vec![Box::new(StubbornProvider)],
-        &cached,
-        Duration::from_millis(60),
-        &cancel,
-    );
-    assert!(
-        games.iter().any(|g| g.unique_id == "s_1"),
-        "busy scan preserves cache: {games:?}"
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("Stubborn") && d.contains("result=busy")),
-        "{diags:?}"
-    );
-    assert_eq!(
-        manager.spawned_count(),
-        1,
-        "busy provider must not spawn a replacement"
-    );
-
-    // Scan 3 after the stuck run finishes (~600ms): the SAME
-    // worker recovers and serves the request successfully.
-    std::thread::sleep(Duration::from_millis(700));
-    let (games, diags) = discover_with_timeouts_managed(
-        &manager,
-        vec![Box::new(StubbornProvider)],
-        &cached,
-        Duration::from_secs(5),
-        &cancel,
-    );
-    assert!(
-        games.iter().any(|g| g.unique_id == "s_1"),
-        "recovered worker returns games: {games:?}"
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("Stubborn") && d.contains("result=ok")),
-        "{diags:?}"
-    );
-    assert_eq!(
-        manager.spawned_count(),
-        1,
-        "recovery reuses the same worker"
-    );
-
-    // Shutdown: no new work accepted, no new threads spawned.
-    manager.shutdown();
-    assert!(manager.is_shutdown());
-    let (games, diags) = discover_with_timeouts_managed(
-        &manager,
-        vec![Box::new(StubbornProvider)],
-        &cached,
-        Duration::from_millis(60),
-        &cancel,
-    );
-    assert!(
-        games.iter().any(|g| g.unique_id == "s_1"),
-        "shutdown preserves cache: {games:?}"
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("Stubborn") && d.contains("result=shutdown")),
-        "{diags:?}"
-    );
-    assert_eq!(manager.spawned_count(), 1);
 }

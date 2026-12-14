@@ -33,11 +33,9 @@ pub async fn discover_games() -> Result<Vec<DetectedGame>, String> {
         .map_err(|err| err.to_string())
 }
 
-/// Cached library (`library.json`) for instant first paint at
-/// startup; the live `discover_games` scan replaces it in the
-/// background. Applies the same hidden/Spacewar filtering as the
-/// scan tail (the cache was written post-filter, so this is a
-/// belt-and-braces pass for hand-edited caches).
+/// Cached library (`library.json`) for instant first paint; the live
+/// `discover_games` scan replaces it in the background. Same
+/// hidden/Spacewar filtering as the scan tail (belt-and-braces).
 #[tauri::command]
 pub async fn get_cached_games() -> Result<Vec<DetectedGame>, String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -54,11 +52,9 @@ pub async fn get_cached_games() -> Result<Vec<DetectedGame>, String> {
 }
 
 /// Library visibility after discovery: only explicit user hides
-/// (`hidden.json`) and the Spacewar/480 system entry are excluded.
-/// A missing external metadata match NEVER removes a locally
-/// discovered game — the legacy GameIdentityGate/NotAGame cache
-/// verdicts are migrated away in `discover_games_sync` and are not
-/// consulted here (or anywhere) anymore.
+/// (`hidden.json`) and the Spacewar/480 entry are excluded. A missing
+/// metadata match NEVER removes a locally discovered game — legacy
+/// gate verdicts are migrated away in `discover_games_sync`.
 pub(crate) fn game_visible(game: &DetectedGame, hidden: &[String]) -> bool {
     let is_spacewar = game.steam_app_id.trim() == "480"
         || radial_core::naming::NameNormalizer::normalize(&game.name) == "spacewar";

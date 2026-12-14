@@ -245,3 +245,7 @@ mod tests;
 #[cfg(test)]
 #[path = "scan_panic_tests.rs"]
 mod panic_tests;
+
+#[cfg(test)]
+#[path = "scan_service_worker_tests.rs"]
+mod worker_tests;
