@@ -507,6 +507,25 @@ body::after {
 .cards-search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border: 0; border-radius: 50%; color: var(--text-muted); background: transparent; cursor: pointer; font-size: 16px; line-height: 1; }
 .cards-search-clear:hover { color: #fff; background: rgba(255,255,255,.08); }
 .cards-controls select { min-height: 38px; max-width: 190px; padding: 0 10px; border: 1px solid var(--border-subtle); border-radius: 999px; color: #e4e4eb; background: rgba(23,24,33,.85); font-size: 12.5px; }
+/* Themed dropdowns (dropdowns.js): native select popups are OS chrome
+   and cannot be styled, so the toolbar selects wear a custom button +
+   listbox in the same pill/surface/accent language as the toolbar. */
+.dd-wrap { position: relative; display: inline-flex; }
+.dd-wrap[hidden] { display: none; }
+.dd-wrap .dd-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; }
+.dd-btn { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; text-align: left; }
+.dd-btn .dd-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-chev { flex: none; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); opacity: .75; transition: transform .15s ease; }
+.dd-wrap.open .dd-chev { transform: rotate(225deg); }
+.dd-wrap.open .dd-btn { border-color: var(--accent-bright); box-shadow: 0 0 0 1px var(--accent-glow), 0 6px 18px rgba(0,0,0,.35); }
+.cards-controls .dd-btn { min-height: 38px; max-width: 190px; padding: 0 14px; border: 1px solid var(--border-subtle); border-radius: 999px; color: #e4e4eb; background: rgba(23,24,33,.85); font-size: 12.5px; }
+.collection-select.dd-btn { display: inline-flex; min-height: 44px; max-width: 200px; padding: 0 14px; border: 1px solid var(--border-subtle); border-radius: 9px; color: #f5f5f8; background: #171923; }
+.dd-list { position: absolute; top: calc(100% + 6px); left: 0; min-width: 100%; width: max-content; max-width: 280px; max-height: 288px; overflow-y: auto; margin: 0; padding: 6px; list-style: none; z-index: 80; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: linear-gradient(165deg, #1e212c, #13151d); box-shadow: 0 18px 44px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.03); scrollbar-width: thin; }
+.dd-list[hidden] { display: none; }
+.dd-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 9px; font-size: 13px; color: #d7dae3; cursor: pointer; white-space: nowrap; }
+.dd-item:hover, .dd-item:focus-visible { background: color-mix(in srgb, var(--accent) 16%, transparent); color: #fff; outline: none; }
+.dd-item.selected { background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 38%, #24131d), color-mix(in srgb, var(--accent) 18%, #17141e)); color: #fff; }
+.dd-item.selected::after { content: "✓"; flex: none; font-size: 12px; color: var(--accent-bright); }
 .cards-clear-btn { min-height: 38px; }
 .cards-count { color: var(--text-muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .cards-view { container-type: inline-size; width: 100%; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-color: rgba(207,211,226,.26) transparent; scrollbar-width: thin; }

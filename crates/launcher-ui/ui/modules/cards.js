@@ -5,6 +5,7 @@ import { artworkImageFailed, artworkImageLoaded, ensureArtwork } from "./card-ar
 import { launchGame } from "./navigation.js";
 import { showItemMenu } from "./modals.js";
 import { inTimeWindow as timeMatches } from "./card-filters.js";
+import "./dropdowns.js"; // themed dropdowns for the toolbar selects (side-effect init)
 
 // Cards View replaces ONLY the wheel stage. Selection lives in the
 // shared state (page/selected over `visibleGames`), so the existing
@@ -247,7 +248,7 @@ export function initCards(wheelHandlers) {
     if (cardsActivated) { applyFiltered({ preserve: false, render: true }); if (mode === "cards") renderCards(); }
   });
   document.addEventListener("keydown", (e) => {
-    if (mode !== "cards" || el("modalOverlay").style.display !== "none" || e.target.matches?.("input, select, textarea")) return;
+    if (mode !== "cards" || el("modalOverlay").style.display !== "none" || e.target.matches?.("input, select, textarea") || e.target.closest?.(".dd-wrap")) return;
     // Wheel-only shortcuts must not fire against the hidden wheel
     // (digits launch, Space/S spin, G/C/T drive the wheel stage).
     // W is intentionally NOT intercepted: Gaming Wrapped is an
