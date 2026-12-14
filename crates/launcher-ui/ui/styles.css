@@ -48,15 +48,18 @@ button { color: inherit; }
   pointer-events: none;
   opacity: 0;
   background-position: center;
-  background-size: cover;
-  filter: saturate(.95);
+  /* contain (owner direction 2026-12-14): the whole hero stays visible
+     instead of cover-cropping its edges off on wide screens. */
+  background-size: contain;
+  background-repeat: no-repeat;
+  filter: saturate(1.05);
   transition: opacity .28s ease;
 }
 .game-backdrop::after {
   position: absolute;
   inset: 0;
   content: "";
-  background: linear-gradient(90deg, rgba(8,9,15,.52), rgba(8,9,15,.62) 46%, rgba(8,9,15,.5)), linear-gradient(0deg, rgba(8,9,15,.82), transparent 46%, rgba(8,9,15,.42));
+  background: linear-gradient(90deg, rgba(8,9,15,.34), rgba(8,9,15,.46) 46%, rgba(8,9,15,.32)), linear-gradient(0deg, rgba(8,9,15,.58), transparent 55%, rgba(8,9,15,.26));
 }
 .ambient-glow { position: fixed; z-index: 0; pointer-events: none; filter: blur(48px); opacity: .4; }
 .ambient-glow-left { left: -12vw; top: 30vh; width: 32vw; height: 46vh; background: color-mix(in srgb, var(--accent) 32%, transparent); transform: rotate(-24deg); }

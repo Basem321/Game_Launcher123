@@ -73,15 +73,12 @@ export function renderDetails(setPageFn) {
   statsEl.innerHTML = stats.join("");
   statsEl.hidden = stats.length === 0;
   updateHero(game, { ...media, LocalHeroPath: localHeroPath });
+  // Accent stays on the theme value: the per-game dominant-color
+  // recolor was removed (owner direction 2026-12-14) because applying
+  // the base accent here and the game's accent asynchronously right
+  // after made every accent-gradient element (view switch, Play
+  // buttons, glows) visibly flash colors on each selection/hover.
   applyAccent(state.themeOverride?.accent || state.uiTheme.accent || state.activeWheel.accent || "#E11D48");
-  if (state.features.accent_per_game === true && state.uiTheme.adaptive !== false && media.DominantColor) {
-    const selectedId = game.UniqueId;
-    invoke("get_accent_for_game", { candidateHex: media.DominantColor })
-      .then((hex) => {
-        if (displayedDetailsGame()?.UniqueId === selectedId) applyAccent(hex);
-      })
-      .catch(() => {});
-  }
   requestMedia(game, false, {
     setPage: state.wheelHandlers?.setPage || setPageFn,
     renderWheel: () => renderWheel(state.wheelHandlers),

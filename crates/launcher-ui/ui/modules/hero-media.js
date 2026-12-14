@@ -65,7 +65,20 @@ export function setBackdrop(value) {
     layerB.style.opacity = "0";
     return;
   }
-  const apply = () => {
+  // Steam heroes arrive as 460x215 header.jpg thumbnails — stretched
+  // over a fullscreen backdrop they look blurry. Prefer the much
+  // larger library_hero.jpg rendition and fall back to the original
+  // URL when a game has no hero asset (404) so the backdrop survives.
+  const candidates = [url];
+  const steamHero = url.replace(/(\/steam\/apps\/\d+\/)header\.jpg([?#].*)?$/i, "$1library_hero.jpg$2");
+  if (steamHero !== url) candidates.unshift(steamHero);
+  const fail = () => {
+    if (request !== state.backdropRequest) return;
+    state.currentBackdropUrl = "";
+    layerA.style.opacity = "0";
+    layerB.style.opacity = "0";
+  };
+  const apply = (candidate, probe) => {
     // Ignore stale loads: a newer hover/selection already superseded this one.
     if (request !== state.backdropRequest) return;
     // Only genuinely wide artwork may become the backdrop; narrow/local
@@ -77,24 +90,25 @@ export function setBackdrop(value) {
     const front = state.activeBackdrop === "A" ? layerA : layerB;
     const next = state.activeBackdrop === "A" ? "B" : "A";
     const nextElement = next === "A" ? layerA : layerB;
-    const escaped = url.replace(/[\\"\n\r]/g, (ch) => `\\${ch}`);
-    nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.12), rgba(7,8,11,0.58)), url("${escaped}")`;
-    nextElement.style.opacity = "0.68";
+    const escaped = candidate.replace(/[\\"\n\r]/g, (ch) => `\\${ch}`);
+    nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.05), rgba(7,8,11,0.34)), url("${escaped}")`;
+    nextElement.style.opacity = "0.92";
     front.style.opacity = "0";
     state.activeBackdrop = next;
   };
-  const fail = () => {
-    if (request !== state.backdropRequest) return;
-    state.currentBackdropUrl = "";
-    layerA.style.opacity = "0";
-    layerB.style.opacity = "0";
-  };
   // Preload before crossfading so rapid hover sweeps never flash a broken
   // or half-decoded image; failures fall back to the dark background.
-  const probe = new Image();
-  probe.onload = apply;
-  probe.onerror = fail;
-  probe.src = url;
+  const tryCandidate = (index) => {
+    const probe = new Image();
+    probe.onload = () => apply(candidates[index], probe);
+    probe.onerror = () => {
+      if (request !== state.backdropRequest) return;
+      if (index + 1 < candidates.length) tryCandidate(index + 1);
+      else fail();
+    };
+    probe.src = candidates[index];
+  };
+  tryCandidate(0);
 }
 
 export function updateHero(game, media) {
