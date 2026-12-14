@@ -3,8 +3,8 @@
 //    async get_accent_for_game after applying the base accent — the
 //    double-apply flashed every accent-gradient element on selection.
 // 2) Backdrop upgrades Steam header.jpg to library_hero.jpg (with the
-//    original URL as fallback candidate), lightens the overlay, and
-//    the CSS layer uses contain so the whole hero stays visible.
+//    original URL as fallback candidate) and lightens the overlay;
+//    the CSS layer covers the whole background edge-to-edge.
 // Run: node --test tools/test-backdrop-accent.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -29,9 +29,9 @@ test("backdrop prefers the large Steam hero with fallback", () => {
   assert.ok(hero.includes("backgroundImage"), "hero background is still applied to a layer");
 });
 
-test("backdrop layer shows the whole image with a lighter overlay", () => {
+test("backdrop layer fills the whole background with a lighter overlay", () => {
   const block = css.slice(css.indexOf(".game-backdrop {"), css.indexOf(".ambient-glow {"));
-  assert.ok(block.includes("background-size: contain"), "backdrop must contain, not cover-crop");
-  assert.ok(block.includes("background-repeat: no-repeat"), "contained backdrop must not tile");
+  assert.ok(block.includes("background-size: cover"), "backdrop must cover the whole background");
+  assert.ok(block.includes("background-repeat: no-repeat"), "backdrop must not tile");
   assert.ok(!block.includes("rgba(8,9,15,.82)"), "old heavy bottom dim must be gone");
 });

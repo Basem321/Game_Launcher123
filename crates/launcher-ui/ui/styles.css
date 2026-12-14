@@ -48,9 +48,10 @@ button { color: inherit; }
   pointer-events: none;
   opacity: 0;
   background-position: center;
-  /* contain (owner direction 2026-12-14): the whole hero stays visible
-     instead of cover-cropping its edges off on wide screens. */
-  background-size: contain;
+  /* cover (owner direction 2026-12-14): the hero fills the whole
+     background edge-to-edge; sharpness comes from the library_hero
+     rendition selected in hero-media.js, not from letterboxing. */
+  background-size: cover;
   background-repeat: no-repeat;
   filter: saturate(1.05);
   transition: opacity .28s ease;
