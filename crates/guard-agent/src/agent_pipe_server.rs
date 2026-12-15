@@ -75,7 +75,7 @@ pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::
                 Ok(pipe) => pipe,
                 Err(e) => {
                     note_failure(&format!("pipe create failed: {e}"));
-                    if unsafe { WaitForSingleObject(stop_event, 1_000) }.0 == WAIT_OBJECT_0.0 {
+                    if unsafe { WaitForSingleObject(stop_event, 250) }.0 == WAIT_OBJECT_0.0 {
                         break;
                     }
                     continue;

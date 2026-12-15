@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
-    CloseHandle, LocalFree, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
+    CloseHandle, GetLastError, LocalFree, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
     INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
@@ -116,8 +116,9 @@ pub fn create_overlapped_pipe(
         let _ = LocalFree(Some(HLOCAL(psd.0)));
     }
     if handle == INVALID_HANDLE_VALUE {
+        let code = unsafe { GetLastError() };
         Err(format!(
-            "CreateNamedPipeW({pipe_name}) returned INVALID_HANDLE_VALUE"
+            "CreateNamedPipeW({pipe_name}) returned INVALID_HANDLE_VALUE (Win32 {code:?})"
         ))
     } else {
         Ok(handle)

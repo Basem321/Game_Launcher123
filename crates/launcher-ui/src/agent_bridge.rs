@@ -20,9 +20,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
-const AGENT_PIPE_TIMEOUT: Duration = Duration::from_secs(2);
+const AGENT_PIPE_TIMEOUT: Duration = Duration::from_secs(10);
 const PIPE_BUSY_MAX_RETRIES: usize = 3;
-const AGENT_SPAWN_RETRY_BUDGET: Duration = Duration::from_secs(15);
+const AGENT_SPAWN_RETRY_BUDGET: Duration = Duration::from_secs(30);
 const AGENT_SPAWN_POLL: Duration = Duration::from_millis(200);
 
 /// Sends a Guard request ONLY to `\\.\pipe\RadialGuardAgent` (never directly to `guard-service`).
