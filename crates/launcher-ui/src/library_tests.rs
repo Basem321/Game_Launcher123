@@ -165,6 +165,21 @@ fn legacy_identity_gate_entries_never_hide_discovered_games() {
         &visible_test_game("Spacewar", "steam_x", "0480"),
         &hidden
     ));
+    // The launcher's own binaries/shortcut must never surface as a game.
+    let mut own_shortcut = visible_test_game("Radial Launcher", "lnk_radial", "");
+    own_shortcut.exe_path = r"C:\Program Files\RadialGuard\launcher-ui.exe".to_owned();
+    own_shortcut.launch_target = own_shortcut.exe_path.clone();
+    assert!(!game_visible(&own_shortcut, &hidden));
+    let mut own_stage = visible_test_game("Radial Launcher", "manual_stage", "");
+    own_stage.exe_path = r"C:\Games\dist\stage\launcher-ui.exe".to_owned();
+    assert!(!game_visible(&own_stage, &hidden));
+    let mut own_agent = visible_test_game("RadialGuard Agent", "reg_agent", "");
+    own_agent.install_dir = r"C:\Program Files\RadialGuard".to_owned();
+    assert!(!game_visible(&own_agent, &hidden));
+    assert!(!game_visible(
+        &visible_test_game("RadialLauncher", "lnk_other", ""),
+        &hidden
+    ));
 
     // Unrelated provider failures survive the migration on disk.
     let reloaded = radial_media::failure_cache::MediaFailureCache::load(&path);

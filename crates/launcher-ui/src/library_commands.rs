@@ -51,14 +51,14 @@ pub async fn get_cached_games() -> Result<Vec<DetectedGame>, String> {
     .map_err(|err| err.to_string())?
 }
 
-/// Library visibility after discovery: only explicit user hides
-/// (`hidden.json`) and the Spacewar/480 entry are excluded. A missing
-/// metadata match NEVER removes a locally discovered game — legacy
-/// gate verdicts are migrated away in `discover_games_sync`.
+/// Library visibility after discovery: explicit (`hidden.json`) hides,
+/// Spacewar/480, and this launcher's own entries are excluded.
 pub(crate) fn game_visible(game: &DetectedGame, hidden: &[String]) -> bool {
     let is_spacewar = game.steam_app_id.trim() == "480"
         || radial_core::naming::NameNormalizer::normalize(&game.name) == "spacewar";
-    !is_spacewar && !contains_id(hidden, &game.unique_id)
+    !is_spacewar
+        && !library_wheel_helpers::is_own_launcher_entry(game)
+        && !contains_id(hidden, &game.unique_id)
 }
 
 /// One-time migration: strip legacy GameIdentityGate/NotAGame
