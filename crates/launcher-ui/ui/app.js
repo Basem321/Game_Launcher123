@@ -131,15 +131,6 @@ document.getElementById("dryRunProfile").addEventListener("change", async (e) =>
   }
   refreshGuardPanel();
 });
-document.getElementById("guardStopBtn").addEventListener("click", async () => {
-  sfx("button_confirm");
-  try {
-    await invoke("guard_stop", {});
-    sfx("guard_deactivate");
-    state.lastGuardActive = false;
-  } catch { sfx("guard_error"); }
-  refreshGuardPanel();
-});
 document.getElementById("fixBtn").addEventListener("click", () => openFixMatchModal(displayedDetailsGame()));
 document.getElementById("infoBtn").addEventListener("click", () => {
   const game = displayedDetailsGame();

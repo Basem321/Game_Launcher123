@@ -62,20 +62,22 @@ fn agent_pipe_error(err: &str) -> bool {
     err.starts_with("agent pipe")
 }
 fn agent_exe_candidates() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("guard-agent.exe"));
-        }
+    let local = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("guard-agent.exe")));
+    let installed = std::env::var_os("ProgramFiles").map(|dir| {
+        PathBuf::from(dir)
+            .join("RadialGuard")
+            .join("guard-agent.exe")
+    });
+    // A stage/build UI beside an installed service must spawn the installed
+    // agent: the service rejects agents outside its install directory and
+    // the agent is single-instance, so a stray stage agent would block it.
+    match (local, installed) {
+        (Some(local), Some(installed)) if local != installed => vec![installed, local],
+        (Some(local), Some(_)) => vec![local],
+        (local, installed) => local.into_iter().chain(installed).collect(),
     }
-    if let Some(program_files) = std::env::var_os("ProgramFiles") {
-        candidates.push(
-            PathBuf::from(program_files)
-                .join("RadialGuard")
-                .join("guard-agent.exe"),
-        );
-    }
-    candidates
 }
 fn try_spawn_agent() -> bool {
     let Some(candidate) = agent_exe_candidates().into_iter().find(|c| c.is_file()) else {

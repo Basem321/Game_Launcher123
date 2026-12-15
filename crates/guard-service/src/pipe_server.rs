@@ -9,6 +9,7 @@ use radial_ipc::{
     read_request_frame, write_frame, Request, Response, MAX_FRAME_BYTES, PIPE_NAME,
     PROTOCOL_VERSION,
 };
+use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -101,7 +102,7 @@ fn handle_client(
             &log_path,
             &format!("Rejected IPC client PID {client_pid}: {reason}"),
         );
-        let _ = write_frame(
+        finish_client(
             &mut stream,
             &Response::Error {
                 code: "UNAUTHORIZED_CLIENT".into(),
@@ -209,6 +210,14 @@ fn handle_client(
             break;
         }
     }
+}
+
+/// Writes the reply and waits (bounded by the stream timeout) for the client
+/// to read it and hang up: `DisconnectNamedPipe` discards unread pipe data.
+fn finish_client(stream: &mut OverlappedPipeStream, response: &Response) {
+    let _ = write_frame(stream, response);
+    let mut drain = [0u8; 64];
+    while matches!(stream.read(&mut drain), Ok(n) if n > 0) {}
 }
 
 fn request_requires_elevation(request: &radial_ipc::Request) -> bool {

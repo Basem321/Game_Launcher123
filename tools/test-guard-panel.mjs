@@ -22,10 +22,15 @@ test("panel HTML exposes Start beside Stop", () => {
   assert.ok(html.includes('id="guardStopBtn"'), "Stop Guard button must exist");
 });
 
-test("Start button invokes guard_start with a basename hint", () => {
-  assert.ok(panel.includes('invoke("guard_start"'), "panel must call guard_start");
+test("Start/Stop buttons invoke guard_start/guard_stop and refresh status", () => {
+  assert.ok(panel.includes('toggleGuard("guard_start"'), "panel must call guard_start");
+  assert.ok(panel.includes('toggleGuard("guard_stop"'), "panel must call guard_stop");
+  assert.ok(panel.includes("await refreshGuardPanel()"), "both actions refresh the Guard status");
+  assert.ok(panel.includes("Guard ${label} failed"), "failed toggles surface in panelSummary");
   assert.ok(panel.includes("manual-panel.exe"), "synthetic fallback hint must exist");
   assert.ok(panel.includes("guardStartHint"), "hint derivation must exist");
+  const app = readFileSync(new URL("../crates/launcher-ui/ui/app.js", import.meta.url), "utf8");
+  assert.ok(!app.includes('getElementById("guardStopBtn")'), "Stop Guard has one owner (guard-panel)");
 });
 
 test("buttons toggle by active state in interactive overview", () => {
@@ -36,6 +41,27 @@ test("buttons toggle by active state in interactive overview", () => {
 test("Start/Stop respect hidden despite sec-btn inline-flex display", () => {
   const css = readUi("styles.css");
   assert.ok(css.includes(".sec-btn[hidden]"), "hidden sec-btns must actually hide");
+});
+
+test("section tabs play a single click and never the scan loop", () => {
+  assert.ok(!panel.includes("guard_scan"), "Guard must not play the looping scan sound");
+  assert.ok(!panel.includes("startNamedLoop"), "Guard must not start named audio loops");
+  assert.ok(!panel.includes("stopNamedLoop"), "Guard must not manage named audio loops");
+  assert.ok(panel.includes('sfx("button_click")'), "Guard section switches use the click sound");
+  assert.ok(!panel.includes("panel_expand") && !panel.includes("panel_collapse"),
+    "Guard nav uses the click sound instead of panel transitions");
+  const openTabBody = panel.slice(panel.indexOf("export async function openTab"), panel.indexOf("let guardPanelSeq"));
+  assert.ok(openTabBody.includes('sfx("button_click")'), "Guard nav openTab plays the click sound");
+  assert.ok(openTabBody.includes('.guard-subtab') || panel.includes(".guard-subtab"),
+    "Guard nav hover coverage includes guard subtabs");
+});
+
+test("Guard nav pills and top tabs route through the click sound", () => {
+  const app = readFileSync(new URL("../crates/launcher-ui/ui/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes('getElementById("guardPill").addEventListener("click", () => openTab("guard"))'),
+    "Guard pill opens Guard via openTab (which plays button_click)");
+  assert.ok(panel.includes('.nav-tab, .guard-subtab, .guard-pill'),
+    "delegated hover covers Guard nav pills");
 });
 
 test("backend gates start on guard_controls but never stop", () => {

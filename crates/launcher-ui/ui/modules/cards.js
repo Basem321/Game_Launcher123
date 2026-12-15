@@ -1,4 +1,4 @@
-import { PAGE_SIZE, displayedDetailsGame, invoke, state } from "./state.js";
+import { PAGE_SIZE, displayedDetailsGame, invoke, sfx, state } from "./state.js";
 import { applyAutoCollection, isPinned, lastPlayedTime, playtimeMinutes } from "./collections.js";
 import { mediaFor } from "./hero-media.js";
 import { artworkImageFailed, artworkImageLoaded, ensureArtwork } from "./card-artwork.js";
@@ -163,14 +163,14 @@ function buildTile(game, idx) {
   const actions = h("div", "tile-actions", null); actions.append(play, menuBtn);
   const body = h("div", "tile-body", null); body.append(h("h3", null, game.Name || "Unknown game"), sub, meta, actions);
   tile.append(art, body);
-  tile.addEventListener("click", () => selectGame(game)); tile.addEventListener("focus", () => selectGame(game));
+  tile.addEventListener("click", () => { sfx("button_click"); selectGame(game); }); tile.addEventListener("focus", () => selectGame(game));
   // Hover/focus selects like the wheel's hover preview: standing on
   // a card shows that game on the right. The movement guard keeps
   // scroll-induced mouseenter (cursor stationary) from thrashing
   // the selection while the grid scrolls under the pointer.
-  tile.addEventListener("mouseenter", (e) => { if (e.movementX || e.movementY) selectGame(game); });
+  tile.addEventListener("mouseenter", (e) => { if (!e.movementX && !e.movementY) return; sfx("button_hover"); selectGame(game); });
   tile.addEventListener("contextmenu", (e) => { e.preventDefault(); selectGame(game); openMenu(game, e.clientX, e.clientY); });
-  tile.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tile) { e.preventDefault(); e.stopPropagation(); selectGame(game); } });
+  tile.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tile) { e.preventDefault(); e.stopPropagation(); sfx("button_click"); selectGame(game); } });
   return tile;
 }
 export function renderCards() {

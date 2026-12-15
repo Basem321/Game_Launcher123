@@ -80,25 +80,22 @@ function Invoke-Sc([string]$Arguments) {
     return @{ ExitCode = $proc.ExitCode; Output = $out }
 }
 
-function Stop-InstalledAgent {
-    $expectedPath = [System.IO.Path]::GetFullPath($agentExe)
-    $matches = @(Get-CimInstance Win32_Process -Filter "Name = 'guard-agent.exe'" -ErrorAction Stop |
-        Where-Object { $_.ExecutablePath -and ([System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $expectedPath) })
+# Stops every process with this image name, not just the installed path:
+# a stray dist\stage agent holds Local\RadialGuardAgentMutex and blocks the
+# installed agent, and a running launcher-ui locks its binary and its
+# single-instance mutex against the freshly installed app.
+function Stop-RunningProcesses([string]$name) {
+    $matches = @(Get-CimInstance Win32_Process -Filter "Name = '$name'" -ErrorAction Stop)
     foreach ($processInfo in $matches) {
-        $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($processInfo.ProcessId)" -ErrorAction Stop
-        if ($current -and $current.ExecutablePath -and
-            ([System.IO.Path]::GetFullPath($current.ExecutablePath) -ieq $expectedPath)) {
-            Stop-Process -Id $processInfo.ProcessId -Force -ErrorAction Stop
-        }
+        Stop-Process -Id $processInfo.ProcessId -Force -ErrorAction SilentlyContinue
     }
     $deadline = (Get-Date).AddSeconds(5)
     do {
-        $remaining = @(Get-CimInstance Win32_Process -Filter "Name = 'guard-agent.exe'" -ErrorAction Stop |
-            Where-Object { $_.ExecutablePath -and ([System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $expectedPath) })
+        $remaining = @(Get-CimInstance Win32_Process -Filter "Name = '$name'" -ErrorAction Stop)
         if ($remaining.Count -eq 0) { return ($matches.Count -gt 0) }
         Start-Sleep -Milliseconds 200
     } while ((Get-Date) -lt $deadline)
-    throw "Refusing upgrade: installed guard-agent is still running (PID $($remaining[0].ProcessId))."
+    throw "Refusing upgrade: $name is still running (PID $($remaining[0].ProcessId))."
 }
 
 $userSid = Resolve-AllowedUserSid
@@ -122,7 +119,8 @@ trap {
 
 # Stop existing installation cleanly before overwriting binaries
 $existingCli = Join-Path $installDir 'guard-cli.exe'
-$existingAgentWasRunning = Stop-InstalledAgent
+$existingAgentWasRunning = Stop-RunningProcesses 'guard-agent.exe'
+[void](Stop-RunningProcesses 'launcher-ui.exe')
 if ($existingSvc) {
     if ($existingSvc.Status -eq 'Running' -and (Test-Path $existingCli)) {
         $offOutput = & $existingCli off 2>&1

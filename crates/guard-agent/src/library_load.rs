@@ -78,13 +78,6 @@ pub(super) fn read_capped(path: &Path) -> Option<String> {
     Some(raw)
 }
 
-pub fn is_tauri_launcher_enabled() -> bool {
-    // Locked core flag (owner direction 2026-12-14): the Tauri UI is
-    // always the tray target, so `features.json` is no longer consulted
-    // for it — no user setting can point the tray at the retired UI.
-    true
-}
-
 pub fn is_game_guard_enabled() -> bool {
     let Some(dir) = launcher_data_dir() else {
         return false;

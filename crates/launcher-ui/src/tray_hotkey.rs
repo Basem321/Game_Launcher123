@@ -3,12 +3,15 @@
 
 use crate::agent_bridge::send_to_agent;
 use crate::features::FeaturesConfig;
+use crate::tray_icon::app_icon;
 use radial_ipc::{Request, Response};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::OnceLock;
 use tauri::Manager;
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
     MOD_SHIFT,
@@ -18,10 +21,10 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, LoadIconW, PostQuitMessage, RegisterClassW, SetForegroundWindow,
-    TrackPopupMenu, TranslateMessage, CW_USEDEFAULT, IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_APP, WM_COMMAND, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP,
-    WM_RBUTTONUP, WNDCLASSW,
+    GetCursorPos, GetMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassW,
+    SetForegroundWindow, TrackPopupMenu, TranslateMessage, CW_USEDEFAULT, MF_SEPARATOR, MF_STRING,
+    MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_APP, WM_COMMAND, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP,
+    WM_QUIT, WM_RBUTTONUP, WNDCLASSW,
 };
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -31,6 +34,8 @@ const ID_EXIT: usize = 1003;
 const HOTKEY_ID: i32 = 1;
 
 static APP_HANDLE: OnceLock<tauri::AppHandle> = OnceLock::new();
+static TRAY_THREAD_ID: AtomicU32 = AtomicU32::new(0);
+static EXITING: AtomicBool = AtomicBool::new(false);
 
 pub fn init(app: &tauri::AppHandle, features: &FeaturesConfig) {
     if !features.tray_single_instance && !features.hotkey_search {
@@ -75,6 +80,7 @@ pub fn init(app: &tauri::AppHandle, features: &FeaturesConfig) {
             return;
         };
 
+        TRAY_THREAD_ID.store(GetCurrentThreadId(), Ordering::Relaxed);
         if enable_tray {
             add_tray_icon(hwnd);
         }
@@ -152,6 +158,27 @@ fn exit_with_clean_guard() {
     }
 }
 
+/// Pipe calls can retry for up to 30s while an agent boots; never run them
+/// inside the tray WndProc or the message loop (and menu) freezes.
+fn spawn_guard_request(request: Request) {
+    std::thread::spawn(move || {
+        let _ = send_to_agent(request);
+    });
+}
+
+fn spawn_exit_with_clean_guard() {
+    if EXITING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let thread_id = TRAY_THREAD_ID.load(Ordering::Relaxed);
+    std::thread::spawn(move || {
+        exit_with_clean_guard();
+        unsafe {
+            let _ = PostThreadMessageW(thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    });
+}
+
 unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -175,13 +202,8 @@ unsafe extern "system" fn wnd_proc(
         WM_COMMAND => {
             match wparam.0 & 0xffff {
                 ID_OPEN => show_main_window(),
-                ID_GUARD_OFF => {
-                    let _ = send_to_agent(Request::Off);
-                }
-                ID_EXIT => {
-                    exit_with_clean_guard();
-                    PostQuitMessage(0);
-                }
+                ID_GUARD_OFF => spawn_guard_request(Request::Off),
+                ID_EXIT => spawn_exit_with_clean_guard(),
                 _ => {}
             }
             LRESULT(0)
@@ -222,7 +244,7 @@ unsafe fn add_tray_icon(hwnd: HWND) {
         uID: 1,
         uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
         uCallbackMessage: WM_TRAY,
-        hIcon: LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+        hIcon: app_icon(),
         ..Default::default()
     };
     let tip: Vec<u16> = "Radial Launcher".encode_utf16().collect();

@@ -20,6 +20,7 @@ mod settings_commands;
 mod shell_cli;
 mod sound_commands;
 mod tray_hotkey;
+mod tray_icon;
 mod ui_commands;
 mod voice_commands;
 

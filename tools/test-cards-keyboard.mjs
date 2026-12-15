@@ -234,3 +234,33 @@ test("wheel-only keys on a focused button keep native button behavior", () => {
   assert.equal(e.defaultPrevented, false, "buttons are excluded from interception");
   assert.equal(e.propagationStopped, false);
 });
+
+test("cards play hover and click sounds", () => {
+  const sounds = [];
+  const previousBridge = globalThis.RadialBridge;
+  globalThis.RadialBridge = {
+    invoke(name, args) {
+      if (name === "play_sound") sounds.push(args.event);
+      return Promise.resolve(undefined);
+    },
+  };
+  try {
+    cards.setDisplayMode("cards", { save: false });
+    const tiles = createdEls.filter((el) => el.className === "game-tile");
+    assert.ok(tiles.length >= 3, "tiles rendered for sound test");
+    const tile = tiles[tiles.length - 1];
+    (tile.listeners.mouseenter || []).forEach((fn) => fn({ movementX: 4, movementY: 3 }));
+    assert.ok(sounds.includes("button_hover"), "hovering a card plays button_hover");
+    (tile.listeners.click || []).forEach((fn) => fn({}));
+    assert.ok(sounds.includes("button_click"), "clicking a card plays button_click");
+    const src = readFileSync(
+      new URL("../crates/launcher-ui/ui/modules/cards.js", import.meta.url),
+      "utf8",
+    );
+    assert.ok(src.includes('sfx("button_hover")') && src.includes('sfx("button_click")'),
+      "cards.js wires both hover and click sounds");
+  } finally {
+    if (previousBridge === undefined) delete globalThis.RadialBridge;
+    else globalThis.RadialBridge = previousBridge;
+  }
+});

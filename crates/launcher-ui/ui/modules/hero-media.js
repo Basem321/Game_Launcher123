@@ -14,8 +14,8 @@ export function mediaFor(game) {
   return entry;
 }
 
-/// Named seamless loops (wheel spin, guard scan). The Rust audio worker keeps
-/// exactly one instance per id, so restarting replaces instead of stacking.
+/// Named seamless loops (wheel spin). The Rust audio worker keeps exactly one
+/// instance per id, so restarting replaces instead of stacking.
 export function startNamedLoop(id, event) {
   invoke("audio_loop_start", { loopId: id, event }).catch(() => {});
 }

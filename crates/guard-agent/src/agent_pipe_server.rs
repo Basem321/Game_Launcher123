@@ -1,4 +1,4 @@
-﻿//! Local user-session pipe: launcher clients go through the agent, which alone calls the service.
+//! Local user-session pipe: launcher clients go through the agent, which alone calls the service.
 
 use crate::detector::AgentStatus;
 use crate::pipe_client::send_request;
@@ -10,6 +10,7 @@ use radial_ipc::{
     read_request_frame, write_frame, Request, Response, AGENT_PIPE_NAME, MAX_FRAME_BYTES,
     PROTOCOL_VERSION,
 };
+use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -118,6 +119,15 @@ pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::
     })
 }
 
+/// Writes the reply, then waits (bounded by the stream timeout) for the
+/// client to read it and hang up. `DisconnectNamedPipe` discards unread
+/// pipe data, so disconnecting right after `write_frame` loses the response.
+fn finish_client(stream: &mut OverlappedPipeStream, response: &Response) {
+    let _ = write_frame(stream, response);
+    let mut drain = [0u8; 64];
+    while matches!(stream.read(&mut drain), Ok(n) if n > 0) {}
+}
+
 fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>, stop_event: HANDLE) {
     let Ok(mut stream) = OverlappedPipeStream::new(pipe, stop_event, PIPE_IO_TIMEOUT_MS) else {
         return;
@@ -139,14 +149,8 @@ fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>, stop_event: HAN
             Ok(()) => {
                 let request =
                     enforce_configured_profile(envelope.kind, &configured_profile(status));
-                let is_game_started = matches!(request, Request::GameStarted { .. });
                 match send_request(request) {
                     Ok(response) => {
-                        // BUG-045: close the UI only after the service
-                        // accepted the activation â€” never on a rejection.
-                        if is_game_started && matches!(response, Response::Ack { .. }) {
-                            crate::tray::close_owned_launcher_ui();
-                        }
                         refresh_agent_status(status, &response);
                         response
                     }
@@ -162,7 +166,7 @@ fn handle_client(pipe: HANDLE, status: &Arc<Mutex<AgentStatus>>, stop_event: HAN
             msg: format!("invalid IPC frame: {e}"),
         },
     };
-    let _ = write_frame(&mut stream, &response);
+    finish_client(&mut stream, &response);
 }
 
 fn configured_profile(status: &Arc<Mutex<AgentStatus>>) -> String {

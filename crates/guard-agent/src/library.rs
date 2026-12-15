@@ -11,8 +11,8 @@ use std::time::Duration;
 
 #[path = "library_load.rs"]
 mod load_impl;
+pub use load_impl::is_game_guard_enabled;
 use load_impl::read_capped;
-pub use load_impl::{is_game_guard_enabled, is_tauri_launcher_enabled};
 
 pub const DEFAULT_DETECT_DELAY: Duration = START_DEBOUNCE;
 pub const DEFAULT_RESTORE_DELAY: Duration = STOP_DEBOUNCE;

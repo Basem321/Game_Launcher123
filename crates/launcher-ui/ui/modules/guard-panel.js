@@ -1,6 +1,5 @@
 import { displayedDetailsGame, invoke, sfx, state } from "./state.js";
 import { escapeHtml } from "./theme.js";
-import { startNamedLoop, stopNamedLoop } from "./hero-media.js";
 import { cycleCollection, goBackWheel, openTimeline, openWrapped, setPage } from "./navigation.js";
 import { applyAutoCollection } from "./collections.js";
 
@@ -41,18 +40,31 @@ function guardStartHint() {
   const base = String(game?.ExePath || game?.LaunchTarget || "").split(/[\\/]/).pop() || "";
   return /\.exe$/i.test(base) ? base : "manual-panel.exe";
 }
-document.getElementById("guardStartBtn")?.addEventListener("click", async () => {
+async function toggleGuard(command, args, label, onSuccess) {
+  let failure = "";
+  try {
+    const response = await invoke(command, args);
+    if (response?.type === "Error") failure = `${response.code || "Guard error"}: ${response.msg || "The request was rejected."}`;
+    else onSuccess();
+  } catch (error) { failure = String(error); }
+  await refreshGuardPanel();
+  if (failure) {
+    guardErrorSound();
+    document.getElementById("panelSummary").textContent = `Guard ${label} failed: ${failure}`;
+  }
+}
+document.getElementById("guardStartBtn")?.addEventListener("click", () => {
   sfx("button_confirm");
   const profile = document.getElementById("dryRunProfile")?.value || "balanced";
-  try {
-    await invoke("guard_start", { exeHint: guardStartHint(), profile });
-    sfx("guard_activate");
-    state.lastGuardActive = true;
-  } catch (error) {
-    guardErrorSound();
-    document.getElementById("panelSummary").textContent = `Guard start failed: ${String(error)}`;
-  }
-  await refreshGuardPanel();
+  return toggleGuard("guard_start", { exeHint: guardStartHint(), profile }, "start", () => {
+    sfx("guard_activate"); state.lastGuardActive = true;
+  });
+});
+document.getElementById("guardStopBtn")?.addEventListener("click", () => {
+  sfx("button_confirm");
+  return toggleGuard("guard_stop", {}, "stop", () => {
+    sfx("guard_deactivate"); state.lastGuardActive = false;
+  });
 });
 
 export async function openTab(tab) {
@@ -60,18 +72,15 @@ export async function openTab(tab) {
   if (tab === "guard") tab = "overview";
   else if (tab === "dryrun") tab = "preview";
   else if (tab === "telemetry") tab = "network";
-  const previousTab = state.currentTab;
   state.currentTab = tab;
   document.querySelectorAll("[data-guard-section]").forEach((button) => {
     const active = button.dataset.guardSection === tab;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   });
-  if (previousTab !== tab) {
-    if (previousTab === "launcher" && tab !== "launcher") sfx("panel_expand");
-    else if (tab === "launcher") sfx("panel_collapse");
-    else sfx("navigation_switch");
-  }
+  // Every top-level and Guard nav click plays the one-shot click sound
+  // (never a loop), including re-clicking the already active section.
+  sfx("button_click");
   document.querySelectorAll(".nav-tab").forEach((button) => {
     const active = tab === "launcher" ? button.dataset.tab === "launcher" : button.dataset.tab === "guard";
     button.classList.toggle("active", active);
@@ -130,16 +139,7 @@ export async function refreshGuardPanel(tab = state.currentTab) {
     }
     const cmd = sect === "overview" ? "guard_status" : sect === "preview" ? "guard_dry_run" : "guard_metrics";
     const args = sect === "preview" ? { profile: profileSelect.value || "balanced" } : {};
-    // The dry-run is the real Guard scan: loop only while it is in flight.
-    if (sect === "preview") startNamedLoop("guard_scan", "guard_scan");
-    let response;
-    try {
-      response = await invoke(cmd, args);
-    } finally {
-      if (sect === "preview" && (isCurrent() || state.currentTab !== "preview")) {
-        stopNamedLoop("guard_scan", true);
-      }
-    }
+    const response = await invoke(cmd, args);
     if (!isCurrent()) return;
     out.textContent = JSON.stringify(response, null, 2);
     if (sect === "overview" && response?.type === "Status") {
@@ -285,7 +285,7 @@ document.querySelectorAll("[data-nav-action]").forEach((button) => button.addEve
 let lastHoverEl = null;
 document.addEventListener("pointerover", (event) => {
   const menuBtn = event.target.closest?.(".item-menu button");
-  const el = menuBtn || event.target.closest?.(".nav-tab, .sec-btn, .play-btn, .surprise-btn, .win-btn");
+  const el = menuBtn || event.target.closest?.(".nav-tab, .guard-subtab, .guard-pill, .sec-btn, .play-btn, .surprise-btn, .win-btn");
   if (el === lastHoverEl) return;
   lastHoverEl = el;
   if (el) sfx(menuBtn ? "menu_item_hover" : "button_hover");
