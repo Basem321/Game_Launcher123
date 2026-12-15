@@ -2,6 +2,8 @@ use radial_ipc::{read_frame, write_frame, Request, RequestEnvelope, Response, AG
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
 use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{
@@ -20,10 +22,73 @@ use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 const AGENT_PIPE_TIMEOUT: Duration = Duration::from_secs(2);
 const PIPE_BUSY_MAX_RETRIES: usize = 3;
+const AGENT_SPAWN_RETRY_BUDGET: Duration = Duration::from_secs(5);
+const AGENT_SPAWN_POLL: Duration = Duration::from_millis(200);
 
 /// Sends a Guard request ONLY to `\\.\pipe\RadialGuardAgent` (never directly to `guard-service`).
+///
+/// If the agent pipe is missing (agent not started yet — e.g. the user
+/// opened this launcher build directly without the tray/agent running),
+/// spawn `guard-agent.exe` from beside this executable (or the standard
+/// install dir) and retry until it comes up, so Start Guard works from
+/// inside the app without any external launch step. The agent is
+/// single-instance (its boot mutex), so a redundant spawn just exits.
 pub fn send_to_agent(req: Request) -> Result<Response, String> {
-    send_to_agent_with_pipe(AGENT_PIPE_NAME, req, AGENT_PIPE_TIMEOUT)
+    match send_to_agent_with_pipe(AGENT_PIPE_NAME, req.clone(), AGENT_PIPE_TIMEOUT) {
+        Ok(response) => Ok(response),
+        Err(err) if pipe_unavailable(&err) && try_spawn_agent() => {
+            let deadline = Instant::now() + AGENT_SPAWN_RETRY_BUDGET;
+            loop {
+                match send_to_agent_with_pipe(AGENT_PIPE_NAME, req.clone(), AGENT_PIPE_TIMEOUT) {
+                    Ok(response) => return Ok(response),
+                    Err(retry_err) => {
+                        if Instant::now() >= deadline {
+                            return Err(retry_err);
+                        }
+                        std::thread::sleep(AGENT_SPAWN_POLL);
+                    }
+                }
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn pipe_unavailable(err: &str) -> bool {
+    err.starts_with("agent pipe unavailable")
+}
+
+fn agent_exe_candidates() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("guard-agent.exe"));
+        }
+    }
+    if let Some(program_files) = std::env::var_os("ProgramFiles") {
+        candidates.push(
+            PathBuf::from(program_files)
+                .join("RadialGuard")
+                .join("guard-agent.exe"),
+        );
+    }
+    candidates
+}
+
+fn try_spawn_agent() -> bool {
+    for candidate in agent_exe_candidates() {
+        if candidate.is_file()
+            && Command::new(&candidate)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .is_ok()
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn send_to_agent_with_pipe(

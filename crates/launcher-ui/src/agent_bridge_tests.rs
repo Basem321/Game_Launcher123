@@ -25,6 +25,26 @@ fn missing_agent_pipe_fails_promptly() {
 }
 
 #[test]
+fn pipe_unavailable_detection_matches_missing_pipe_errors() {
+    assert!(super::pipe_unavailable(
+        "agent pipe unavailable: The system cannot find the file specified. (0x80070002)"
+    ));
+    assert!(super::pipe_unavailable("agent pipe unavailable: pipe busy"));
+    assert!(!super::pipe_unavailable("agent pipe timed out while busy"));
+    assert!(!super::pipe_unavailable("agent pipe read failed: x"));
+}
+
+#[test]
+fn agent_candidates_end_with_guard_agent_exe() {
+    for candidate in super::agent_exe_candidates() {
+        assert_eq!(
+            candidate.file_name().and_then(|n| n.to_str()),
+            Some("guard-agent.exe")
+        );
+    }
+}
+
+#[test]
 fn stalled_agent_pipe_times_out_within_budget() {
     let pipe_name = format!(r"\\.\pipe\RadialGuardTimeoutTest_{}", std::process::id());
     let wide: Vec<u16> = OsStr::new(&pipe_name)

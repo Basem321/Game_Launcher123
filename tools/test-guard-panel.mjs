@@ -33,6 +33,11 @@ test("buttons toggle by active state in interactive overview", () => {
   assert.ok(panel.includes("stopBtn.hidden = !active"), "Stop hidden while idle");
 });
 
+test("Start/Stop respect hidden despite sec-btn inline-flex display", () => {
+  const css = readUi("styles.css");
+  assert.ok(css.includes(".sec-btn[hidden]"), "hidden sec-btns must actually hide");
+});
+
 test("backend gates start on guard_controls but never stop", () => {
   const start = commands.slice(commands.indexOf("pub async fn guard_start"));
   const startBody = start.slice(0, start.indexOf("\n}\n") + 3);
