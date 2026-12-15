@@ -73,7 +73,8 @@ pub fn spawn(stop: Arc<AtomicBool>, status: Arc<Mutex<AgentStatus>>) -> thread::
                 MAX_FRAME_BYTES as u32,
             ) {
                 Ok(pipe) => pipe,
-                Err(_) => {
+                Err(e) => {
+                    note_failure(&format!("pipe create failed: {e}"));
                     if unsafe { WaitForSingleObject(stop_event, 1_000) }.0 == WAIT_OBJECT_0.0 {
                         break;
                     }

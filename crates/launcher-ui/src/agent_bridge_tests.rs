@@ -25,13 +25,16 @@ fn missing_agent_pipe_fails_promptly() {
 }
 
 #[test]
-fn pipe_unavailable_detection_matches_missing_pipe_errors() {
-    assert!(super::pipe_unavailable(
+fn agent_pipe_errors_are_retryable_after_spawn() {
+    assert!(super::agent_pipe_error(
         "agent pipe unavailable: The system cannot find the file specified. (0x80070002)"
     ));
-    assert!(super::pipe_unavailable("agent pipe unavailable: pipe busy"));
-    assert!(!super::pipe_unavailable("agent pipe timed out while busy"));
-    assert!(!super::pipe_unavailable("agent pipe read failed: x"));
+    assert!(super::agent_pipe_error("agent pipe unavailable: pipe busy"));
+    assert!(super::agent_pipe_error(
+        "agent pipe read failed: pipe I/O failed: No process is on the other end of the pipe. (0x800700E9)"
+    ));
+    assert!(super::agent_pipe_error("agent pipe write failed: x"));
+    assert!(!super::agent_pipe_error("unrelated error"));
 }
 
 #[test]

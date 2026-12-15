@@ -22,21 +22,25 @@ use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 const AGENT_PIPE_TIMEOUT: Duration = Duration::from_secs(2);
 const PIPE_BUSY_MAX_RETRIES: usize = 3;
-const AGENT_SPAWN_RETRY_BUDGET: Duration = Duration::from_secs(5);
+const AGENT_SPAWN_RETRY_BUDGET: Duration = Duration::from_secs(15);
 const AGENT_SPAWN_POLL: Duration = Duration::from_millis(200);
 
 /// Sends a Guard request ONLY to `\\.\pipe\RadialGuardAgent` (never directly to `guard-service`).
-///
-/// If the agent pipe is missing (agent not started yet — e.g. the user
-/// opened this launcher build directly without the tray/agent running),
-/// spawn `guard-agent.exe` from beside this executable (or the standard
-/// install dir) and retry until it comes up, so Start Guard works from
-/// inside the app without any external launch step. The agent is
-/// single-instance (its boot mutex), so a redundant spawn just exits.
+/// If the agent is not running yet, spawn `guard-agent.exe` (beside this
+/// executable, else the install dir) and retry until it comes up, so Start
+/// Guard works from inside the app. The agent is single-instance (boot
+/// mutex), so a redundant spawn just exits.
 pub fn send_to_agent(req: Request) -> Result<Response, String> {
     match send_to_agent_with_pipe(AGENT_PIPE_NAME, req.clone(), AGENT_PIPE_TIMEOUT) {
         Ok(response) => Ok(response),
-        Err(err) if pipe_unavailable(&err) && try_spawn_agent() => {
+        Err(err) if agent_pipe_error(&err) => {
+            // Pipe missing or broken while the agent boots/restarts:
+            // spawn if needed and retry until the deadline. Only a
+            // missing pipe with nothing to spawn fails immediately.
+            let spawned = try_spawn_agent();
+            if !spawned && err.starts_with("agent pipe unavailable") {
+                return Err(err);
+            }
             let deadline = Instant::now() + AGENT_SPAWN_RETRY_BUDGET;
             loop {
                 match send_to_agent_with_pipe(AGENT_PIPE_NAME, req.clone(), AGENT_PIPE_TIMEOUT) {
@@ -54,10 +58,9 @@ pub fn send_to_agent(req: Request) -> Result<Response, String> {
     }
 }
 
-fn pipe_unavailable(err: &str) -> bool {
-    err.starts_with("agent pipe unavailable")
+fn agent_pipe_error(err: &str) -> bool {
+    err.starts_with("agent pipe")
 }
-
 fn agent_exe_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -74,23 +77,17 @@ fn agent_exe_candidates() -> Vec<PathBuf> {
     }
     candidates
 }
-
 fn try_spawn_agent() -> bool {
-    for candidate in agent_exe_candidates() {
-        if candidate.is_file()
-            && Command::new(&candidate)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .is_ok()
-        {
-            return true;
-        }
-    }
-    false
+    let Some(candidate) = agent_exe_candidates().into_iter().find(|c| c.is_file()) else {
+        return false;
+    };
+    Command::new(&candidate)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
 }
-
 fn send_to_agent_with_pipe(
     pipe_name: &str,
     req: Request,
