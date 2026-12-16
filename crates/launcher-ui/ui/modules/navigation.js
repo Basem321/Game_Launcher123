@@ -41,6 +41,36 @@ export function setPage(next) {
   renderDetails(setPage);
 }
 
+const gameKey = (game) => String(game?.UniqueId || game?.Name || "");
+
+/// Restore the wheel's own ordering after Cards View mutated the shared
+/// `visibleGames`/page/selection (Cards filters and sort must never leak
+/// into wheel mode). The game currently shown in the details panel stays
+/// selected by identity; otherwise indices are clamped into range.
+export function restoreWheelSelection(handlers) {
+  if (!handlers) return;
+  const keep = state.visibleGames[state.page * PAGE_SIZE + (state.hoveredIndex ?? state.selected)];
+  const keepId = keep ? gameKey(keep) : "";
+  // Synthetic wheels (Timeline/Random/Wrapped) preserve their intentional
+  // item order; regular collections use the wheel's pinned-first sort.
+  state.visibleGames = state.activeWheel?.synthetic ? [...state.wheelItems] : sortedGames();
+  const idx = keepId ? state.visibleGames.findIndex((game) => gameKey(game) === keepId) : -1;
+  if (idx >= 0) {
+    state.page = Math.floor(idx / PAGE_SIZE);
+    state.selected = idx % PAGE_SIZE;
+  } else {
+    const pages = Math.max(1, Math.ceil(state.visibleGames.length / PAGE_SIZE));
+    state.page = Math.min(state.page, pages - 1);
+    const pageLength = Math.max(0, Math.min(PAGE_SIZE, state.visibleGames.length - state.page * PAGE_SIZE));
+    state.selected = pageLength ? Math.min(state.selected, pageLength - 1) : 0;
+  }
+  state.hoveredIndex = null;
+  state.hoveredFranchise = null;
+  state.lastHovered = state.selected;
+  handlers.renderWheel();
+  handlers.renderDetails();
+}
+
 export async function launchSelected() {
   // Launches the currently displayed game (hover preview or keyboard
   // selection); slice clicks commit selection first, so behavior for

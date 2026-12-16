@@ -1,6 +1,6 @@
-import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state, trimSessionCaches } from "./state.js";
+import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state, trimSessionCaches, wheelInteractionEnabled } from "./state.js";
 import { applyAccent, escapeHtml, toMediaUrl, updateCenterHub, updateStatusBar, wedgeBounds, wrapSliceLabel } from "./theme.js";
-import { formatPlaytime, lastPlayedTime } from "./collections.js";
+import { formatPlaytime, formatPlaytimeCompact, lastPlayedTime } from "./collections.js";
 import { heroBackdropUrl, mediaFor, requestMedia, setBackdrop, updateHero, wheelCoverUrl } from "./hero-media.js";
 import { renderFranchisePopouts } from "./wheel-franchise.js";
 import { itemIcon, requestGameIcon } from "./wheel_icons.js";
@@ -112,7 +112,7 @@ export function renderWheel(handlers) {
   const redraw = () => renderWheel(handlers);
   // Single hover path for mouseenter + pointermove angle hit-test (immune to stale enter/leave after async redraws).
   const applyHover = (i) => {
-    if (state.hoveredIndex === i) return;
+    if (!wheelInteractionEnabled() || state.hoveredIndex === i) return;
     const items = currentPageGames();
     const game = items[i];
     if (!game) return;
@@ -208,14 +208,14 @@ export function renderWheel(handlers) {
       label.appendChild(span);
     });
     group.appendChild(label);
-    const played = formatPlaytime(game);
+    const played = formatPlaytimeCompact(game);
     if (played && count <= 6) {
       const time = document.createElementNS("http://www.w3.org/2000/svg", "text");
       time.setAttribute("class", "slice-playtime");
       time.setAttribute("x", x.toFixed(1));
       time.setAttribute("y", (y + (iconUrl && !hasImage ? 29 : 13)).toFixed(1));
       time.setAttribute("clip-path", `url(#${clipId})`);
-      time.textContent = played.replace(" h played", "h");
+      time.textContent = played;
       group.appendChild(time);
     }
 
@@ -234,6 +234,8 @@ export function renderWheel(handlers) {
     });
     group.addEventListener("mouseenter", () => applyHover(i));
     group.addEventListener("mouseleave", () => {
+      // Mid-spin pointer geometry does not match the rotating wheel.
+      if (!wheelInteractionEnabled()) return;
       if (state.hoveredIndex === i) {
         // Leaving the slice settles it as the committed selection (hover
         // itself stays preview-only): the wheel keeps showing the last
@@ -247,8 +249,9 @@ export function renderWheel(handlers) {
       }
     });
     group.addEventListener("click", () => {
-      // Clicking commits the hovered slice (existing activation behavior:
-      // the clicked game launches) without hover itself ever committing.
+      // Clicking commits the hovered slice and launches it; mid-spin
+      // clicks are ignored because hit-testing ignores the rotation.
+      if (!wheelInteractionEnabled()) return;
       state.selected = i;
       state.hoveredIndex = null;
       handlers.launchSelected();
@@ -268,7 +271,7 @@ export function renderWheel(handlers) {
     wheelSvg.addEventListener("pointermove", (event) => {
       const items = currentPageGames();
       const rect = wheelSvg.getBoundingClientRect();
-      if (!items.length || !rect.width) return;
+      if (!wheelInteractionEnabled() || !items.length || !rect.width) return;
       const dx = event.clientX - (rect.left + rect.width / 2); const dy = event.clientY - (rect.top + rect.height / 2);
       if (dx * dx + dy * dy < 4) return;
       const deg = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;

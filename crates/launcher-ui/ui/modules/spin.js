@@ -21,8 +21,10 @@ function cubicBezierEase(x) {
   return 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t;
 }
 
-let spinInProgress = false;
-
+// BUG-116: the caller (surpriseMe via spinToRandom) owns
+// state.spinInProgress from before its backend call, so rapid
+// activations cannot double-enter here. The flag is shared with
+// wheel-render.js, which suppresses pointer commits while it is set.
 function animateWheel(target, durationSeconds, handlers) {
   const list = currentPageGames();
   if (list.length <= 1) {
@@ -30,11 +32,11 @@ function animateWheel(target, durationSeconds, handlers) {
     state.hoveredIndex = null;
     renderWheel(handlers);
     renderDetails(handlers.setPage);
-    spinInProgress = false;
+    state.spinInProgress = false;
     return Promise.resolve();
   }
-  // BUG-116: the caller (surpriseMe) owns spinInProgress from before
-  // its backend call, so rapid activations cannot double-enter here.
+  // BUG-116: the caller (surpriseMe) owns state.spinInProgress from
+  // before its backend call, so rapid activations cannot double-enter here.
   const selectionAtSpinStart = state.selected;
   const pageAtSpinStart = state.page;
   const step = 360 / list.length;
@@ -51,7 +53,7 @@ function animateWheel(target, durationSeconds, handlers) {
   // Spin audio follows the genuine rotation only: one onset transient, one
   // loop instance whose playback rate tracks angular velocity, a tick per
   // real sector crossing (rate-limited), then loop fade-out + stop + snap.
-  spinInProgress = true;
+  state.spinInProgress = true;
   sfx(duration < 1.8 ? "wheel_fast_spin" : "wheel_spin_start");
   let rafId = 0;
   if (!reducedMotion && duration > 0) {
@@ -111,7 +113,7 @@ function animateWheel(target, durationSeconds, handlers) {
       renderWheel(handlers);
       renderDetails(handlers.setPage);
     } finally {
-      spinInProgress = false;
+      state.spinInProgress = false;
       resolve();
     }
   }, duration * 1000 + 30));
@@ -119,8 +121,8 @@ function animateWheel(target, durationSeconds, handlers) {
 
 
 export async function spinToRandom(list, handlers, forcedTarget = null) {
-  if (spinInProgress || (forcedTarget == null && list.length <= 1)) return;
-  spinInProgress = true;
+  if (state.spinInProgress || (forcedTarget == null && list.length <= 1)) return;
+  state.spinInProgress = true;
   try {
     const target = forcedTarget != null && forcedTarget < list.length
       ? forcedTarget
@@ -129,6 +131,6 @@ export async function spinToRandom(list, handlers, forcedTarget = null) {
       .catch(() => ({ targetSlice: target, totalDurationSeconds: 3.2 }));
     await animateWheel(plan.targetSlice, plan.totalDurationSeconds || 3.2, handlers);
   } finally {
-    spinInProgress = false;
+    state.spinInProgress = false;
   }
 }

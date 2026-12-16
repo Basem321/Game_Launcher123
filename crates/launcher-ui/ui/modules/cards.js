@@ -2,7 +2,7 @@ import { PAGE_SIZE, displayedDetailsGame, invoke, sfx, state } from "./state.js"
 import { applyAutoCollection, isPinned, lastPlayedTime, playtimeMinutes } from "./collections.js";
 import { mediaFor } from "./hero-media.js";
 import { artworkImageFailed, artworkImageLoaded, ensureArtwork } from "./card-artwork.js";
-import { launchGame } from "./navigation.js";
+import { launchGame, restoreWheelSelection } from "./navigation.js";
 import { showItemMenu } from "./modals.js";
 import { inTimeWindow as timeMatches } from "./card-filters.js";
 import "./dropdowns.js"; // themed dropdowns for the toolbar selects (side-effect init)
@@ -10,7 +10,7 @@ import "./dropdowns.js"; // themed dropdowns for the toolbar selects (side-effec
 // Cards View replaces ONLY the wheel stage. Selection lives in the
 // shared state (page/selected over `visibleGames`), so the existing
 // right-side details panel and trusted launch path serve both modes.
-let handlers = null, mode = "wheel", cardsActivated = false, userSwitchedMode = false, lastSig = "";
+let handlers = null, mode = "wheel", userSwitchedMode = false, lastSig = "";
 const filters = { query: "", sort: "recent", time: "all" };
 const el = (id) => document.getElementById(id);
 const norm = (v) => String(v ?? "").toLowerCase();
@@ -204,9 +204,13 @@ function persistMode(next) {
     invoke("set_launcher_settings", { settings: state.prefs }).catch(() => {});
   }
 }
+// Leaving Cards View must restore the wheel's own list and ordering.
+// Cards filtering/sorting mutates the shared visibleGames/page/selected,
+// so without this the wheel would keep the card order (and any active
+// card filter) after switching back. The game currently shown in the
+// details panel stays selected by identity (navigation.js).
 export function setDisplayMode(next, { save = true } = {}) {
   mode = next === "cards" ? "cards" : "wheel";
-  if (mode === "cards") cardsActivated = true;
   document.body.classList.toggle("cards-mode", mode === "cards");
   el("cardsView").hidden = mode !== "cards"; el("cardsControls").hidden = mode !== "cards";
   for (const btn of document.querySelectorAll("[data-view-mode]")) {
@@ -214,13 +218,14 @@ export function setDisplayMode(next, { save = true } = {}) {
   }
   if (save) { userSwitchedMode = true; persistMode(mode); }
   if (mode === "cards") { applyFiltered({ preserve: true, render: true }); renderCards(); }
-  else if (handlers) { handlers.renderWheel(); handlers.renderDetails(); }
+  else restoreWheelSelection(handlers);
 }
 function clearFilters() {
   Object.assign(filters, { query: "", sort: "recent", time: "all" });
   el("cardSearch").value = ""; el("cardSearchClear").hidden = true; el("cardSort").value = "recent"; el("cardTime").value = "all";
+  if (mode !== "cards") return;
   applyFiltered({ preserve: true, render: true });
-  if (mode === "cards") renderCards();
+  renderCards();
 }
 function signature() {
   return [mode, state.games.length, state.wheelItems?.length || 0, state.collectionCursor, state.pinnedIds.length, Object.keys(state.mediaCache).length,
@@ -233,7 +238,7 @@ export function initCards(wheelHandlers) {
   handlers = wheelHandlers;
   document.querySelectorAll("[data-view-mode]").forEach((b) => b.addEventListener("click", () => setDisplayMode(b.dataset.viewMode)));
   let timer = null;
-  const refilter = () => { applyFiltered({ preserve: true, render: true }); if (mode === "cards") renderCards(); };
+  const refilter = () => { if (mode !== "cards") return; applyFiltered({ preserve: true, render: true }); renderCards(); };
   el("cardSearch").addEventListener("input", (e) => {
     el("cardSearchClear").hidden = !e.target.value; clearTimeout(timer);
     timer = setTimeout(() => { filters.query = e.target.value.trim(); refilter(); }, 120);
@@ -245,7 +250,7 @@ export function initCards(wheelHandlers) {
   el("cardsEmptyClear").addEventListener("click", clearFilters);
   el("collectionSelect").addEventListener("change", (e) => {
     applyAutoCollection(Number(e.target.value), handlers.setPage);
-    if (cardsActivated) { applyFiltered({ preserve: false, render: true }); if (mode === "cards") renderCards(); }
+    if (mode === "cards") { applyFiltered({ preserve: false, render: true }); renderCards(); }
   });
   document.addEventListener("keydown", (e) => {
     if (mode !== "cards" || el("modalOverlay").style.display !== "none" || e.target.matches?.("input, select, textarea") || e.target.closest?.(".dd-wrap")) return;
@@ -271,6 +276,13 @@ export function initCards(wheelHandlers) {
     try { registerFirstSeen(); } catch { /* retried next tick */ } try { syncCollectionSelect(); } catch { /* retried next tick */ }
     if (!userSwitchedMode && state.prefs?.displayMode && norm(state.prefs.displayMode) !== mode) setDisplayMode(state.prefs.displayMode, { save: false });
     const sig = signature();
-    if (sig !== lastSig) { lastSig = sig; if (cardsActivated) { applyFiltered({ preserve: true, render: false }); if (mode === "cards") renderCards(); } }
+    if (sig !== lastSig) {
+      lastSig = sig;
+      // Cards filtering is applied ONLY while Cards View is active:
+      // in wheel mode the wheel owns visibleGames, ordering and
+      // selection, and background media resolutions must not reshuffle
+      // them mid-hover or mid-spin.
+      if (mode === "cards") { applyFiltered({ preserve: true, render: false }); renderCards(); }
+    }
   }, 600);
 }

@@ -39,6 +39,13 @@ export function formatPlaytime(game) {
   return hours >= 1 ? `${hours.toFixed(1)}h played` : `${Math.round(minutes)}m played`;
 }
 
+/// Compact wheel-slice label (`12.5h` / `45m`): drops the ` played`
+/// suffix only. Cards keep the full `formatPlaytime` wording.
+export function formatPlaytimeCompact(game) {
+  const text = formatPlaytime(game);
+  return text ? text.replace(/ played$/, "") : "";
+}
+
 export function sortGameList(items, chronological = state.sortChronological) {
   return [...items].sort((a, b) => {
     const pinDiff = Number(isPinned(b)) - Number(isPinned(a));

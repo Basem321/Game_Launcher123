@@ -1,6 +1,5 @@
-import { dom, invoke, state } from "./state.js";
+import { dom, invoke, sfx, state, wheelInteractionEnabled } from "./state.js";
 import { gameIconPath } from "./hero-media.js";
-import { sfx } from "./state.js";
 import { renderDetails } from "./wheel-render.js";
 
 function childIconUrl(child) {
@@ -72,6 +71,7 @@ export function renderFranchisePopouts(list, handlers) {
     title.textContent = child.Name || child.Label || "Franchise game";
     group.appendChild(title);
     group.addEventListener("mouseenter", () => {
+      if (!wheelInteractionEnabled()) return;
       if (state.hoveredFranchise?.child !== child) {
         state.hoveredFranchise = { parent, child };
         sfx("menu_item_hover");

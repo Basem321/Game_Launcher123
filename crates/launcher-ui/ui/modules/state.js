@@ -29,6 +29,10 @@ export const state = {
   hoveredIndex: null,
   hoveredFranchise: null,
   lastHovered: -1,
+  // True from the moment a spin is requested until it settles. Wheel
+  // pointer hover/click commits are suppressed meanwhile (the CSS
+  // rotation is not reflected in hit-test geometry).
+  spinInProgress: false,
   backdropRequest: 0,
   preloadedHeroes: new Set(),
   libraryUpdatedAt: null,
@@ -122,4 +126,12 @@ export function selectedDetailsGame() {
 export function displayedDetailsGame() {
   const parent = currentPageGames()[state.hoveredIndex ?? state.selected];
   return parent && state.hoveredFranchise?.parent === parent ? state.hoveredFranchise.child : parent;
+}
+
+/// Pointer hover/leave/click commits are meaningless while the wheel
+/// is rotating: hit-testing uses the unrotated slice angles, so a
+/// mid-spin hover would preview (and a mouseleave would commit) the
+/// wrong slice, defeating the spin's landing check.
+export function wheelInteractionEnabled() {
+  return !state.spinInProgress;
 }
