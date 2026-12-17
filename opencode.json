@@ -1,0 +1,30 @@
+{
+  "mcp": {
+    "servers": {
+      "context7": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp"
+      },
+      "github": {
+        "type": "remote",
+        "url": "https://api.githubcopilot.com/mcp/readonly",
+        "headers": {
+          "X-MCP-Readonly": "true",
+          "X-MCP-Toolsets": "repos,issues,pull_requests,security_advisories"
+        }
+      },
+      "playwright": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@playwright/mcp@0.0.87",
+          "--browser",
+          "msedge",
+          "--isolated",
+          "--headless"
+        ]
+      }
+    }
+  }
+}
