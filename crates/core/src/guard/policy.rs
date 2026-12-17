@@ -282,3 +282,7 @@ impl PolicyEngine {
 #[cfg(test)]
 #[path = "policy_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "policy_plan_tests.rs"]
+mod plan_tests;
