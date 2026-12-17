@@ -6,12 +6,13 @@ use crate::failure_cache::{MediaFailureCache, MediaFailureKind};
 use crate::models::{
     CachedResolution, HttpTransport, MediaCredentials, MediaResult, OverrideEntry,
 };
-use crate::sources::igdb::{resolve_igdb, IgdbClientState};
+use crate::sources::endpoints::ProviderEndpoints;
+use crate::sources::igdb::{resolve_igdb_with_endpoints, IgdbClientState};
 use crate::sources::local::build_local_fallback;
 use crate::sources::proxy::resolve_proxy;
-use crate::sources::sgdb::resolve_sgdb;
-use crate::sources::steam::resolve_steam;
-use crate::sources::wikipedia::resolve_wikipedia;
+use crate::sources::sgdb::resolve_sgdb_with_endpoints;
+use crate::sources::steam::resolve_steam_with_endpoints;
+use crate::sources::wikipedia::resolve_wikipedia_with_endpoints;
 use crate::sources::SourceOutcome;
 use crate::time::{format_iso_utc_ms, Clock};
 use radial_core::naming::NameCandidateGenerator;
@@ -38,6 +39,7 @@ pub struct MediaResolver<'a> {
     pub pending_failure_records: Vec<(String, String, MediaFailureKind)>,
     pub overrides: HashMap<String, OverrideEntry>,
     pub resolutions: HashMap<String, CachedResolution>,
+    pub(crate) endpoints: ProviderEndpoints,
 }
 
 impl<'a> MediaResolver<'a> {
@@ -64,6 +66,7 @@ impl<'a> MediaResolver<'a> {
             pending_failure_records: Vec::new(),
             overrides,
             resolutions,
+            endpoints: ProviderEndpoints::default(),
         }
     }
 
@@ -83,39 +86,6 @@ impl<'a> MediaResolver<'a> {
         if self.cache.len() != before {
             let _ = save_media_cache(&self.paths.cache_file, &self.cache);
         }
-    }
-
-    pub fn on_rescan_game(&mut self, unique_id: &str, cache_key: &str) {
-        self.cache.remove(cache_key);
-        self.failures.clear_for_game(unique_id);
-        let _ = save_media_cache(&self.paths.cache_file, &self.cache);
-        let uid = unique_id.to_owned();
-        let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
-            cache.clear_for_game(&uid);
-            Ok(())
-        });
-    }
-
-    pub fn on_fix_match(
-        &mut self,
-        unique_id: &str,
-        app_id: &str,
-        display_name: &str,
-        cache_key: &str,
-    ) -> bool {
-        if !set_steam_override(&mut self.overrides, unique_id, app_id, display_name) {
-            return false;
-        }
-        self.cache.remove(cache_key);
-        self.failures.clear_for_game(unique_id);
-        let _ = save_overrides(&self.paths.overrides_file, &self.overrides);
-        let _ = save_media_cache(&self.paths.cache_file, &self.cache);
-        let uid = unique_id.to_owned();
-        let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
-            cache.clear_for_game(&uid);
-            Ok(())
-        });
-        true
     }
 
     pub fn resolve(
@@ -152,20 +122,24 @@ impl<'a> MediaResolver<'a> {
         };
 
         // 1. Steam (keyless)
+        let endpoints = self.endpoints.clone();
+        let transport = self.transport;
         self.run_source(unique_id, effective_name, "Steam", &mut merged, |_, _| {
-            resolve_steam(
+            resolve_steam_with_endpoints(
                 effective_name,
                 effective_app_id,
                 &candidates,
-                self.transport,
+                transport,
+                &endpoints,
             )
         });
 
         // 2. Media Proxy (optional, before IGDB per contract)
         if !merged.has_image() || !merged.has_video() {
-            let proxy_url = self.creds.media_proxy_url.clone();
-            let proxy_token = self.creds.media_proxy_token.clone();
-            let transport = self.transport;
+            let (proxy_url, proxy_token) = (
+                self.creds.media_proxy_url.clone(),
+                self.creds.media_proxy_token.clone(),
+            );
             self.run_source(unique_id, effective_name, "Proxy", &mut merged, |_, _| {
                 resolve_proxy(
                     effective_name,
@@ -179,14 +153,15 @@ impl<'a> MediaResolver<'a> {
 
         // 3. IGDB
         if !merged.has_image() || !merged.has_video() {
-            let igdb_ov = ov.as_ref().map(|o| o.igdb_game_id.clone());
-            let creds = self.creds.clone();
-            let clock = self.clock;
-            let sleep_fn = self.sleep_fn;
-            let transport = self.transport;
+            let (igdb_ov, creds, clock, sleep_fn) = (
+                ov.as_ref().map(|o| o.igdb_game_id.clone()),
+                self.creds.clone(),
+                self.clock,
+                self.sleep_fn,
+            );
             let mut igdb_state = std::mem::take(&mut self.igdb_state);
             self.run_source(unique_id, effective_name, "IGDB", &mut merged, |_, _| {
-                resolve_igdb(
+                resolve_igdb_with_endpoints(
                     effective_name,
                     igdb_ov.as_deref(),
                     &candidates,
@@ -195,6 +170,7 @@ impl<'a> MediaResolver<'a> {
                     clock,
                     sleep_fn,
                     transport,
+                    &endpoints,
                 )
             });
             self.igdb_state = igdb_state;
@@ -202,21 +178,23 @@ impl<'a> MediaResolver<'a> {
 
         // 4. SteamGridDB
         if !merged.has_image() {
-            let sgdb_ov = ov.as_ref().map(|o| o.steam_grid_db_game_id.clone());
-            let key = self.creds.steam_grid_db_api_key.clone();
-            let transport = self.transport;
+            let (sgdb_ov, key) = (
+                ov.as_ref().map(|o| o.steam_grid_db_game_id.clone()),
+                self.creds.steam_grid_db_api_key.clone(),
+            );
             self.run_source(
                 unique_id,
                 effective_name,
                 "SteamGridDB",
                 &mut merged,
                 |_, _| {
-                    resolve_sgdb(
+                    resolve_sgdb_with_endpoints(
                         effective_name,
                         sgdb_ov.as_deref(),
                         &key,
                         &candidates,
                         transport,
+                        &endpoints,
                     )
                 },
             );
@@ -224,13 +202,19 @@ impl<'a> MediaResolver<'a> {
 
         // 5. Wikipedia
         if !merged.has_image() {
-            let transport = self.transport;
             self.run_source(
                 unique_id,
                 effective_name,
                 "Wikipedia",
                 &mut merged,
-                |_, _| resolve_wikipedia(effective_name, &candidates, transport),
+                |_, _| {
+                    resolve_wikipedia_with_endpoints(
+                        effective_name,
+                        &candidates,
+                        transport,
+                        &endpoints,
+                    )
+                },
             );
         }
 

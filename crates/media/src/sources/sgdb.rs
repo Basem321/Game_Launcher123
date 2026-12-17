@@ -1,3 +1,4 @@
+use super::endpoints::ProviderEndpoints;
 use super::{classify_http_status, is_title_match, url_encode, SourceOutcome};
 use crate::failure_cache::MediaFailureKind;
 use crate::models::{GameMediaImageCandidate, HttpTransport, MediaResult};
@@ -11,6 +12,24 @@ pub fn resolve_sgdb(
     candidates: &[NameCandidate],
     transport: &dyn HttpTransport,
 ) -> SourceOutcome {
+    resolve_sgdb_with_endpoints(
+        raw_name,
+        override_id,
+        api_key,
+        candidates,
+        transport,
+        &ProviderEndpoints::default(),
+    )
+}
+
+pub(crate) fn resolve_sgdb_with_endpoints(
+    raw_name: &str,
+    override_id: Option<&str>,
+    api_key: &str,
+    candidates: &[NameCandidate],
+    transport: &dyn HttpTransport,
+    endpoints: &ProviderEndpoints,
+) -> SourceOutcome {
     let key = api_key.trim();
     if key.is_empty() {
         return SourceOutcome::Skipped {
@@ -19,6 +38,7 @@ pub fn resolve_sgdb(
     }
     let auth = format!("Bearer {key}");
     let headers = [("Authorization", auth.as_str())];
+    let api_base = endpoints.sgdb_api_base.trim_end_matches('/');
 
     // BUG-075: override ids are interpolated into the API path — only
     // numeric ids are honored; anything else falls back to search
@@ -31,7 +51,7 @@ pub fn resolve_sgdb(
     let game_id = if let Some(id) = numeric_override {
         id
     } else {
-        match search_sgdb_game(candidates, &headers, transport) {
+        match search_sgdb_game(api_base, candidates, &headers, transport) {
             Ok(Some(id)) => id,
             Ok(None) => {
                 return SourceOutcome::Failed {
@@ -43,7 +63,7 @@ pub fn resolve_sgdb(
         }
     };
 
-    let hero_url = format!("https://www.steamgriddb.com/api/v2/heroes/game/{game_id}");
+    let hero_url = format!("{api_base}/api/v2/heroes/game/{game_id}");
     let resp = match transport.get(&hero_url, &headers) {
         Ok(r) => r,
         Err(e) => {
@@ -74,7 +94,12 @@ pub fn resolve_sgdb(
     let mut ranked: Vec<GameMediaImageCandidate> = data
         .iter()
         .filter_map(|item| {
-            let url = item.get("url").and_then(Value::as_str)?.to_owned();
+            let url = item
+                .get("url")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?
+                .to_owned();
             // BUG-075: clamp before narrowing casts; area compared in i64.
             let width = item
                 .get("width")
@@ -133,6 +158,7 @@ pub fn resolve_sgdb(
 }
 
 fn search_sgdb_game(
+    api_base: &str,
     candidates: &[NameCandidate],
     headers: &[(&str, &str)],
     transport: &dyn HttpTransport,
@@ -141,7 +167,7 @@ fn search_sgdb_game(
     let mut first_failure: Option<(MediaFailureKind, String)> = None;
     for candidate in candidates.iter().take(6) {
         let url = format!(
-            "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
+            "{api_base}/api/v2/search/autocomplete/{}",
             url_encode(&candidate.name)
         );
         let resp = match transport.get(&url, headers) {

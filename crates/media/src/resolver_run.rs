@@ -1,6 +1,45 @@
 use super::*;
 
 impl<'a> MediaResolver<'a> {
+    #[cfg(test)]
+    pub(crate) fn with_endpoints(mut self, endpoints: ProviderEndpoints) -> Self {
+        self.endpoints = endpoints;
+        self
+    }
+
+    pub fn on_rescan_game(&mut self, unique_id: &str, cache_key: &str) {
+        self.cache.remove(cache_key);
+        self.failures.clear_for_game(unique_id);
+        let _ = save_media_cache(&self.paths.cache_file, &self.cache);
+        let uid = unique_id.to_owned();
+        let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
+            cache.clear_for_game(&uid);
+            Ok(())
+        });
+    }
+
+    pub fn on_fix_match(
+        &mut self,
+        unique_id: &str,
+        app_id: &str,
+        display_name: &str,
+        cache_key: &str,
+    ) -> bool {
+        if !set_steam_override(&mut self.overrides, unique_id, app_id, display_name) {
+            return false;
+        }
+        self.cache.remove(cache_key);
+        self.failures.clear_for_game(unique_id);
+        let _ = save_overrides(&self.paths.overrides_file, &self.overrides);
+        let _ = save_media_cache(&self.paths.cache_file, &self.cache);
+        let uid = unique_id.to_owned();
+        let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
+            cache.clear_for_game(&uid);
+            Ok(())
+        });
+        true
+    }
+
     pub(super) fn run_source<F>(
         &mut self,
         unique_id: &str,

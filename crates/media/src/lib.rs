@@ -5,6 +5,13 @@ pub mod resolver;
 pub mod sources;
 pub mod time;
 
+#[cfg(test)]
+mod api_client_resolver_tests;
+#[cfg(test)]
+mod api_client_support;
+#[cfg(test)]
+mod api_client_tests;
+
 #[path = "Secrets.rs"]
 pub mod secrets;
 

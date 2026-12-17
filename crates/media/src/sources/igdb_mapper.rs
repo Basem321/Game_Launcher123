@@ -1,7 +1,19 @@
 use crate::models::{GameMediaImageCandidate, MediaResult};
 use serde_json::Value;
 
-pub(super) fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult {
+fn is_valid_igdb_image_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+pub(super) fn map_igdb_game(
+    entry: &Value,
+    fallback_title: &str,
+    igdb_image_base: &str,
+) -> MediaResult {
+    let image_base = igdb_image_base.trim_end_matches('/');
     let mut media = MediaResult {
         title: entry
             .get("name")
@@ -41,13 +53,9 @@ pub(super) fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult 
                 if let Some(img_id) = item.get("image_id").and_then(Value::as_str) {
                     // BUG-074: image ids are interpolated into a URL —
                     // only IGDB id characters are accepted.
-                    if !img_id.is_empty()
-                        && img_id
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                    {
+                    if is_valid_igdb_image_id(img_id) {
                         urls.push(format!(
-                            "https://images.igdb.com/igdb/image/upload/t_1080p/{img_id}.jpg"
+                            "{image_base}/igdb/image/upload/t_1080p/{img_id}.jpg"
                         ));
                     }
                 }
@@ -58,12 +66,12 @@ pub(super) fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult 
         .get("cover")
         .and_then(|c| c.get("image_id"))
         .and_then(Value::as_str)
+        .filter(|id| is_valid_igdb_image_id(id))
     {
-        media.cover_url =
-            format!("https://images.igdb.com/igdb/image/upload/t_cover_big/{cover_id}.jpg");
+        media.cover_url = format!("{image_base}/igdb/image/upload/t_cover_big/{cover_id}.jpg");
         if urls.is_empty() {
             urls.push(format!(
-                "https://images.igdb.com/igdb/image/upload/t_1080p/{cover_id}.jpg"
+                "{image_base}/igdb/image/upload/t_1080p/{cover_id}.jpg"
             ));
         }
     }
@@ -85,7 +93,12 @@ pub(super) fn map_igdb_game(entry: &Value, fallback_title: &str) -> MediaResult 
 
     if let Some(videos) = entry.get("videos").and_then(Value::as_array) {
         for v in videos.iter().take(3) {
-            if let Some(vid) = v.get("video_id").and_then(Value::as_str) {
+            if let Some(vid) = v
+                .get("video_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 media.video_ids.push(vid.to_owned());
             }
         }

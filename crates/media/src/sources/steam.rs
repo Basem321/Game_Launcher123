@@ -1,3 +1,4 @@
+use super::endpoints::ProviderEndpoints;
 use super::{classify_http_status, is_title_match, url_encode, SourceOutcome};
 use crate::failure_cache::MediaFailureKind;
 use crate::models::{GameMediaImageCandidate, HttpTransport, MediaResult};
@@ -10,6 +11,22 @@ pub fn resolve_steam(
     candidates: &[NameCandidate],
     transport: &dyn HttpTransport,
 ) -> SourceOutcome {
+    resolve_steam_with_endpoints(
+        raw_name,
+        known_app_id,
+        candidates,
+        transport,
+        &ProviderEndpoints::default(),
+    )
+}
+
+pub(crate) fn resolve_steam_with_endpoints(
+    raw_name: &str,
+    known_app_id: Option<&str>,
+    candidates: &[NameCandidate],
+    transport: &dyn HttpTransport,
+    endpoints: &ProviderEndpoints,
+) -> SourceOutcome {
     // BUG-063: a usable numeric known id (480 excluded numerically,
     // so "0480" cannot slip through) is tried first; a NotFound there
     // falls through to title search instead of poisoning the source.
@@ -19,7 +36,7 @@ pub fn resolve_steam(
         .filter(|id| *id > 0 && *id != 480)
         .map(|id| id.to_string());
     if let Some(app_id) = known_numeric.as_deref() {
-        match fetch_app_details(app_id, raw_name, transport) {
+        match fetch_app_details(app_id, raw_name, transport, endpoints) {
             found @ SourceOutcome::Found(_) => return found,
             SourceOutcome::Failed {
                 kind: MediaFailureKind::NotFound,
@@ -46,7 +63,8 @@ pub fn resolve_steam(
             continue;
         }
         let url = format!(
-            "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
+            "{}/api/storesearch/?term={}&l=english&cc=US",
+            endpoints.steam_store_base.trim_end_matches('/'),
             url_encode(&candidate.name)
         );
         let resp = match transport.get(&url, &[]) {
@@ -82,7 +100,9 @@ pub fn resolve_steam(
                         .map(|n| n.to_string())
                         .or_else(|| v.as_str().map(str::to_owned))
                 })
-                .filter(|id| id != "480" && !id.is_empty())
+                .and_then(|id| id.trim().parse::<u64>().ok())
+                .filter(|id| *id > 0 && *id != 480)
+                .map(|id| id.to_string())
             else {
                 continue;
             };
@@ -90,7 +110,7 @@ pub fn resolve_steam(
                 continue;
             };
             if is_title_match(&candidate.name, store_name, candidate.reduced) {
-                return fetch_app_details(&app_id, raw_name, transport);
+                return fetch_app_details(&app_id, raw_name, transport, endpoints);
             }
         }
     }
@@ -101,9 +121,15 @@ pub fn resolve_steam(
     })
 }
 
-fn fetch_app_details(app_id: &str, raw_name: &str, transport: &dyn HttpTransport) -> SourceOutcome {
+fn fetch_app_details(
+    app_id: &str,
+    raw_name: &str,
+    transport: &dyn HttpTransport,
+    endpoints: &ProviderEndpoints,
+) -> SourceOutcome {
     let url = format!(
-        "https://store.steampowered.com/api/appdetails?appids={}&l=english",
+        "{}/api/appdetails?appids={}&l=english",
+        endpoints.steam_store_base.trim_end_matches('/'),
         url_encode(app_id)
     );
     let resp = match transport.get(&url, &[]) {
@@ -177,18 +203,26 @@ fn fetch_app_details(app_id: &str, raw_name: &str, transport: &dyn HttpTransport
     // fallback source). The verified header_image is the image; the
     // fabricated hero stays only as a background *candidate* below,
     // and no fabricated logo is emitted at all.
-    let hero_candidate_url =
-        format!("https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/library_hero.jpg");
+    let hero_candidate_url = format!(
+        "{}/steam/apps/{app_id}/library_hero.jpg",
+        endpoints.steam_cdn_base.trim_end_matches('/')
+    );
     let video_url = data
         .get("movies")
         .and_then(Value::as_array)
         .and_then(|m| m.first())
         .and_then(|mv| {
-            mv.get("hls_h264").and_then(Value::as_str).or_else(|| {
-                mv.get("mp4")
-                    .and_then(|mp| mp.get("max"))
-                    .and_then(Value::as_str)
-            })
+            mv.get("hls_h264")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    mv.get("mp4")
+                        .and_then(|mp| mp.get("max"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                })
         })
         .unwrap_or("")
         .to_owned();

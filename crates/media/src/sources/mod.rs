@@ -1,3 +1,4 @@
+pub(crate) mod endpoints;
 pub mod igdb;
 pub mod local;
 pub mod proxy;

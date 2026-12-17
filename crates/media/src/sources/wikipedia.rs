@@ -1,3 +1,4 @@
+use super::endpoints::ProviderEndpoints;
 use super::{classify_http_status, title_similarity, url_encode, SourceOutcome};
 use crate::failure_cache::MediaFailureKind;
 use crate::models::{HttpTransport, MediaResult};
@@ -11,12 +12,27 @@ pub fn resolve_wikipedia(
     candidates: &[NameCandidate],
     transport: &dyn HttpTransport,
 ) -> SourceOutcome {
+    resolve_wikipedia_with_endpoints(
+        raw_name,
+        candidates,
+        transport,
+        &ProviderEndpoints::default(),
+    )
+}
+
+pub(crate) fn resolve_wikipedia_with_endpoints(
+    raw_name: &str,
+    candidates: &[NameCandidate],
+    transport: &dyn HttpTransport,
+    endpoints: &ProviderEndpoints,
+) -> SourceOutcome {
     // BUG-077: first transient failure is remembered; later candidates
     // still get their chance.
+    let api_base = endpoints.wikipedia_api_base.trim_end_matches('/');
     let mut first_failure: Option<SourceOutcome> = None;
     for candidate in candidates.iter().take(4) {
         let slug = url_encode(&candidate.name.replace(' ', "_"));
-        let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{slug}");
+        let url = format!("{api_base}/api/rest_v1/page/summary/{slug}");
         let resp = match transport.get(&url, &[]) {
             Ok(r) => r,
             Err(e) => {

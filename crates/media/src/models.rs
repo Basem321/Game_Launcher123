@@ -241,7 +241,7 @@ fn retry_after_secs(resp: &ureq::Response) -> Option<u64> {
         .and_then(|v| v.trim().parse::<u64>().ok())
 }
 
-fn map_ureq(res: Result<ureq::Response, ureq::Error>) -> Result<HttpResponse, String> {
+pub(crate) fn map_ureq(res: Result<ureq::Response, ureq::Error>) -> Result<HttpResponse, String> {
     // BUG-060: body read errors (oversize >10MiB, truncated reads)
     // surface as Err — previously swallowed as an empty body with the
     // original status, which sources then cached as NotFound.

@@ -1,9 +1,10 @@
-﻿#[path = "igdb_mapper.rs"]
+#[path = "igdb_mapper.rs"]
 mod igdb_mapper;
 #[path = "igdb_state.rs"]
 mod igdb_state;
 pub use igdb_state::IgdbClientState;
 
+use super::endpoints::ProviderEndpoints;
 use super::{classify_http_status, is_title_match, url_encode, SourceOutcome};
 use crate::failure_cache::MediaFailureKind;
 use crate::models::{HttpResponse, HttpTransport, MediaCredentials};
@@ -23,13 +24,39 @@ pub fn resolve_igdb(
     sleep_fn: &dyn Fn(i64),
     transport: &dyn HttpTransport,
 ) -> SourceOutcome {
+    resolve_igdb_with_endpoints(
+        raw_name,
+        override_id,
+        candidates,
+        creds,
+        state,
+        clock,
+        sleep_fn,
+        transport,
+        &ProviderEndpoints::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_igdb_with_endpoints(
+    raw_name: &str,
+    override_id: Option<&str>,
+    candidates: &[NameCandidate],
+    creds: &MediaCredentials,
+    state: &mut IgdbClientState,
+    clock: &dyn Clock,
+    sleep_fn: &dyn Fn(i64),
+    transport: &dyn HttpTransport,
+    endpoints: &ProviderEndpoints,
+) -> SourceOutcome {
     if creds.igdb_client_id.trim().is_empty() || creds.igdb_client_secret.trim().is_empty() {
         return SourceOutcome::Skipped {
             reason: String::from("skipped: missing key"),
         };
     }
 
-    let mut token = match state.ensure_token(
+    let mut token = match state.ensure_token_at(
+        &endpoints.twitch_oauth_url,
         &creds.igdb_client_id,
         &creds.igdb_client_secret,
         clock,
@@ -47,7 +74,7 @@ pub fn resolve_igdb(
             // BUG-062: the override path gets the same 401-refresh
             // treatment as the candidate path.
             let resp = match post_games_with_refresh(
-                state, &query, creds, &mut token, clock, sleep_fn, transport,
+                state, &query, creds, &mut token, clock, sleep_fn, transport, endpoints,
             ) {
                 Ok(r) => r,
                 Err((kind, reason)) => return SourceOutcome::Failed { kind, reason },
@@ -58,7 +85,7 @@ pub fn resolve_igdb(
             }
             if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&resp.body) {
                 if let Some(first) = arr.first() {
-                    let mut media = map_igdb_game(first, raw_name);
+                    let mut media = map_igdb_game(first, raw_name, &endpoints.igdb_image_base);
                     media.igdb_game_id = num_id.to_string();
                     media.igdb_lookup_result = format!("manual override id {num_id}");
                     return SourceOutcome::Found(media);
@@ -78,7 +105,7 @@ pub fn resolve_igdb(
             "search \"{escaped}\";\nfields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id;\nwhere version_parent = null;\nlimit 5;"
         );
         let resp = match post_games_with_refresh(
-            state, &query, creds, &mut token, clock, sleep_fn, transport,
+            state, &query, creds, &mut token, clock, sleep_fn, transport, endpoints,
         ) {
             Ok(r) => r,
             Err((kind, reason)) => {
@@ -108,7 +135,7 @@ pub fn resolve_igdb(
             .max_by_key(|(score, _)| *score)
             .map(|(_, entry)| entry)
         {
-            let mut media = map_igdb_game(best, raw_name);
+            let mut media = map_igdb_game(best, raw_name, &endpoints.igdb_image_base);
             media.igdb_lookup_result = format!("matched with '{}'", candidate.name);
             return SourceOutcome::Found(media);
         }
@@ -135,9 +162,11 @@ fn post_games_with_refresh(
     clock: &dyn Clock,
     sleep_fn: &dyn Fn(i64),
     transport: &dyn HttpTransport,
+    endpoints: &ProviderEndpoints,
 ) -> Result<HttpResponse, (MediaFailureKind, String)> {
+    let games_url = format!("{}/v4/games", endpoints.igdb_api_base.trim_end_matches('/'));
     let resp = state.post_with_rate_limit(
-        "https://api.igdb.com/v4/games",
+        &games_url,
         query,
         &creds.igdb_client_id,
         token,
@@ -149,7 +178,8 @@ fn post_games_with_refresh(
         return Ok(resp);
     }
     state.invalidate_token();
-    let fresh = state.ensure_token(
+    let fresh = state.ensure_token_at(
+        &endpoints.twitch_oauth_url,
         &creds.igdb_client_id,
         &creds.igdb_client_secret,
         clock,
@@ -157,7 +187,7 @@ fn post_games_with_refresh(
     )?;
     *token = fresh;
     match state.post_with_rate_limit(
-        "https://api.igdb.com/v4/games",
+        &games_url,
         query,
         &creds.igdb_client_id,
         token,

@@ -31,6 +31,23 @@ impl IgdbClientState {
         clock: &dyn Clock,
         transport: &dyn HttpTransport,
     ) -> Result<String, (MediaFailureKind, String)> {
+        self.ensure_token_at(
+            "https://id.twitch.tv/oauth2/token",
+            client_id,
+            client_secret,
+            clock,
+            transport,
+        )
+    }
+
+    pub(crate) fn ensure_token_at(
+        &mut self,
+        oauth_url: &str,
+        client_id: &str,
+        client_secret: &str,
+        clock: &dyn Clock,
+        transport: &dyn HttpTransport,
+    ) -> Result<String, (MediaFailureKind, String)> {
         let id = client_id.trim();
         let sec = client_secret.trim();
         let now = clock.now_unix_ms();
@@ -50,7 +67,7 @@ impl IgdbClientState {
         );
         let resp = transport
             .post(
-                "https://id.twitch.tv/oauth2/token",
+                oauth_url,
                 &[("Content-Type", "application/x-www-form-urlencoded")],
                 &body,
             )
