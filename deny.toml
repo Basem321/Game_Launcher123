@@ -1,0 +1,79 @@
+# cargo-deny configuration — initial reviewed policy (2026-12-16).
+#
+# Generated from the `cargo deny init` template, then curated by inspecting
+# every license expression in the resolved graph (494 packages, via
+# `cargo metadata`). Nothing is blanket-approved:
+# - Only permissive licenses actually present in the graph are allowed.
+# - LGPL-2.1-or-later (r-efi's OR-branch) and 0BSD/MIT-0 (redundant
+#   OR-branches) are deliberately NOT allowed; those crates pass through
+#   their MIT/Apache-2.0 branches.
+# - MPL-2.0 (cssparser/html5ever/servo stack via Tauri) is file-scoped weak
+#   copyleft, allowed explicitly; GPL/AGPL/LGPL are denied.
+# - Unicode-3.0 (ICU + unicode-ident) and CDLA-Permissive-2.0 (webpki-roots)
+#   are permissive data/code licenses required by the url/TLS stack.
+# - Advisory IDs are intentionally NOT ignored. Phase 2 dependency
+#   remediation updated serde_json to 1.0.157 (RUSTSEC-2026-0649/-0650/
+#   -0659), serde/serde_core/serde_derive to 1.0.230, and
+#   pin-project-lite to 0.2.19 (all formerly yanked). The only remaining
+#   `cargo audit` warning is the unmaintained chrono 0.4.45 entry that
+#   exists solely as an optional dependency of serde_with in Cargo.lock;
+#   it is absent from every resolved Cargo feature graph (`cargo tree -i
+#   chrono --target all -e features` is empty) and chrono was removed
+#   from launcher-ui's direct dependencies. It must remain visible, not
+#   ignored; `cargo deny check` passes against the default advisory
+#   policy.
+
+[graph]
+# No target restriction: macOS/Linux-only transitive crates are checked too
+# (slightly stricter than the shipped Windows-only binary requires).
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+ignore = []
+
+[licenses]
+# cargo-deny 0.22 removed the `default`/`unlicensed`/`copyleft` keys
+# (EmbarkStudios/cargo-deny#611): deny-by-default is built in — any license
+# not in `allow` below is rejected, including copyleft and unlicensed crates.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unlicense",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+exceptions = []
+
+[licenses.private]
+# Workspace crates are unpublished and mostly carry no license field;
+# do not license-check our own code.
+ignore = true
+
+[bans]
+# Multiple versions surface as warnings (27 duplicates at adoption time);
+# review and prune deliberately — no blanket skips.
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+allow-workspace = false
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

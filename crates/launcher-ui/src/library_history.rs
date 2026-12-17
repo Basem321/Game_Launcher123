@@ -39,6 +39,11 @@ pub(super) fn record_launch_history(unique_id: &str) {
     });
 }
 
+fn local_year_month() -> String {
+    let st = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!("{:04}-{:02}", st.wYear, st.wMonth)
+}
+
 pub(super) fn record_group_launch(label: &str) {
     let label = label.trim();
     let Some(groups_dir) = dirs::document_dir().map(|path| path.join("Game Groups")) else {
@@ -48,7 +53,7 @@ pub(super) fn record_group_launch(label: &str) {
         return;
     }
     let path = groups_dir.join("_launches.json");
-    let month = chrono::Local::now().format("%Y-%m").to_string();
+    let month = local_year_month();
     let label_owned = label.to_owned();
     // BUG-090: locked atomic update instead of unlocked read-overwrite.
     let _ = crate::json_store::update_json_object(&path, |obj| {
@@ -94,5 +99,20 @@ pub(super) fn update_group_launch_log(root: &mut serde_json::Value, label: &str,
             .and_then(serde_json::Value::as_f64)
             .unwrap_or(0.0);
         months.insert(month.to_owned(), serde_json::json!(count + 1.0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::local_year_month;
+
+    #[test]
+    fn local_year_month_formats_yyyy_mm() {
+        let ym = local_year_month();
+        let bytes = ym.as_bytes();
+        assert_eq!(bytes.len(), 7);
+        assert_eq!(bytes[4], b'-');
+        assert!(bytes[..4].iter().all(|b| b.is_ascii_digit()));
+        assert!(bytes[5..].iter().all(|b| b.is_ascii_digit()));
     }
 }
