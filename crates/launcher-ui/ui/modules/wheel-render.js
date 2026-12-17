@@ -258,6 +258,7 @@ export function renderWheel(handlers) {
     });
     group.addEventListener("contextmenu", (event) => {
       event.preventDefault();
+      if (!wheelInteractionEnabled()) return;
       state.selected = i;
       state.hoveredIndex = null;
       redraw();
@@ -281,6 +282,7 @@ export function renderWheel(handlers) {
   if (!wheelSvg.dataset.hoverLeaveBound) {
     wheelSvg.dataset.hoverLeaveBound = "1";
     wheelSvg.addEventListener("mouseleave", () => {
+      if (!wheelInteractionEnabled()) return;
       if (state.hoveredIndex !== null) {
         state.selected = state.hoveredIndex;
         state.hoveredIndex = null;

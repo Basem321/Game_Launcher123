@@ -904,6 +904,11 @@
       posterImg.classList.remove('hidden');
     });
 
+    video.addEventListener('error', () => {
+      if (!currentVideoUrl || usingYouTube() || !video.getAttribute('src')) return;
+      fallbackToPosterOnly();
+    });
+
     // Reflect element-side muted flips (e.g. autoplay policy), but never re-read
     // the volume LEVEL from the element: the slider is user-owned, and the element
     // can transiently reset its volume internally (load()/ended) — mirroring that
@@ -983,6 +988,30 @@
 
     function clearYtWatchdog() {
       if (ytWatchdog) { clearTimeout(ytWatchdog); ytWatchdog = null; }
+    }
+
+    function fallbackToPosterOnly() {
+      currentVideoUrl = '';
+      currentVideoIds = [];
+      if (hls) {
+        hls.destroy();
+        hls = null;
+      }
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      applyPlayState(false);
+      playOverlayBtn.classList.add('hidden');
+      playOverlayBtn.style.display = 'none';
+      controlsBar.style.display = 'none';
+      if (posterImg.getAttribute('src')) {
+        posterImg.classList.remove('hidden');
+        posterImg.style.display = 'block';
+      } else {
+        posterImg.style.display = 'none';
+        playerContainer.style.display = 'none';
+        heroCard.classList.add('no-media');
+      }
     }
 
     function tryNextYouTubeVideo() {
@@ -1065,6 +1094,8 @@
       if (staleLogo) staleLogo.remove();
       heroTitle.textContent = data.title || 'GAME TITLE';
       clearYouTubePlayer();
+      currentVideoUrl = '';
+      currentVideoIds = [];
       if (hls) {
         hls.destroy();
         hls = null;
@@ -1136,10 +1167,16 @@
         }
 
         const isYouTube = currentVideoIds.length > 0 && String(currentVideoType).trim() === 'youtube';
+        if (!isYouTube) {
+          currentVideoUrl = /^https?:\/\//i.test(String(currentVideoUrl).trim())
+            ? String(currentVideoUrl).trim()
+            : '';
+          if (!currentVideoUrl) currentVideoIds = [];
+        }
         const ytId = isYouTube ? extractYtId(currentVideoIds[0] || currentVideoUrl) : '';
         const ytThumbHq = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : '';
         const ytThumbMax = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : '';
-        const hasVideo = isYouTube || !!(data.videoUrl && data.videoUrl.trim().length > 0);
+        const hasVideo = isYouTube || !!(currentVideoUrl && currentVideoUrl.length > 0);
         const hasPoster = !!(data.posterUrl && data.posterUrl.trim().length > 0);
 
         if (!hasVideo && !hasPoster && !ytThumbHq) {
@@ -1155,6 +1192,7 @@
         let triedHq = false;
 
         function ytPosterError() {
+          if (generation !== heroGeneration) return;
           // Cascade: maxresdefault -> hqdefault -> give up
           if (isYouTube && ytThumbMax && !triedMax) {
             triedMax = true;
@@ -1231,6 +1269,10 @@
                 video.load();
               }
             });
+            mine.on(Hls.Events.ERROR, (_ev, errData) => {
+              if (generation !== heroGeneration) return;
+              if (errData && errData.fatal) fallbackToPosterOnly();
+            });
             mine.loadSource(currentVideoUrl);
             mine.attachMedia(video);
           } else {
@@ -1278,11 +1320,15 @@
       }
       postToHost({ type: 'fullscreen', value: false });
       clearYouTubePlayer();
+      currentVideoUrl = '';
+      currentVideoIds = [];
       if (hls) {
         hls.destroy();
         hls = null;
       }
       video.pause();
+      video.removeAttribute('src');
+      video.load();
       applyPlayState(false);
     };
   </script>

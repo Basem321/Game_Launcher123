@@ -80,6 +80,7 @@ export function renderFranchisePopouts(list, handlers) {
       }
     });
     group.addEventListener("mouseleave", () => {
+      if (!wheelInteractionEnabled()) return;
       if (state.hoveredFranchise?.child === child) {
         state.hoveredFranchise = null;
         redraw();
@@ -105,7 +106,10 @@ export function renderFranchisePopouts(list, handlers) {
         handlers.launchGame(child);
       }
     });
-    group.addEventListener("click", () => handlers.launchGame(child));
+    group.addEventListener("click", () => {
+      if (!wheelInteractionEnabled()) return;
+      handlers.launchGame(child);
+    });
     dom.slicesEl().appendChild(group);
   });
 }

@@ -111,6 +111,13 @@ export function setBackdrop(value) {
   tryCandidate(0);
 }
 
+export function safeVideoUrl(value, videoType) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (String(videoType || "").trim().toLowerCase() === "youtube") return raw;
+  return /^https?:\/\//i.test(raw) ? raw : "";
+}
+
 export function updateHero(game, media) {
   const heroFallback = dom.heroFallback();
   if (!game) {
@@ -142,7 +149,7 @@ export function updateHero(game, media) {
     desc: media.Description || "",
     posterUrl: toMediaUrl(image),
     logoUrl: toMediaUrl(media.LogoUrl || media.LocalLogoPath || ""),
-    videoUrl: media.VideoUrl || "",
+    videoUrl: safeVideoUrl(media.VideoUrl, media.VideoType),
     videoType: media.VideoType || "",
     videoIds: media.VideoIds || [],
     source: media.Source || "",

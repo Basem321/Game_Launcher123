@@ -1,4 +1,4 @@
-﻿import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./state.js";
+import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./state.js";
 import { applyWheelStyle } from "./theme.js";
 import { applyAutoCollection, refreshAutoCollections, sortedGames } from "./collections.js";
 import { renderDetails, renderWheel } from "./wheel-render.js";
@@ -136,7 +136,7 @@ export function stepSelection(delta) {
 }
 
 export async function surpriseMe() {
-  if (!state.prefs.spinEnabled) return;
+  if (!state.prefs.spinEnabled || state.spinInProgress) return;
   // Random pick spans EVERY page of the current wheel/collection
   // (owner direction 2026-12-14), not just the visible page. Jump to
   // the winner's page first so the spin visibly lands on it.
