@@ -1,5 +1,6 @@
-﻿use super::common::{game, path_string, top_level_exe};
+use super::common::{game, path_string, top_level_exe};
 use super::GameProvider;
+use crate::evidence::paths_have_game_evidence;
 use crate::registry::{enum_subkeys, read_reg_dword, read_reg_string};
 use radial_core::models::DetectedGame;
 use radial_core::naming::NameNormalizer;
@@ -9,67 +10,11 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 #[path = "registry_provider_support.rs"]
 mod support;
 
-use support::{
-    in_package_cache, is_excluded_name, is_system_component, parse_display_icon, publisher_matches,
-};
+use support::{in_package_cache, is_system_component, parse_display_icon};
 
 const HKLM_UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 const HKLM_WOW_UNINSTALL: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
 const HKCU_UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
-const PUBLISHERS: &[&str] = &[
-    "Electronic Arts",
-    "EA",
-    "Ubisoft",
-    "Bethesda",
-    "CD Projekt",
-    "Rockstar Games",
-    "2K",
-    "Activision",
-    "Blizzard",
-    "Capcom",
-    "Bandai Namco",
-    "Square Enix",
-    "SEGA",
-    "Warner Bros",
-    "Sony Interactive",
-    "PlayStation",
-    "Xbox Game Studios",
-    "Microsoft Studios",
-    "Epic Games",
-    "Riot Games",
-    "Valve",
-    "FromSoftware",
-    "GOG",
-    "Paradox",
-    "Techland",
-    "Remedy",
-    "Focus Home",
-    "Focus Entertainment",
-    "Deep Silver",
-    "THQ Nordic",
-    "Krafton",
-    "miHoYo",
-    "HoYoverse",
-    "Mojang",
-    "Devolver Digital",
-    "Koei Tecmo",
-    "Konami",
-    "IO Interactive",
-    "Bungie",
-    "Crytek",
-    "Gearbox",
-    "Obsidian",
-    "Respawn",
-    "BioWare",
-    "Naughty Dog",
-    "Insomniac",
-    "Santa Monica",
-    "Lucasfilm",
-    "LucasArts",
-    "THQ",
-    "Atari",
-    "Telltale",
-];
 
 pub struct RegistryProvider;
 
@@ -107,33 +52,11 @@ impl GameProvider for RegistryProvider {
                 else {
                     continue;
                 };
-                if is_excluded_name(&name) {
-                    continue;
-                }
-                let publisher = read_reg_string(root, &full, "Publisher").unwrap_or_default();
                 let install = read_reg_string(root, &full, "InstallLocation").unwrap_or_default();
                 let icon = read_reg_string(root, &full, "DisplayIcon").unwrap_or_default();
                 // Installer caches under %ProgramData%\Package Cache hold
                 // redistributable payloads (e.g. GameSDK.exe), never games.
                 if in_package_cache(&install) || in_package_cache(&icon) {
-                    continue;
-                }
-                // BUG-072: short publisher tokens ("EA", "2K") match as
-                // whole words only â€” substring matching made "Team17"
-                // an EA game via the "ea" inside "tEAM17"â†’"ea".
-                let is_game = PUBLISHERS
-                    .iter()
-                    .any(|value| publisher_matches(&publisher, value))
-                    || ["Game", "Edition", "Remastered", "Launcher", "Player"]
-                        .iter()
-                        .any(|value| {
-                            name.to_ascii_lowercase()
-                                .contains(&value.to_ascii_lowercase())
-                        })
-                    || [r"\games\", r"\steamapps\", r"\epic games\", r"\.minecraft\"]
-                        .iter()
-                        .any(|value| install.to_ascii_lowercase().contains(value));
-                if !is_game {
                     continue;
                 }
                 let icon_path = parse_display_icon(&icon);
@@ -174,6 +97,16 @@ impl GameProvider for RegistryProvider {
                 } else {
                     install
                 };
+                // Dynamic verification: an uninstall entry is only a game
+                // when the registered install/exe tree carries positive game
+                // evidence (engine, SDK, game data archives, game layout).
+                // Publisher/name heuristics and static app lists are not used.
+                if !paths_have_game_evidence(
+                    std::path::Path::new(&install),
+                    std::path::Path::new(&exe),
+                ) {
+                    continue;
+                }
                 let uid = format!("Reg_{}", NameNormalizer::normalize(&name));
                 if seen
                     .iter()

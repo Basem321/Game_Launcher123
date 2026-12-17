@@ -1,21 +1,19 @@
-//! Path filters and known-folder helpers for `FolderScanProvider`.
+//! Path filters, dynamic game-evidence selection, and ShellLink scanning for
+//! `FolderScanProvider`.
 
-use crate::providers::common::{game, path_string};
+use crate::evidence::{inspect_install, GameEvidence};
+use crate::providers::common::{game, is_helper_exe, path_string};
 use radial_core::models::DetectedGame;
 use radial_core::naming::{NameCleaner, NameNormalizer};
-use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-pub(super) fn child_exes(
-    root: &Path,
-    depth: usize,
-    cancel: &std::sync::atomic::AtomicBool,
-) -> Vec<PathBuf> {
+pub(super) fn child_exes(root: &Path, depth: usize, cancel: &AtomicBool) -> Vec<PathBuf> {
     let mut found = Vec::new();
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.filter_map(Result::ok) {
-            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            if cancel.load(Ordering::Relaxed) {
                 return found;
             }
             let path = entry.path();
@@ -36,77 +34,83 @@ pub(super) fn child_exes(
     found
 }
 
-/// A Desktop folder that is not a named game container only counts as a
-/// single-game folder when its executable actually resembles the folder
-/// name (shared significant token). This keeps personal folders that merely
-/// contain an installer or utility exe from becoming bogus game entries,
-/// while container children (scanned via their parent container) are not
-/// subject to this gate.
-pub(super) fn exe_resembles_folder(folder_raw: &str, exe: &Path) -> bool {
-    // Generic personal folders are never single-game folders, whatever exe
-    // happens to sit inside them.
-    let joined: String = folder_raw
+fn normalize_name(value: &str) -> String {
+    value
         .chars()
-        .filter(|c| c.is_alphanumeric())
+        .filter(|character| character.is_alphanumeric())
         .flat_map(char::to_lowercase)
-        .collect();
-    if [
-        "downloads",
-        "documents",
-        "pictures",
-        "music",
-        "videos",
-        "desktop",
-        "home",
-        "files",
-        "stuff",
-        "newfolder",
-    ]
-    .contains(&joined.as_str())
-    {
-        return false;
-    }
-    fn tokens(value: &str) -> Vec<String> {
-        let mut tokens = Vec::new();
-        let mut current = String::new();
-        let flush = |current: &mut String, tokens: &mut Vec<String>| {
-            if !current.is_empty() {
-                tokens.push(std::mem::take(current));
-            }
-        };
-        for ch in value.chars() {
-            if ch.is_alphanumeric() {
-                // Split letter/digit boundaries so "CP2077" -> ["cp", "2077"]
-                // and "Cyberpunk2077" shares the "2077" token.
-                let boundary = match (current.chars().last(), ch) {
-                    (Some(prev), _) if prev.is_alphabetic() && ch.is_numeric() => true,
-                    (Some(prev), _) if prev.is_numeric() && ch.is_alphabetic() => true,
-                    _ => false,
-                };
-                if boundary {
-                    flush(&mut current, &mut tokens);
-                }
-                current.extend(ch.to_lowercase());
-            } else {
-                flush(&mut current, &mut tokens);
-            }
+        .collect()
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct CandidateRank {
+    local_score: u32,
+    strong: bool,
+    local_game: bool,
+    name_match: bool,
+    shallowness: usize,
+    size: u64,
+}
+
+/// Pick the executable in `dir` that is actually a game, ranking candidates by
+/// dynamic install-tree evidence rather than by name alone. This prevents
+/// bonus/artbook Unity apps or helper binaries from beating the real game exe.
+pub(super) fn select_verified_game_exe(
+    dir: &Path,
+    preferred_name: Option<&str>,
+    cancel: &AtomicBool,
+) -> Option<PathBuf> {
+    let root_evidence = inspect_install(dir);
+    let preferred = preferred_name.map(normalize_name).unwrap_or_default();
+    let mut cache: HashMap<PathBuf, GameEvidence> = HashMap::new();
+    let mut best: Option<(PathBuf, CandidateRank)> = None;
+    for candidate in child_exes(dir, 2, cancel) {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
         }
-        flush(&mut current, &mut tokens);
-        tokens.retain(|token| {
-            token.len() >= 3 || (token.len() >= 2 && token.chars().all(|c| c.is_numeric()))
-        });
-        tokens
+        if is_helper_exe(&candidate) {
+            continue;
+        }
+        let Some(parent) = candidate.parent() else {
+            continue;
+        };
+        let local = *cache
+            .entry(parent.to_path_buf())
+            .or_insert_with(|| inspect_install(parent));
+        let effective = if local.is_game() {
+            local
+        } else if root_evidence.is_game() {
+            root_evidence
+        } else {
+            continue;
+        };
+        let stem = candidate
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
+        let normalized_stem = normalize_name(stem);
+        let name_match = !preferred.is_empty() && normalized_stem.starts_with(&preferred);
+        let depth = candidate
+            .strip_prefix(dir)
+            .map(|relative| relative.components().count().saturating_sub(1))
+            .unwrap_or(99);
+        let size = candidate.metadata().map(|meta| meta.len()).unwrap_or(0);
+        let score = CandidateRank {
+            local_score: local.score,
+            strong: effective.strong,
+            local_game: local.is_game(),
+            name_match,
+            shallowness: usize::MAX - depth,
+            size,
+        };
+        if best
+            .as_ref()
+            .is_none_or(|(_, best_score)| score > *best_score)
+        {
+            best = Some((candidate, score));
+        }
     }
-    let stem = exe.file_stem().and_then(|v| v.to_str()).unwrap_or_default();
-    let folder_tokens = tokens(folder_raw);
-    let exe_tokens = tokens(stem);
-    folder_tokens.iter().any(|folder| {
-        exe_tokens.iter().any(|exe_token| {
-            folder == exe_token
-                || folder.contains(exe_token.as_str())
-                || exe_token.contains(folder.as_str())
-        })
-    })
+    best.map(|(path, _)| path)
 }
 
 pub(super) fn is_game_container(name: &str) -> bool {
@@ -169,39 +173,47 @@ pub(super) fn is_excluded(name: &str) -> bool {
         .any(|value| value.eq_ignore_ascii_case(name))
 }
 
-pub(super) fn is_excluded_shortcut(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(" studio")
-        || excluded_shortcut_names().contains(&name.to_lowercase())
-}
-
-#[derive(Deserialize)]
-struct NameFilters {
-    #[serde(default, rename = "ExcludedShortcutNames")]
-    excluded_shortcut_names: Vec<String>,
-}
-
-fn excluded_shortcut_names() -> &'static std::collections::HashSet<String> {
-    static FILTERS: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
-    FILTERS.get_or_init(|| {
-        serde_json::from_str::<NameFilters>(include_str!(
-            "../../../../assets/data/name_filters.json"
-        ))
-        .map(|filters| {
-            filters
-                .excluded_shortcut_names
-                .into_iter()
-                .map(|name| name.to_lowercase())
-                .collect()
-        })
+fn is_common_root(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
         .unwrap_or_default()
-    })
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "program files"
+            | "program files (x86)"
+            | "programdata"
+            | "windows"
+            | "users"
+            | "appdata"
+            | "local"
+            | "roaming"
+            | "programs"
+            | "desktop"
+            | "documents"
+    )
 }
 
-pub(super) fn scan_lnk(path: &Path, games: &mut Vec<DetectedGame>, seen: &mut Vec<String>) {
+/// A shortcut target is a game only when its own directory carries positive
+/// game evidence. Ancestors are not inspected: a parent such as a publisher
+/// folder can contain unrelated games and would misclassify app shortcuts.
+pub(super) fn shortcut_has_game_evidence(target: &Path) -> bool {
+    target
+        .parent()
+        .is_some_and(|dir| !is_common_root(dir) && inspect_install(dir).is_game())
+}
+
+pub(super) fn scan_lnk(
+    path: &Path,
+    games: &mut Vec<DetectedGame>,
+    seen: &mut Vec<String>,
+    cancel: &AtomicBool,
+) {
     let Some(name) = path.file_stem().and_then(|value| value.to_str()) else {
         return;
     };
-    if is_excluded_shortcut(name) {
+    if cancel.load(Ordering::Relaxed) {
         return;
     }
     let Some(target) = crate::providers::lnk::target(path) else {
@@ -214,12 +226,13 @@ pub(super) fn scan_lnk(path: &Path, games: &mut Vec<DetectedGame>, seen: &mut Ve
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
         || (!is_unc && !target.is_file())
+        || is_helper_exe(&target)
     {
         return;
     }
     // Normalize separators so the forward-slash spelling cannot bypass.
     let target_lower = path_string(&target).replace('/', "\\").to_ascii_lowercase();
-    if target_lower.contains("\\windows\\") {
+    if target_lower.contains("\\windows\\") || !shortcut_has_game_evidence(&target) {
         return;
     }
     let clean = NameCleaner::clean(name);

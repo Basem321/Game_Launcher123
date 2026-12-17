@@ -3,12 +3,22 @@
 //! and atomic `library.json` v2 cache persistence.
 
 use crate::dedup;
+use crate::evidence::paths_have_game_evidence;
 use crate::providers::GameProvider;
 use radial_core::models::DetectedGame;
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+fn cached_game_verified(game: &DetectedGame) -> bool {
+    let source = game.source.to_ascii_lowercase();
+    if source != "registry" && source != "folderscan" {
+        return true;
+    }
+    paths_have_game_evidence(Path::new(&game.install_dir), Path::new(&game.exe_path))
+}
 
 pub fn merge_preserving_failed_provider_games(
     fresh_batches: Vec<Vec<DetectedGame>>,
@@ -25,7 +35,10 @@ pub fn merge_preserving_failed_provider_games(
             .collect();
         let preserved: Vec<DetectedGame> = previous_cached
             .iter()
-            .filter(|game| failed_lower.contains(&game.source.to_ascii_lowercase()))
+            .filter(|game| {
+                failed_lower.contains(&game.source.to_ascii_lowercase())
+                    && cached_game_verified(game)
+            })
             .cloned()
             .collect();
         if !preserved.is_empty() {

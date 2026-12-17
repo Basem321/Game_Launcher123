@@ -12,8 +12,8 @@ mod support;
 mod tests;
 
 use support::{
-    child_exes, exe_resembles_folder, is_excluded, is_excluded_shortcut, is_game_container,
-    known_folder_path, push_unique_dir, scan_lnk,
+    is_excluded, is_game_container, known_folder_path, push_unique_dir, scan_lnk,
+    select_verified_game_exe,
 };
 
 pub struct FolderScanProvider;
@@ -97,7 +97,7 @@ impl GameProvider for FolderScanProvider {
                 if cancel.load(Ordering::Relaxed) {
                     return games;
                 }
-                self.scan_game_dir(&dir, &mut games, &mut seen, false, cancel);
+                self.scan_game_dir(&dir, &mut games, &mut seen, cancel);
             }
         }
         games
@@ -129,10 +129,10 @@ impl FolderScanProvider {
                     if cancel.load(Ordering::Relaxed) {
                         return;
                     }
-                    self.scan_game_dir(&child, games, seen, false, cancel);
+                    self.scan_game_dir(&child, games, seen, cancel);
                 }
             } else {
-                self.scan_game_dir(&dir, games, seen, true, cancel);
+                self.scan_game_dir(&dir, games, seen, cancel);
             }
         }
     }
@@ -142,7 +142,6 @@ impl FolderScanProvider {
         dir: &Path,
         games: &mut Vec<DetectedGame>,
         seen: &mut Vec<String>,
-        require_resemblance: bool,
         cancel: &AtomicBool,
     ) {
         if cancel.load(Ordering::Relaxed) {
@@ -154,13 +153,9 @@ impl FolderScanProvider {
         if is_excluded(raw) {
             return;
         }
-        let candidates = child_exes(dir, 2, cancel);
-        let Some(exe) = super::common::select_primary_exe(candidates, Some(raw)) else {
+        let Some(exe) = select_verified_game_exe(dir, Some(raw), cancel) else {
             return;
         };
-        if require_resemblance && !exe_resembles_folder(raw, &exe) {
-            return;
-        }
         let clean = if TitleSanity::is_sane_name(Some(raw)) {
             NameCleaner::clean(raw)
         } else {
@@ -206,7 +201,7 @@ impl FolderScanProvider {
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
             {
-                scan_lnk(&path, games, seen);
+                scan_lnk(&path, games, seen, cancel);
                 continue;
             }
             if !path
@@ -218,9 +213,6 @@ impl FolderScanProvider {
             let Some(name) = path.file_stem().and_then(|value| value.to_str()) else {
                 continue;
             };
-            if is_excluded_shortcut(name) {
-                continue;
-            }
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };

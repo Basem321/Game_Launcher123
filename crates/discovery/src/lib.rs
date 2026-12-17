@@ -1,6 +1,7 @@
 //! Rust game discovery primitives for the Rust launcher.
 
 pub mod dedup;
+pub(crate) mod evidence;
 pub mod library_cache;
 pub mod providers;
 pub mod registry;
