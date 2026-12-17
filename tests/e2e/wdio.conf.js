@@ -43,6 +43,17 @@ if (isolate) {
   process.env.APPDATA = appData;
   process.env.LOCALAPPDATA = localAppData;
 }
+const expandedRun = process.argv.some((arg) => String(arg).includes('expanded.spec.js'));
+const startupWheelPath = path.join(
+  process.env.APPDATA || '',
+  'RadialLauncher',
+  'startup-wheel.json',
+);
+if (isolate && expandedRun) {
+  process.env.RADIAL_LAUNCHER_STARTUP_TARGET = startupWheelPath;
+} else {
+  delete process.env.RADIAL_LAUNCHER_STARTUP_TARGET;
+}
 
 const appBinaryPath = process.env.RADIAL_E2E_BINARY
   || path.join(workspaceRoot, 'target', 'release', 'launcher-ui.exe');
@@ -93,7 +104,14 @@ export const config = {
 
   reporters: ['spec'],
 
-  onPrepare: async () => {
+  onPrepare: async (_config, _capabilities, specs) => {
+    const specList = (specs || _config?.specs || []).map(String);
+    if (specList.length > 1) {
+      throw new Error(
+        'Run specs in separate WebdriverIO invocations (npm run test:e2e) ' +
+        'so each scenario group gets its own seeded isolated profile.',
+      );
+    }
     if (!fs.existsSync(appBinaryPath)) {
       throw new Error(
         `Release executable not found at ${appBinaryPath}. ` +

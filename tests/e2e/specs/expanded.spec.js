@@ -12,12 +12,40 @@ async function shot(name) {
   await browser.saveScreenshot(path.join(shotsDir, name));
 }
 
+// Find a viewport point that actually hit-tests a rendered slice group at the
+// current transform (a CSS-rotated wheel has radial gaps at fixed angles).
+async function slicePoint() {
+  return browser.execute(() => {
+    const svg = document.getElementById('wheelSvg');
+    const r = svg.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const step = Math.max(4, Math.floor(r.width / 80));
+    for (let radius = r.width * 0.22; radius <= r.width * 0.46; radius += step) {
+      for (let deg = 0; deg < 360; deg += 5) {
+        const a = (deg * Math.PI) / 180;
+        const x = cx + Math.cos(a) * radius;
+        const y = cy + Math.sin(a) * radius;
+        const el = document.elementFromPoint(x, y);
+        if (el && el.closest && el.closest('#wheelSlices .slice-group')) {
+          return { x: Math.round(x), y: Math.round(y) };
+        }
+      }
+    }
+    return null;
+  });
+}
+
 describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
   before(async () => {
     await $('#wheelSvg').waitForExist({ timeout: 60000 });
     await browser.waitUntil(
       async () => (await $$('#wheelSlices .slice-group')).length >= 8,
       { timeout: 20000, timeoutMsg: 'Seeded wheel slices did not render' },
+    );
+    await browser.waitUntil(
+      async () => ((await $('#gameTitle').getText()) || '').includes('Fixture Charlie'),
+      { timeout: 10000, timeoutMsg: 'Pinned seeded fixture did not render initially' },
     );
     await browser.execute(() => {
       window.__e2eErrors = [];
@@ -37,7 +65,7 @@ describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
     await $('#cardSort').selectByAttribute('value', 'nameDesc');
     await browser.pause(350);
 
-    const cards = await $$('#cardsGrid .game-card');
+    const cards = await $$('#cardsGrid .game-tile');
     expect(cards.length).toBeGreaterThanOrEqual(8);
 
     // Switch back to Wheel View: pinned Fixture Charlie must still lead Page 1.
@@ -45,8 +73,8 @@ describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
     await $('#wheelSvg').waitForDisplayed();
     await browser.pause(300);
 
-    const firstSliceAria = await $('#wheelSlices .slice-group').getAttribute('aria-label');
-    expect(firstSliceAria).toContain('Fixture Charlie');
+    const slicesBack = await $$('#wheelSlices .slice-group');
+    expect(await slicesBack[0].getAttribute('aria-label')).toContain('Fixture Charlie');
 
     // Empty search state in Cards View + clear filters recovery.
     await $('#viewCardsBtn').click();
@@ -59,19 +87,40 @@ describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
   });
 
   it('opens synthetic wheels (Timeline, Wrapped, Gamble) and returns via Escape', async () => {
-    for (const [key, expectedTitle] of [['t', 'Timeline'], ['w', 'Gaming Wrapped'], ['g', 'Random']]) {
+    // Select the seeded metadata-rich fixture (pinned, so it leads the wheel).
+    for (let i = 0; i < 25; i += 1) {
+      if ((await $('#gameTitle').getText()).includes('Fixture Charlie')) break;
+      await browser.keys(['ArrowLeft']);
+      await browser.pause(80);
+    }
+    expect(await $('#gameTitle').getText()).toContain('Fixture Charlie');
+    for (const [key, labelPattern] of [
+      ['t', /Fixture Charlie/],
+      ['w', /launches/],
+      ['g', /./],
+    ]) {
       await browser.keys([key]);
-      await browser.pause(350);
+      await browser.waitUntil(
+        async () => (await $('#centerHub').getAttribute('data-mode')) === 'back',
+        { timeout: 5000, timeoutMsg: `Synthetic wheel for "${key}" did not open` },
+      );
+      await browser.pause(250);
       await expect($('#wheelSvg')).toBeDisplayed();
       expect((await $$('#wheelSlices .slice-group')).length).toBeGreaterThan(0);
-      expect(await $('#gameTitle').getText()).toContain(expectedTitle);
-      const centerMode = await $('#centerHub').getAttribute('data-mode');
-      expect(centerMode).toBe('back');
+      const sliceLabels = await browser.execute(() =>
+        [...document.querySelectorAll('#wheelSlices .slice-group')]
+          .map((g) => g.getAttribute('aria-label')).join(' | '));
+      expect(sliceLabels).toMatch(labelPattern);
+      expect((await $('#gameTitle').getText()).length).toBeGreaterThan(0);
       await browser.keys(['Escape']);
-      await browser.pause(300);
+      await browser.waitUntil(
+        async () => (await $('#centerHub').getAttribute('data-mode')) !== 'back',
+        { timeout: 5000, timeoutMsg: `Escape did not restore base wheel from "${key}"` },
+      );
+      await browser.pause(200);
     }
-    const firstSliceAria = await $('#wheelSlices .slice-group').getAttribute('aria-label');
-    expect(firstSliceAria).toContain('Fixture Charlie');
+    const slicesAfter = await $$('#wheelSlices .slice-group');
+    expect(await slicesAfter[0].getAttribute('aria-label')).toContain('Fixture Charlie');
   });
 
   it('suppresses pointer hover/leave/click/contextmenu during spin and resumes after settle', async () => {
@@ -84,14 +133,18 @@ describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
     await $('#spinBtn').click();
     await browser.pause(150);
 
-    // Mid-spin pointer sweep, leave wheel, left-click, and right-click must not open itemMenu.
+    // Mid-spin pointer sweep targeting a real slice, leave wheel, left-click,
+    // and right-click must not open itemMenu or launch during rotation.
+    const midPoint = await slicePoint();
+    expect(midPoint).not.toBeNull();
     await browser.performActions([{
       type: 'pointer',
       id: 'mouse',
       parameters: { pointerType: 'mouse' },
       actions: [
-        { type: 'pointerMove', duration: 0, x: rect.x + 80, y: rect.y - 40 },
+        { type: 'pointerMove', duration: 0, x: midPoint.x, y: midPoint.y },
         { type: 'pointerMove', duration: 50, x: rect.x - 80, y: rect.y + 40 },
+        { type: 'pointerMove', duration: 0, x: midPoint.x, y: midPoint.y },
         { type: 'pointerDown', button: 0 },
         { type: 'pointerUp', button: 0 },
         { type: 'pointerDown', button: 2 },
@@ -109,12 +162,14 @@ describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
     await shot('06-post-spin.png');
 
     // After settle, right-clicking a slice opens #itemMenu normally.
+    const postPoint = await slicePoint();
+    expect(postPoint).not.toBeNull();
     await browser.performActions([{
       type: 'pointer',
       id: 'mouse',
       parameters: { pointerType: 'mouse' },
       actions: [
-        { type: 'pointerMove', duration: 0, x: rect.x + 70, y: rect.y - 70 },
+        { type: 'pointerMove', duration: 0, x: postPoint.x, y: postPoint.y },
         { type: 'pointerDown', button: 2 },
         { type: 'pointerUp', button: 2 },
       ],

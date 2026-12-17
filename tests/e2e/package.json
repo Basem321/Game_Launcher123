@@ -8,8 +8,9 @@
     "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
   },
   "scripts": {
-    "test:e2e": "wdio run wdio.conf.js",
-    "test:e2e:smoke": "wdio run wdio.conf.js --spec ./specs/app.spec.js"
+    "test:e2e": "npm run test:e2e:smoke && npm run test:e2e:expanded",
+    "test:e2e:smoke": "wdio run wdio.conf.js --spec ./specs/app.spec.js",
+    "test:e2e:expanded": "wdio run wdio.conf.js --spec ./specs/expanded.spec.js"
   },
   "devDependencies": {
     "@wdio/cli": "10.2.0",

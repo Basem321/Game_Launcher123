@@ -99,7 +99,33 @@ export function seedExpandedProfile(appDataBase, mockBaseUrl) {
     path.join(dir, 'library.json'),
     JSON.stringify({ schema: 2, generatedAt: '2026-12-16T00:00:00Z', games }, null, 2),
   );
-  fs.writeFileSync(path.join(dir, 'pinned.json'), JSON.stringify(['Manual_FixtureCharlie'], null, 2));
+
+  // Deterministic startup wheel via the shipped RADIAL_LAUNCHER_STARTUP_TARGET
+  // feature. This keeps host-discovered games out of the wheel/cards while
+  // preserving fixture Franchise/ReleaseDate metadata for Timeline tests.
+  const startupWheel = {
+    group: 'E2E Fixtures',
+    center: 'gamble',
+    items: games.map((game) => ({
+      label: game.Name,
+      path: game.ExePath || `C:\\RadialE2EFixture\\${game.UniqueId}.exe`,
+      uniqueId: game.UniqueId,
+      source: 'Manual',
+      genre: game.Genre || '',
+      ...(game.ReleaseDate ? { date: game.ReleaseDate } : {}),
+      ...(game.Franchise
+        ? {
+            franchise: game.Franchise.map((child) => ({
+              label: child.Name,
+              path: child.LaunchTarget,
+              date: child.Date,
+            })),
+          }
+        : {}),
+    })),
+  };
+  fs.writeFileSync(path.join(dir, 'startup-wheel.json'), JSON.stringify(startupWheel, null, 2));
+  fs.writeFileSync(path.join(dir, 'pins.json'), JSON.stringify(['Manual_FixtureCharlie'], null, 2));
   fs.writeFileSync(
     path.join(dir, 'settings.json'),
     JSON.stringify({

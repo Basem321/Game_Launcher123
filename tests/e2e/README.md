@@ -55,8 +55,14 @@ keyboard input tolerance, window resize, Settings open/close, conditional
 details controls, document-health assertion, screenshots + log capture.
 
 `specs/expanded.spec.js` (5 tests, Phase 2) runs against a seeded disposable
-profile and the local mock media API (`tests/mock-api/mock_media_api.py`):
+profile, a deterministic startup wheel (`RADIAL_LAUNCHER_STARTUP_TARGET`) and
+the local mock media API (`tests/mock-api/mock_media_api.py`):
 pinned-order + Cards filter restore (IND-01), synthetic Timeline/Random/Wrapped
 wheels, spin pointer suppression (IND-02), rapid switching + Fix Match + hero
 video fallback (IND-06 video URL safety), and audio mute/persistence/lifecycle
 error handling. No real game is launched.
+
+`npm run test:e2e` runs `test:e2e:smoke` then `test:e2e:expanded` as separate
+WebdriverIO invocations because each session seeds/resets the isolated profile
+in `beforeSession`. Running both spec files in one session is rejected by the
+config guard.
