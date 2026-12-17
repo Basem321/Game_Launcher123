@@ -37,6 +37,16 @@ the real `%APPDATA%\RadialLauncher` library/settings/credentials.
 `RADIAL_E2E_BINARY` overrides the executable path. Set
 `RADIAL_E2E_ISOLATE=0` only inside a disposable VM.
 
+Optional test-host environment overrides (leave unset for normal runs):
+
+- `EDGEDRIVER_VERSION=<x.y.z.w>` — bypasses registry probing when `reg query`
+  is blocked on the automation host; the service downloads and prepends the
+  matching msedgedriver for that exact version.
+- `RADIAL_E2E_WEBVIEW_ARGS="--no-sandbox"` — forwards extra WebView2 browser
+  arguments through `tauri:options.webviewOptions.additionalBrowserArguments`
+  when the automation host's own job/sandbox blocks the nested WebView2
+  renderer sandbox (renderer never starts, WebView2 target URL stays empty).
+
 Outputs (git-ignored): `screenshots/` (per-step + failure captures),
 `logs/` (service log dir; backend/frontend log capture is enabled in the
 service options and surfaces in WDIO reports).
@@ -54,13 +64,14 @@ Wheel↔Cards switching, card search + empty state, rapid navigation stress,
 keyboard input tolerance, window resize, Settings open/close, conditional
 details controls, document-health assertion, screenshots + log capture.
 
-`specs/expanded.spec.js` (5 tests, Phase 2) runs against a seeded disposable
+`specs/expanded.spec.js` (6 tests, Phase 2) runs against a seeded disposable
 profile, a deterministic startup wheel (`RADIAL_LAUNCHER_STARTUP_TARGET`) and
 the local mock media API (`tests/mock-api/mock_media_api.py`):
 pinned-order + Cards filter restore (IND-01), synthetic Timeline/Random/Wrapped
-wheels, spin pointer suppression (IND-02), rapid switching + Fix Match + hero
-video fallback (IND-06 video URL safety), and audio mute/persistence/lifecycle
-error handling. No real game is launched.
+wheels, spin pointer suppression (IND-02), real keyboard selection and blocked
+context shortcuts during a delayed spin backend response (IND-07), rapid
+switching + Fix Match + hero video fallback (IND-06 video URL safety), and
+audio mute/persistence/lifecycle error handling. No real game is launched.
 
 `npm run test:e2e` runs `test:e2e:smoke` then `test:e2e:expanded` as separate
 WebdriverIO invocations because each session seeds/resets the isolated profile

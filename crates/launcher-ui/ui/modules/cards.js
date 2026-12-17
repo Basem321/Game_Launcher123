@@ -4,6 +4,7 @@ import { mediaFor } from "./hero-media.js";
 import { artworkImageFailed, artworkImageLoaded, ensureArtwork } from "./card-artwork.js";
 import { launchGame, restoreWheelSelection } from "./navigation.js";
 import { showItemMenu } from "./modals.js";
+import { spinContextLocked } from "./spin-context.js";
 import { inTimeWindow as timeMatches } from "./card-filters.js";
 import "./dropdowns.js"; // themed dropdowns for the toolbar selects (side-effect init)
 
@@ -83,6 +84,7 @@ export function computeFilteredGames() {
 }
 const selectedIndex = () => state.page * PAGE_SIZE + state.selected;
 export function applyFiltered({ preserve = true, render = true } = {}) {
+  if (spinContextLocked()) return state.visibleGames;
   const prevId = preserve ? gameKey(displayedDetailsGame()) : "";
   const baseCount = (state.wheelItems?.length ? state.wheelItems : state.games).length;
   state.visibleGames = computeFilteredGames();
@@ -98,6 +100,7 @@ function syncTileSelection() {
   document.querySelectorAll(".game-tile").forEach((t) => { const on = Number(t.dataset.idx) === sel; t.classList.toggle("selected", on); t.setAttribute("aria-pressed", String(on)); });
 }
 function selectGame(game, { scroll = false } = {}) {
+  if (spinContextLocked()) return;
   const idx = state.visibleGames.findIndex((g) => gameKey(g) === gameKey(game)); if (idx < 0) return;
   state.page = Math.floor(idx / PAGE_SIZE); state.selected = idx % PAGE_SIZE;
   state.hoveredIndex = null; state.hoveredFranchise = null; state.lastHovered = state.selected;
@@ -105,6 +108,7 @@ function selectGame(game, { scroll = false } = {}) {
   if (scroll) document.querySelector(`.game-tile[data-idx="${idx}"]`)?.scrollIntoView({ block: "nearest" });
 }
 function openMenu(game, x, y) {
+  if (spinContextLocked()) return;
   document.querySelector(`.game-tile[data-key="${CSS.escape(gameKey(game))}"]`)?.focus({ preventScroll: true });
   showItemMenu(game, x, y, handlers);
 }
@@ -156,7 +160,7 @@ function buildTile(game, idx) {
   const last = lastPlayedTime(game);
   if (last > 0 && state.features.playtime_lastplayed !== false) meta.appendChild(h("span", null, `Last played ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(last)}`));
   const play = h("button", "play-btn tile-play", "▶ Play"); play.type = "button";
-  play.addEventListener("click", (e) => { e.stopPropagation(); launchGame(game); });
+  play.addEventListener("click", (e) => { e.stopPropagation(); if (!spinContextLocked()) launchGame(game); });
   const menuBtn = h("button", "sec-btn tile-menu-btn", "⋯"); menuBtn.type = "button";
   menuBtn.setAttribute("aria-label", `Actions for ${game.Name || "game"}`);
   menuBtn.addEventListener("click", (e) => { e.stopPropagation(); selectGame(game); const r = menuBtn.getBoundingClientRect(); openMenu(game, r.left, r.bottom + 4); });
@@ -210,6 +214,7 @@ function persistMode(next) {
 // card filter) after switching back. The game currently shown in the
 // details panel stays selected by identity (navigation.js).
 export function setDisplayMode(next, { save = true } = {}) {
+  if (spinContextLocked()) return;
   mode = next === "cards" ? "cards" : "wheel";
   document.body.classList.toggle("cards-mode", mode === "cards");
   el("cardsView").hidden = mode !== "cards"; el("cardsControls").hidden = mode !== "cards";

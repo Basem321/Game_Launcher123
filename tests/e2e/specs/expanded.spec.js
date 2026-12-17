@@ -182,6 +182,121 @@ describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
     await browser.pause(200);
   });
 
+  it('keeps keyboard selection safe and blocks context changes during a delayed spin backend', async () => {
+    // Normalize selection to the pinned fixture (deterministic starting slice).
+    for (let i = 0; i < 25; i += 1) {
+      if ((await $('#gameTitle').getText()).includes('Fixture Charlie')) break;
+      await browser.keys(['ArrowLeft']);
+      await browser.pause(60);
+    }
+    expect(await $('#gameTitle').getText()).toContain('Fixture Charlie');
+    const pageBefore = await $('#pageBtn').getText();
+    const labelsBefore = await browser.execute(() =>
+      [...document.querySelectorAll('#wheelSlices .slice-group')].map((g) => g.getAttribute('aria-label')));
+
+    // Delay only the real spin_wheel bridge command so the pending-backend
+    // window is deterministic; every other command passes straight through.
+    await browser.execute(() => {
+      const bridge = window.RadialBridge;
+      const orig = bridge.invoke.bind(bridge);
+      const control = { calls: 0, released: false, orig };
+      control.release = () => {
+        if (control.released) return;
+        control.released = true;
+        control.pendingRelease?.();
+      };
+      bridge.invoke = (cmd, args) => {
+        if (cmd === 'spin_wheel') {
+          control.calls += 1;
+          return new Promise((resolve, reject) => {
+            control.pendingRelease = () => orig(cmd, args).then(resolve, reject);
+          });
+        }
+        return orig(cmd, args);
+      };
+      window.__e2eSpin = control;
+    });
+
+    let settled = false;
+    try {
+      await $('#spinBtn').click();
+      await browser.waitUntil(
+        async () => (await browser.execute(() => window.__e2eSpin.calls)) === 1,
+        { timeout: 5000, timeoutMsg: 'spin_wheel backend was not invoked' },
+      );
+      await browser.execute(() => document.activeElement?.blur?.());
+
+      // Safe selection during backend latency: details follow the arrow key.
+      await browser.keys(['ArrowRight']);
+      await browser.pause(150);
+      expect(await $('#gameTitle').getText()).toContain('Fixture Alpha');
+      const descAfterSelect = await $('#gameDesc').getText();
+
+      // Context-changing shortcuts and repeated spin triggers stay blocked.
+      for (const key of ['PageDown', 'q', 'c', 't', 'g', 's', 'Space']) {
+        await browser.keys([key]);
+        await browser.pause(60);
+      }
+      expect(await $('#gameTitle').getText()).toContain('Fixture Alpha');
+      expect(await $('#pageBtn').getText()).toBe(pageBefore);
+      expect(await $('#gameDesc').getText()).toBe(descAfterSelect);
+      expect(await $('#centerHub').getAttribute('data-mode')).toBe('gamble');
+      const labelsDuring = await browser.execute(() =>
+        [...document.querySelectorAll('#wheelSlices .slice-group')].map((g) => g.getAttribute('aria-label')));
+      expect(labelsDuring).toEqual(labelsBefore);
+      expect(await browser.execute(() => window.__e2eSpin.calls)).toBe(1);
+
+      // Release the backend: the CSS animation starts and arrow selection
+      // during the animation remains safe and synchronized.
+      await browser.execute(() => window.__e2eSpin.release());
+      await browser.waitUntil(
+        async () => browser.execute(() => {
+          const el = document.getElementById('wheelSvg');
+          return el.style.transition.includes('transform') && el.style.transform !== 'rotate(0deg)';
+        }),
+        { timeout: 5000, timeoutMsg: 'spin CSS animation did not start' },
+      );
+
+      await browser.keys(['ArrowLeft']);
+      await browser.pause(120);
+      expect(await $('#gameTitle').getText()).toContain('Fixture Charlie');
+      await browser.keys(['ArrowRight']);
+      await browser.pause(120);
+      expect(await $('#gameTitle').getText()).toContain('Fixture Alpha');
+
+      // Context changes remain blocked during the CSS animation too.
+      await browser.keys(['PageUp']);
+      await browser.pause(80);
+      expect(await $('#pageBtn').getText()).toBe(pageBefore);
+      expect(await $('#gameTitle').getText()).toContain('Fixture Alpha');
+
+      // Settlement must preserve the user's arrow-chosen game and reset motion.
+      await browser.waitUntil(
+        async () => browser.execute(() => {
+          const el = document.getElementById('wheelSvg');
+          return el.style.transform === 'rotate(0deg)' && el.style.transition === 'none';
+        }),
+        { timeout: 15000, timeoutMsg: 'spin did not settle cleanly' },
+      );
+      settled = true;
+      await browser.pause(200);
+      expect(await $('#gameTitle').getText()).toContain('Fixture Alpha');
+      expect(await $('#pageBtn').getText()).toBe(pageBefore);
+      const labelsAfter = await browser.execute(() =>
+        [...document.querySelectorAll('#wheelSlices .slice-group')].map((g) => g.getAttribute('aria-label')));
+      expect(labelsAfter).toEqual(labelsBefore);
+    } finally {
+      await browser.execute(() => {
+        const control = window.__e2eSpin;
+        if (!control) return;
+        if (!control.released) control.release();
+        window.RadialBridge.invoke = control.orig;
+        delete window.__e2eSpin;
+      });
+      if (!settled) await browser.pause(3500);
+    }
+  });
+
   it('handles rapid game switching, Fix Match modal, and heroFrame video error/unsafe URL fallback', async () => {
     for (let i = 0; i < 4; i += 1) {
       await browser.keys(['ArrowRight']);

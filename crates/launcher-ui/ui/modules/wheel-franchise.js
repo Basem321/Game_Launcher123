@@ -94,6 +94,7 @@ export function renderFranchisePopouts(list, handlers) {
       `Launch ${child.Name || child.Label || "franchise game"}`,
     );
     group.addEventListener("focus", () => {
+      if (!wheelInteractionEnabled()) return;
       if (state.hoveredFranchise?.child !== child) {
         state.hoveredFranchise = { parent, child };
         redraw();
@@ -101,7 +102,7 @@ export function renderFranchisePopouts(list, handlers) {
       }
     });
     group.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
+      if ((event.key === "Enter" || event.key === " ") && wheelInteractionEnabled()) {
         event.preventDefault();
         handlers.launchGame(child);
       }

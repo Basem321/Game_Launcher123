@@ -2,6 +2,7 @@ import { displayedDetailsGame, dom, invoke, sfx, state } from "./state.js";
 import { applyWheelStyle, escapeHtml } from "./theme.js";
 import { refreshAutoCollections, sortedGames } from "./collections.js";
 import { requestMedia } from "./hero-media.js";
+import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
 
 /// BUG-107: preference values interpolated into HTML must be numeric
 /// (coerced + clamped) and escaped — never raw backend strings.
@@ -176,6 +177,7 @@ export async function saveModal(callbacks) {
       state.hoverSound = document.getElementById("optHover").value;
       localStorage.setItem("radial-hover-sound", state.hoverSound);
       document.body.classList.toggle("cinematic-mode", state.features.cinematic_mode);
+      cancelSpinForContextChange("settings-save");
       applyWheelStyle(state.activeWheel);
       callbacks.renderWheel();
       callbacks.renderDetails();
@@ -186,6 +188,7 @@ export async function saveModal(callbacks) {
       const matchId = document.getElementById("fixMatchId").value.trim();
       if (game && title) {
         await invoke("save_game_override", { uniqueId: game.UniqueId, title, provider, matchId });
+        cancelSpinForContextChange("fix-match");
         game.Name = title;
         if (provider === "steam") game.SteamAppId = matchId;
         delete state.mediaCache[game.UniqueId];
@@ -210,6 +213,7 @@ export async function saveModal(callbacks) {
 }
 
 export function showItemMenu(game, x, y, callbacks) {
+  if (spinContextLocked()) return;
   sfx("popup_open");
   const menuEl = dom.menuEl();
   const pinned = state.pinnedIds.some((id) => id.toLowerCase() === game.UniqueId.toLowerCase());
@@ -217,7 +221,9 @@ export function showItemMenu(game, x, y, callbacks) {
   const actions = [
     [pinned ? "Unpin from Top" : "Pin to Top", async () => {
       const pinnedState = await invoke("toggle_pin", { uniqueId: game.UniqueId });
-      state.pinnedIds = await invoke("get_pinned_ids", {});
+      const pinnedIds = await invoke("get_pinned_ids", {});
+      cancelSpinForContextChange("pin");
+      state.pinnedIds = pinnedIds;
       game._pinned = pinnedState;
       if (state.autoCollections.length) refreshAutoCollections(true, callbacks.setPage);
       else {
@@ -237,6 +243,7 @@ export function showItemMenu(game, x, y, callbacks) {
     })],
     ["Hide Game", async () => {
       await invoke("hide_game", { uniqueId: game.UniqueId });
+      cancelSpinForContextChange("hide-game");
       const index = state.games.findIndex((entry) => entry.UniqueId === game.UniqueId);
       if (index >= 0) state.games.splice(index, 1);
       if (state.activeWheel.isLibraryHub) {

@@ -1,9 +1,10 @@
 import { currentPageGames, dom, invoke, sfx, state } from "./state.js";
 import { applyWheelStyle, randomAccent } from "./theme.js";
 import { mediaFor } from "./hero-media.js";
+import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
 
 export function enterSyntheticWheel(name, items, style = {}, setPageFn) {
-  if (!items.length) return;
+  if (spinContextLocked() || !items.length) return;
   state.wheelHistory.push({
     activeWheel: state.activeWheel, collectionBase: state.collectionBase, wheelItems: state.wheelItems,
     autoCollections: state.autoCollections, collectionCursor: state.collectionCursor, sortChronological: state.sortChronological,
@@ -21,6 +22,7 @@ export function enterSyntheticWheel(name, items, style = {}, setPageFn) {
 }
 
 export function openGamble(setPageFn) {
+  if (spinContextLocked()) return;
   const pool = [...state.games, ...(state.collectionBase.items || []), ...state.wheelItems]
     .filter((game) => game && !game.Wheel && (game.LaunchTarget || game.ExePath))
     .filter((game, index, all) => all.findIndex((item) =>
@@ -36,6 +38,7 @@ export function openGamble(setPageFn) {
 }
 
 export function openTimeline(setPageFn) {
+  if (spinContextLocked()) return;
   const game = currentPageGames()[state.selected];
   if (!game) return;
   const media = mediaFor(game);
@@ -63,10 +66,12 @@ export function openTimeline(setPageFn) {
 }
 
 export async function openWrapped(setPageFn) {
+  if (spinContextLocked()) return;
   const [history, playtime] = await Promise.all([
     invoke("get_play_history", {}),
     invoke("get_imported_playtime", {}),
   ]);
+  cancelSpinForContextChange("wrapped");
   state.playHistory = history || {};
   state.importedPlaytime = playtime || state.importedPlaytime;
   const allGames = [...state.games, ...(state.collectionBase.items || []), ...state.wheelItems]

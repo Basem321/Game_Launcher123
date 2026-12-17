@@ -5,18 +5,24 @@ import { renderDetails, renderWheel } from "./wheel-render.js";
 import { spinToRandom } from "./spin.js";
 import { showItemMenu } from "./modals.js";
 import { openGamble as openGambleImpl, openTimeline as openTimelineImpl, openWrapped as openWrappedImpl } from "./synthetic-wheels.js";
+import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
 
 function wheelHandlers() {
-  return { setPage, launchSelected, launchGame, showItemMenu: (g, x, y) => showItemMenu(g, x, y, wheelHandlers()) };
+  return {
+    setPage, launchSelected, launchGame, showItemMenu: (g, x, y) => showItemMenu(g, x, y, wheelHandlers()),
+    renderWheel: () => renderWheel(wheelHandlers()), renderDetails: () => renderDetails(setPage),
+  };
 }
 
 /// Replace library contents after a live scan (startup background
 /// refresh), preserving the displayed game's selection by identity.
 export function applyScannedGames(foundGames, handlers, keepId) {
+  const libraryHub = state.activeWheel.isLibraryHub;
+  cancelSpinForContextChange("library-scan");
   state.games.length = 0;
   for (const game of foundGames || []) state.games.push(game);
   state.libraryUpdatedAt = Date.now();
-  if (!state.activeWheel.isLibraryHub) return;
+  if (!libraryHub) return;
   state.collectionBase = { ...state.collectionBase, items: state.games, isLibraryHub: true };
   state.activeWheel = state.collectionBase;
   state.wheelItems = state.games;
@@ -31,6 +37,7 @@ export function applyScannedGames(foundGames, handlers, keepId) {
 }
 
 export function setPage(next) {
+  if (spinContextLocked()) return;
   const pages = Math.max(1, Math.ceil(state.visibleGames.length / PAGE_SIZE));
   state.page = (next + pages) % pages;
   state.selected = 0;
@@ -48,7 +55,7 @@ const gameKey = (game) => String(game?.UniqueId || game?.Name || "");
 /// into wheel mode). The game currently shown in the details panel stays
 /// selected by identity; otherwise indices are clamped into range.
 export function restoreWheelSelection(handlers) {
-  if (!handlers) return;
+  if (!handlers || spinContextLocked()) return;
   const keep = state.visibleGames[state.page * PAGE_SIZE + (state.hoveredIndex ?? state.selected)];
   const keepId = keep ? gameKey(keep) : "";
   // Synthetic wheels (Timeline/Random/Wrapped) preserve their intentional
@@ -75,6 +82,7 @@ export async function launchSelected() {
   // Launches the currently displayed game (hover preview or keyboard
   // selection); slice clicks commit selection first, so behavior for
   // keyboard/center-hub activation is unchanged.
+  if (spinContextLocked()) return;
   const game = displayedDetailsGame();
   if (!game) return;
   if (game.Wheel) {
@@ -120,6 +128,7 @@ export async function launchGame(game) {
 }
 
 export function nextPage(direction = 1) {
+  if (spinContextLocked()) return;
   sfx("button_click");
   setPage(state.page + direction);
 }
@@ -128,7 +137,9 @@ export function stepSelection(delta) {
   const length = currentPageGames().length;
   if (!length) return;
   state.selected = (state.selected + delta + length) % length;
+  state.selectionRevision = (state.selectionRevision || 0) + 1;
   state.hoveredIndex = null;
+  state.hoveredFranchise = null;
   state.lastHovered = state.selected;
   sfx("game_select");
   renderWheel(wheelHandlers());
@@ -156,17 +167,19 @@ export async function surpriseMe() {
   await spinToRandom(currentPageGames(), wheelHandlers(), targetIndex);
 }
 
-export function openGamble() { openGambleImpl(setPage); }
-export function openTimeline() { openTimelineImpl(setPage); }
-export function openWrapped() { return openWrappedImpl(setPage); }
+export function openGamble() { if (!spinContextLocked()) openGambleImpl(setPage); }
+export function openTimeline() { if (!spinContextLocked()) openTimelineImpl(setPage); }
+export function openWrapped() { return spinContextLocked() ? Promise.resolve() : openWrappedImpl(setPage); }
 
 export async function rescanLibrary() {
+  if (spinContextLocked()) return;
   const button = document.getElementById("rescanBtn");
   button.disabled = true;
   button.textContent = "Scanning…";
   sfx("library_refresh");
   try {
     const found = await invoke("discover_games", {});
+    cancelSpinForContextChange("rescan");
     state.games.splice(0, state.games.length, ...(found || []));
     state.libraryUpdatedAt = Date.now();
     state.hoveredIndex = null;
@@ -193,6 +206,7 @@ export async function rescanLibrary() {
 }
 
 export function toggleSort() {
+  if (spinContextLocked()) return;
   state.sortChronological = !state.sortChronological;
   state.visibleGames = sortedGames();
   setPage(0);
@@ -200,8 +214,10 @@ export function toggleSort() {
 }
 
 export async function openSubWheel(name) {
+  if (spinContextLocked()) return;
   const next = await invoke("load_sub_wheel", { name, source: state.activeWheel.source || "" });
   if (!next?.items?.length) throw new Error("The wheel has no launchable items.");
+  cancelSpinForContextChange("sub-wheel");
   state.wheelHistory.push({
     activeWheel: state.activeWheel, collectionBase: state.collectionBase, wheelItems: state.wheelItems,
     autoCollections: state.autoCollections, collectionCursor: state.collectionCursor, sortChronological: state.sortChronological,
@@ -220,6 +236,7 @@ export async function openSubWheel(name) {
 }
 
 export async function cycleCollection(delta) {
+  if (spinContextLocked()) return;
   if (state.autoCollections.length > 1) {
     applyAutoCollection(state.collectionCursor + delta, setPage);
     sfx("navigation_switch");
@@ -232,6 +249,7 @@ export async function cycleCollection(delta) {
 }
 
 export function goBackWheel() {
+  if (spinContextLocked()) return false;
   if (!state.wheelHistory.length) return false;
   const previous = state.wheelHistory.pop();
   state.activeWheel = previous.activeWheel;

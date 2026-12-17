@@ -1,6 +1,7 @@
 import { state } from "./state.js";
 import { applyWheelStyle } from "./theme.js";
 import { normalizeTimestampMs } from "./card-filters.js";
+import { spinContextLocked } from "./spin-context.js";
 
 export function isPinned(game) {
   return !!game?.UniqueId && state.pinnedIds.some((id) => id.toLowerCase() === game.UniqueId.toLowerCase());
@@ -100,7 +101,7 @@ export function buildAutoCollections(items) {
 }
 
 export function applyAutoCollection(index, setPage) {
-  if (!state.autoCollections.length) return;
+  if (spinContextLocked() || !state.autoCollections.length) return;
   state.collectionCursor = (index + state.autoCollections.length) % state.autoCollections.length;
   const collection = state.autoCollections[state.collectionCursor];
   state.activeWheel = { ...state.collectionBase, name: collection.name, items: collection.items };
@@ -111,6 +112,7 @@ export function applyAutoCollection(index, setPage) {
 }
 
 export function refreshAutoCollections(preserveName, setPage) {
+  if (spinContextLocked()) return;
   const name = preserveName ? state.autoCollections[state.collectionCursor]?.name : "All Games";
   state.autoCollections = buildAutoCollections(state.collectionBase.items || []);
   const nextIndex = Math.max(0, state.autoCollections.findIndex((collection) => collection.name === name));

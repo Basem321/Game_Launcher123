@@ -225,7 +225,7 @@ export function renderWheel(handlers) {
     group.setAttribute("aria-label", `Launch ${game.Name || "game"}`);
     group.addEventListener("focus", () => applyHover(i));
     group.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
+      if ((event.key === "Enter" || event.key === " ") && wheelInteractionEnabled()) {
         event.preventDefault();
         state.selected = i;
         state.hoveredIndex = null;

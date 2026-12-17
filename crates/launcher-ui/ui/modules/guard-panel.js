@@ -6,7 +6,6 @@ import { applyAutoCollection } from "./collections.js";
 // One notification per suspension action id, per UI run.
 const notifiedSuspensions = new Set();
 let lastGuardErrorAt = 0;
-
 function guardErrorSound() {
   const now = performance.now();
   if (now - lastGuardErrorAt < 1500) return;
@@ -67,7 +66,7 @@ document.getElementById("guardStopBtn")?.addEventListener("click", () => {
   });
 });
 
-export async function openTab(tab) {
+export async function openTab(tab) { if (state.spinInProgress) return;
   // Legacy names ("guard"/"dryrun"/"telemetry") map onto Guard sections.
   if (tab === "guard") tab = "overview";
   else if (tab === "dryrun") tab = "preview";
@@ -275,6 +274,7 @@ document.querySelectorAll(".nav-tab").forEach((button) => button.addEventListene
 }));
 document.querySelectorAll("[data-nav-action]").forEach((button) => button.addEventListener("click", () => {
   // No press click either: the destination wheel's own sound is the feedback.
+  if (state.spinInProgress) return;
   const action = button.dataset.navAction; markActiveNav((b) => b.dataset.navAction === action);
   if (action === "collections") cycleCollection(1).catch(() => {});
   else if (action === "wrapped" && !(state.activeWheel?.synthetic && state.activeWheel.name === "Gaming Wrapped")) openWrapped(); else if (action === "timeline") openTimeline();

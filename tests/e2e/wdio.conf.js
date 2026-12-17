@@ -57,6 +57,10 @@ if (isolate && expandedRun) {
 
 const appBinaryPath = process.env.RADIAL_E2E_BINARY
   || path.join(workspaceRoot, 'target', 'release', 'launcher-ui.exe');
+// Optional test-host-only WebView2 arguments (e.g. "--no-sandbox" when the
+// automation host itself runs inside a restricted job/sandbox that blocks the
+// nested WebView2 renderer sandbox). Unset = production-equivalent defaults.
+const webviewArgs = (process.env.RADIAL_E2E_WEBVIEW_ARGS || '').trim().split(/\s+/).filter(Boolean);
 
 const screenshotsDir = path.join(here, 'screenshots');
 
@@ -87,6 +91,7 @@ export const config = {
     browserName: 'tauri',
     'tauri:options': {
       application: appBinaryPath,
+      ...(webviewArgs.length ? { webviewOptions: { additionalBrowserArguments: webviewArgs } } : {}),
     },
   }],
 

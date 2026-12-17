@@ -24,6 +24,9 @@ export const state = {
   prefs: {},
   page: 0,
   selected: 0,
+  // Incremented on explicit selection changes so a spin can detect that the
+  // user chose a different game while the backend or animation was pending.
+  selectionRevision: 0,
   // Transient preview state: hovering a slice previews that game (details,
   // backdrop, hub) without committing it as `selected`. Null = no hover.
   hoveredIndex: null,

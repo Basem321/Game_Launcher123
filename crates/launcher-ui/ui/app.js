@@ -101,6 +101,7 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
 document.getElementById("playBtn").addEventListener("click", launchSelected);
 const centerHub = document.getElementById("centerHub");
 centerHub.addEventListener("click", () => {
+  if (state.spinInProgress) return;
   const mode = String(state.activeWheel.center || "close").toLowerCase();
   if (mode === "back") {
     if (!goBackWheel()) invoke("window_control", { action: "close" }).catch(() => {}); else syncNavAfterBack();
@@ -162,12 +163,13 @@ window.addEventListener("keydown", async (event) => {
   // button (native click), not also launch/spin from this handler.
   if (event.target.matches?.("button") && (event.key === "Enter" || event.key === " ")) return;
   if (event.key === "Escape") {
+    if (state.spinInProgress) return;
     if (state.currentTab !== "launcher") { openTab("launcher"); returnToBaseWheel(); }
     else if (goBackWheel()) syncNavAfterBack();
     else { sfx("application_shutdown"); window.RadialBridge.stopVideo(); invoke("window_control", { action: "close" }).catch(() => {}); }
   } else if (event.key === "Backspace" && goBackWheel()) { event.preventDefault(); syncNavAfterBack(); } else if (event.key.toLowerCase() === "q") cycleCollection(-1).catch(() => {});
   else if (event.key.toLowerCase() === "e") cycleCollection(1).catch(() => {});
-  else if (event.key.toLowerCase() === "v" && !event.repeat) {
+  else if (event.key.toLowerCase() === "v" && !event.repeat && !state.spinInProgress) {
     const phrases = [...state.games, ...state.wheelItems].flatMap((game) => [
       game.Name,
       ...(Array.isArray(game.Franchise) ? game.Franchise.map((child) => child.Name || child.Label) : []),
@@ -185,7 +187,7 @@ window.addEventListener("keydown", async (event) => {
   else if (event.key.toLowerCase() === "c") toggleSort();
   else if (event.key.toLowerCase() === "t") openTimeline();
   else if (event.key.toLowerCase() === "w") openWrapped();
-  else if (event.key === "/" && state.features.hotkey_search) {
+  else if (event.key === "/" && state.features.hotkey_search && !state.spinInProgress) {
     event.preventDefault();
     const query = prompt("Search installed games");
     if (query !== null) {
@@ -194,7 +196,7 @@ window.addEventListener("keydown", async (event) => {
       const seq = (state.searchSeq = (state.searchSeq || 0) + 1);
       try {
         const results = query.trim() ? await invoke("search_games", { query }) : sortedGames();
-        if (seq !== state.searchSeq) return;
+        if (seq !== state.searchSeq || state.spinInProgress) return;
         state.visibleGames = results;
         setPage(0);
       } catch (error) {
@@ -205,7 +207,7 @@ window.addEventListener("keydown", async (event) => {
     }
   }
   const keyNum = Number(event.key);
-  if (keyNum >= 1 && keyNum <= 9 && keyNum - 1 < currentPageGames().length) {
+  if (keyNum >= 1 && keyNum <= 9 && !state.spinInProgress && keyNum - 1 < currentPageGames().length) {
     state.selected = keyNum - 1; state.hoveredIndex = null;
     renderWheel(wheelHandlers);
     launchSelected();
@@ -219,7 +221,7 @@ window.addEventListener("keyup", (event) => {
   if (dom.modalOverlay().style.display !== "none") return;
   if (event.target.matches?.("input,textarea,select")) return;
   invoke("stop_voice_recognition", {}).then((phrase) => {
-    if (!phrase) return;
+    if (!phrase || state.spinInProgress) return;
     const norm = String(phrase).trim().toLowerCase();
     const found = state.visibleGames.findIndex((game) => String(game.Name || "").toLowerCase() === norm);
     if (found >= 0) {
