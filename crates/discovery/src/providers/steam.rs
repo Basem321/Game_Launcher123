@@ -52,6 +52,17 @@ impl SteamProvider {
         let state = root.get_section("AppState").unwrap_or(&root);
         let app_id = state.get_str("appid")?;
         let name = state.get_str("name")?;
+        // AppID 480 ("Spacewar") is Steam's placeholder/test app, used by
+        // emulated or cracked titles; it is never a real library game.
+        let placeholder_id = app_id.trim().parse::<u64>().is_ok_and(|id| id == 480);
+        if placeholder_id
+            || radial_core::naming::GameIdentityGate::is_placeholder_title(
+                Some(name),
+                Some(app_id.trim()),
+            )
+        {
+            return None;
+        }
         if [
             "Soundtrack",
             "Dedicated Server",
@@ -142,6 +153,7 @@ impl GameProvider for SteamProvider {
 
 #[cfg(test)]
 mod tests {
+    use super::SteamProvider;
     use crate::providers::common::primary_game_exe;
     use radial_core::parsing::VdfParser;
     use serde::Deserialize;
@@ -184,6 +196,52 @@ mod tests {
                 Some(case.expected.state_flags.as_str())
             );
         }
+    }
+
+    #[test]
+    fn steam_manifest_skips_spacewar_placeholder_and_keeps_real_game() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-unit")
+            .join(format!(
+                "steam-placeholder-{}",
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        let steamapps = root.join("steamapps");
+        for (appid, name) in [
+            ("480", "Spacewar"),
+            ("0480", "Spacewar"),
+            ("123", "Spacewar"),
+        ] {
+            let dir = steamapps.join("common").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let manifest = steamapps.join(format!("appmanifest_{appid}.acf"));
+            std::fs::write(
+                &manifest,
+                format!(
+                    "\"AppState\"\n{{\n\t\"appid\"\t\t\"{appid}\"\n\t\"name\"\t\t\"{name}\"\n\t\"stateflags\"\t\"4\"\n\t\"installdir\"\t\"{name}\"\n}}\n"
+                ),
+            )
+            .unwrap();
+            assert!(
+                SteamProvider::parse_manifest(&manifest, &steamapps).is_none(),
+                "{appid}/{name} must be rejected"
+            );
+        }
+        let real_dir = steamapps.join("common").join("RealGame");
+        std::fs::create_dir_all(&real_dir).unwrap();
+        let real = steamapps.join("appmanifest_100.acf");
+        std::fs::write(
+            &real,
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"100\"\n\t\"name\"\t\t\"Real Game\"\n\t\"stateflags\"\t\"4\"\n\t\"installdir\"\t\"RealGame\"\n}\n",
+        )
+        .unwrap();
+        let game = SteamProvider::parse_manifest(&real, &steamapps).unwrap();
+        assert_eq!(game.name, "Real Game");
+        assert_eq!(game.steam_app_id, "100");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
