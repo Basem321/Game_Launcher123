@@ -29,12 +29,19 @@ pub(super) fn query_start_kind(svc: SC_HANDLE) -> Result<ServiceStartKind, Strin
             return Err(format!("QueryServiceConfigW size failed: {error}"));
         }
     }
-    let mut buffer = vec![0u8; needed.max(256) as usize];
+    let words = (needed.max(256) as usize)
+        .div_ceil(std::mem::size_of::<u64>())
+        .max(1);
+    let mut buffer = vec![0u64; words];
+    let byte_len = buffer.len() * std::mem::size_of::<u64>();
+    if byte_len < std::mem::size_of::<QUERY_SERVICE_CONFIGW>() {
+        return Err("QueryServiceConfigW buffer smaller than header".into());
+    }
     unsafe {
         QueryServiceConfigW(
             svc,
             Some(buffer.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW),
-            buffer.len() as u32,
+            byte_len as u32,
             &mut needed,
         )
     }

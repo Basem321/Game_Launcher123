@@ -12,12 +12,14 @@ mod kernel_process;
 mod paths;
 mod pipe_server;
 mod session_feed;
+mod shutdown;
 mod telemetry;
 
 use engine::GuardEngine;
 use event_hub::EventHub;
 use kernel_process::KernelProcessHandle;
 use paths::log_msg;
+use shutdown::join_with_timeout;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -52,13 +54,22 @@ fn service_main(_args: Vec<OsString>) {
 fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     let stop_event: HANDLE = unsafe { CreateEventW(None, true, false, None)? };
     let stop_raw = stop_event.0 as usize;
+    let handle_closed = Arc::new(Mutex::new(false));
+    let handler_closed = Arc::clone(&handle_closed);
 
     // Register the control handler before Slow init/recovery so a Stop request
     // during startup is observed instead of being silently ignored.
     let status_handle = service_control_handler::register(SERVICE_NAME, move |ctl| match ctl {
         ServiceControl::Stop | ServiceControl::Shutdown => {
-            unsafe {
-                let _ = SetEvent(HANDLE(stop_raw as *mut _));
+            // Hold the lock across SetEvent so the shutdown path cannot
+            // CloseHandle(stop_event) concurrently with a control callback.
+            let closed = handler_closed
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !*closed {
+                unsafe {
+                    let _ = SetEvent(HANDLE(stop_raw as *mut _));
+                }
             }
             ServiceControlHandlerResult::NoError
         }
@@ -122,8 +133,14 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         log_msg(&log_path, "RadialGuard service stopped during startup");
-        unsafe {
-            let _ = CloseHandle(stop_event);
+        {
+            let mut closed = handle_closed
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            unsafe {
+                let _ = CloseHandle(stop_event);
+            }
+            *closed = true;
         }
         status_handle.set_service_status(ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,
@@ -227,8 +244,8 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     report_stop_pending(1);
 
     watchdog_stop.store(true, Ordering::Relaxed);
-    join_with_timeout(watchdog, Duration::from_secs(10));
-    join_with_timeout(events_pipe_handle, Duration::from_secs(10));
+    let _ = join_with_timeout(watchdog, Duration::from_secs(10));
+    let events_joined = join_with_timeout(events_pipe_handle, Duration::from_secs(10));
 
     // Roll back BEFORE stopping telemetry/kernel-process: rollback does
     // not depend on them (it only signals telemetry off), and guaranteeing
@@ -248,10 +265,6 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     kernel_process.stop();
     log_msg(&log_path, "RadialGuard service STOPPED");
 
-    unsafe {
-        let _ = CloseHandle(stop_event);
-    }
-
     status_handle.set_service_status(ServiceStatus {
         service_type: ServiceType::OWN_PROCESS,
         current_state: ServiceState::Stopped,
@@ -261,18 +274,14 @@ fn run_service() -> Result<(), Box<dyn std::error::Error>> {
         wait_hint: Duration::default(),
         process_id: None,
     })?;
+    if events_joined {
+        let mut closed = handle_closed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        unsafe {
+            let _ = CloseHandle(stop_event);
+        }
+        *closed = true;
+    }
     Ok(())
-}
-
-/// Joins a thread with an upper bound (BUG-002). On timeout the handle is
-/// dropped and shutdown proceeds; the process is exiting regardless, and
-/// the on-disk journal preserves any recovery still needed.
-fn join_with_timeout(handle: thread::JoinHandle<()>, timeout: Duration) {
-    let deadline = std::time::Instant::now() + timeout;
-    while !handle.is_finished() && std::time::Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(50));
-    }
-    if handle.is_finished() {
-        let _ = handle.join();
-    }
 }

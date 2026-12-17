@@ -126,10 +126,13 @@ pub fn service_pids() -> HashSet<u32> {
     if result.is_err() || returned == 0 {
         return out;
     }
+    let max_entries = buffer.len() * std::mem::size_of::<u64>()
+        / std::mem::size_of::<ENUM_SERVICE_STATUS_PROCESSW>();
+    let count = (returned as usize).min(max_entries);
     let entries = unsafe {
         std::slice::from_raw_parts(
             buffer.as_ptr() as *const ENUM_SERVICE_STATUS_PROCESSW,
-            returned as usize,
+            count,
         )
     };
     for entry in entries {
@@ -155,6 +158,7 @@ type NtQueryInformationProcessFn =
 
 const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
 const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004u32 as i32;
+const STATUS_BUFFER_TOO_SMALL: i32 = 0xC000_0023u32 as i32;
 
 fn nt_query_information_process() -> Option<NtQueryInformationProcessFn> {
     static FUNCTION: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
@@ -169,42 +173,69 @@ fn nt_query_information_process() -> Option<NtQueryInformationProcessFn> {
 fn query_command_line(handle: HANDLE) -> Option<String> {
     let query = nt_query_information_process()?;
     let mut size = 4096u32;
-    let mut buffer = vec![0u8; size as usize];
+    let mut buffer = vec![0u64; (size as usize).div_ceil(std::mem::size_of::<u64>())];
     let mut needed = 0u32;
     let mut status = unsafe {
         query(
             handle,
             PROCESS_COMMAND_LINE_INFORMATION,
             buffer.as_mut_ptr() as *mut c_void,
-            size,
+            (buffer.len() * std::mem::size_of::<u64>()) as u32,
             &mut needed,
         )
     };
-    if status == STATUS_INFO_LENGTH_MISMATCH {
-        size = needed.max(4096);
-        buffer.resize(size as usize, 0);
+    if status == STATUS_INFO_LENGTH_MISMATCH || status == STATUS_BUFFER_TOO_SMALL {
+        size = needed.clamp(4096, 65_536);
+        buffer.resize(size as usize / std::mem::size_of::<u64>() + 1, 0);
         status = unsafe {
             query(
                 handle,
                 PROCESS_COMMAND_LINE_INFORMATION,
                 buffer.as_mut_ptr() as *mut c_void,
-                size,
+                (buffer.len() * std::mem::size_of::<u64>()) as u32,
                 &mut needed,
             )
         };
     }
-    if status < 0 || buffer.len() < 16 {
+    if status < 0 {
+        return None;
+    }
+    let bytes = unsafe {
+        std::slice::from_raw_parts(
+            buffer.as_ptr() as *const u8,
+            buffer.len() * std::mem::size_of::<u64>(),
+        )
+    };
+    extract_unicode_string_bytes(bytes, bytes.as_ptr() as usize)
+}
+
+fn extract_unicode_string_bytes(bytes: &[u8], base_addr: usize) -> Option<String> {
+    if bytes.len() < 16 {
         return None;
     }
     // UNICODE_STRING on x64: u16 Length, u16 MaximumLength, 4 bytes padding,
     // then the Buffer pointer. Length is in bytes, not characters.
-    let length = usize::from(u16::from_ne_bytes([buffer[0], buffer[1]]));
-    let pointer = usize::from_ne_bytes(buffer[8..16].try_into().ok()?);
-    if length == 0 || length > 32_768 || pointer == 0 {
+    let length = usize::from(u16::from_ne_bytes([bytes[0], bytes[1]]));
+    let pointer = usize::from_ne_bytes(bytes[8..16].try_into().ok()?);
+    if length == 0 || length > 32_768 || !length.is_multiple_of(2) || pointer == 0 {
         return None;
     }
-    let units = unsafe { std::slice::from_raw_parts(pointer as *const u16, length / 2) };
-    Some(String::from_utf16_lossy(units))
+    let buf_end = base_addr.checked_add(bytes.len())?;
+    let str_end = pointer.checked_add(length)?;
+    if pointer < base_addr.checked_add(16)?
+        || str_end > buf_end
+        || !pointer.is_multiple_of(std::mem::align_of::<u16>())
+    {
+        return None;
+    }
+    let offset = pointer - base_addr;
+    let units: Vec<u16> = bytes[offset..offset + length]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&chunk| u16::from_ne_bytes(chunk))
+        .collect();
+    Some(String::from_utf16_lossy(&units))
 }
 
 #[cfg(test)]
@@ -227,5 +258,35 @@ mod tests {
         let identity = identity(u32::MAX);
         assert!(identity.full_path.is_none());
         assert!(identity.start_time.is_none());
+    }
+
+    #[test]
+    fn unicode_string_extraction_rejects_out_of_bounds_and_misaligned_pointers() {
+        let mut buf = vec![0u8; 64];
+        let base = 0x1000usize;
+        // Valid string at offset 16
+        let units: Vec<u16> = "ok".encode_utf16().collect();
+        buf[0..2].copy_from_slice(&((units.len() * 2) as u16).to_ne_bytes());
+        buf[8..16].copy_from_slice(&(base + 16).to_ne_bytes());
+        for (i, u) in units.iter().enumerate() {
+            buf[16 + i * 2..16 + i * 2 + 2].copy_from_slice(&u.to_ne_bytes());
+        }
+        assert_eq!(
+            extract_unicode_string_bytes(&buf, base).as_deref(),
+            Some("ok")
+        );
+
+        // Pointer outside buffer must fail closed
+        buf[8..16].copy_from_slice(&(base + 128).to_ne_bytes());
+        assert_eq!(extract_unicode_string_bytes(&buf, base), None);
+
+        // Misaligned pointer must fail closed
+        buf[8..16].copy_from_slice(&(base + 17).to_ne_bytes());
+        assert_eq!(extract_unicode_string_bytes(&buf, base), None);
+
+        // Length overflow past buffer end must fail closed
+        buf[8..16].copy_from_slice(&(base + 16).to_ne_bytes());
+        buf[0..2].copy_from_slice(&(100u16).to_ne_bytes());
+        assert_eq!(extract_unicode_string_bytes(&buf, base), None);
     }
 }

@@ -88,15 +88,19 @@ fn enum_active_dependents_handle(svc: SC_HANDLE) -> Result<Vec<String>, String> 
     // Fetch, retrying once if the dependent set grew between calls
     // (the buffer-size race that previously masqueraded as "none").
     for _attempt in 0..2 {
-        let mut buf = vec![0u8; needed as usize];
-        let mut fetch_needed = needed;
+        let words = (needed as usize)
+            .div_ceil(std::mem::size_of::<u64>())
+            .max(1);
+        let mut buf = vec![0u64; words];
+        let byte_len = buf.len() * std::mem::size_of::<u64>();
+        let mut fetch_needed = byte_len as u32;
         let mut fetch_count = 0u32;
         let ok = unsafe {
             EnumDependentServicesW(
                 svc,
                 SERVICE_ACTIVE,
                 Some(buf.as_mut_ptr() as *mut ENUM_SERVICE_STATUSW),
-                needed,
+                byte_len as u32,
                 &mut fetch_needed,
                 &mut fetch_count,
             )
@@ -106,11 +110,10 @@ fn enum_active_dependents_handle(svc: SC_HANDLE) -> Result<Vec<String>, String> 
                 if fetch_count == 0 {
                     return Ok(Vec::new());
                 }
+                let max_entries = byte_len / std::mem::size_of::<ENUM_SERVICE_STATUSW>();
+                let count = (fetch_count as usize).min(max_entries);
                 let slice = unsafe {
-                    std::slice::from_raw_parts(
-                        buf.as_ptr() as *const ENUM_SERVICE_STATUSW,
-                        fetch_count as usize,
-                    )
+                    std::slice::from_raw_parts(buf.as_ptr() as *const ENUM_SERVICE_STATUSW, count)
                 };
                 return Ok(slice
                     .iter()

@@ -161,7 +161,8 @@ pub fn icmp_ping_ms(ipv4: [u8; 4]) -> Option<f64> {
 
     let send_data = [0x61u8; 32];
     let reply_size = std::mem::size_of::<ICMP_ECHO_REPLY>() + send_data.len() + 16;
-    let mut reply_buf = vec![0u8; reply_size];
+    let mut reply_buf = aligned_buffer(reply_size);
+    let reply_bytes = (reply_buf.len() * std::mem::size_of::<u64>()) as u32;
     let dest_addr = u32::from_le_bytes(ipv4);
 
     let count = unsafe {
@@ -172,7 +173,7 @@ pub fn icmp_ping_ms(ipv4: [u8; 4]) -> Option<f64> {
             send_data.len() as u16,
             None,
             reply_buf.as_mut_ptr() as *mut c_void,
-            reply_size as u32,
+            reply_bytes,
             1000,
         )
     };
