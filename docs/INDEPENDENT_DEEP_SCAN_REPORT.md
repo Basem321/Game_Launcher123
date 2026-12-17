@@ -283,3 +283,99 @@ Test-count growth: Rust 398 -> 409 (+5 policy, +1 process-probe Unicode validati
 ## Phase 2 Final Verdict
 
 **READY FOR PR #6 REVIEW - NOT MERGED.** All Phase 2 code, test, dependency, documentation, mutation (20/20), provider API (4/4), and native Release E2E (9 smoke + 5 expanded) checks are green on this branch, with the real user profile untouched. Destructive installer/live Guard/service-control runs, live provider calls, real game launches, and human manual Windows QA remain unexecuted and must be accepted/completed on a suitable VM or manual session before merge/release where applicable.
+
+---
+
+# Phase 3 - Final Spin Keyboard / Navigation Race Audit (2026-12-17)
+
+This section appends the confirmed IND-07 finding and its fix to PR #6. The Phase 1 and Phase 2 reports above are preserved verbatim.
+
+- **Branch:** `audit/independent-deep-scan` (existing PR #6; no new branch or PR)
+- **IND-07 source SHA:** `f74605c22a3e43b202272fb2e342eab87969c6b8` (`fix(ui): guard spin lifecycle against keyboard and navigation races (IND-07)`)
+- **Final Release binary SHA256:** `AA6DC1287CEA65BF5729AE34A2A726F41A5ACAE9093AD262F81C4D805AAC6658`
+- **Final Release binary:** `target\release\launcher-ui.exe`, 15,504,896 bytes, mtime `2026-12-17T11:18:56.762+02:00`; built with `cargo clean -p launcher-ui --release` then `cargo build --workspace --release --locked` (4m 03s, exit 0)
+- **Docs commit:** the commit adding this Phase 3 section; a commit cannot contain its own hash.
+
+## IND-07 - Spin keyboard / navigation concurrency race
+
+| Field | Detail |
+|---|---|
+| ID / Severity | IND-07 / Medium |
+| Component | Launcher wheel UI - spin lifecycle, keyboard/navigation/input handlers |
+| Fixed files | `crates/launcher-ui/ui/modules/spin.js` (lifecycle rewrite, 291 lines); new `crates/launcher-ui/ui/modules/spin-context.js` (35 lines); `navigation.js`, `app.js`, `cards.js`, `collections.js`, `modals.js`, `synthetic-wheels.js`, `guard-panel.js`, `wheel-render.js`, `wheel-franchise.js`, `state.js` (gates/cancellation) |
+| Root cause | `spinToRandom()` set `state.spinInProgress = true` and then awaited the backend `spin_wheel` call. During that pending window (and the later CSS animation) the global `keydown` handler and navigation functions still mutated page, collection, sort, active wheel, visible list, or selection. `animateWheel()` then re-read `currentPageGames()` after the backend responded, so the target index could refer to a different game/list/page or be out of range. The baseline `selectionAtSpinStart`/`pageAtSpinStart` was also captured inside `animateWheel()` **after** the backend wait, so a keyboard selection made while the backend was pending was treated as the initial selection and overwritten at settlement. |
+| Reproduction | 1. Start Surprise Me on a multi-game wheel. 2. While `spin_wheel` is pending (or during the CSS rotation), press ArrowRight/ArrowLeft, PageDown/PageUp, Q/E, Tab, C, T, W, G, a numeric key, or scroll the wheel; or start a search/rescan/`openWrapped` that resolves mid-spin. 3. Let the backend respond and the animation settle. Before the fix, context-changing keys could change the page/collection/list so the target index pointed at another game or out of range, and an arrow selection made during backend latency could be overwritten by the random target. |
+| Fix - interaction contract | `spin-context.js` is the central coordinator: `spinContextLocked()` reports `state.spinInProgress`; `registerSpinCancel()` lets the active spin be cancelled; `cancelSpinForContextChange(reason)` cancels the spin synchronously before an async context replacement mutates the wheel. Synchronous context-changing actions are blocked while spinning: `setPage`/`nextPage`, `goBackWheel`, `restoreWheelSelection`, `launchSelected`/`launchGame` UI paths, `cycleCollection`, `toggleSort`, `openGamble`/`openTimeline`/`openWrapped`, `openSubWheel`, `rescanLibrary`, `applyFiltered`/`selectGame`/`setDisplayMode`, `applyAutoCollection`/`refreshAutoCollections`, item menu, settings/fix-match saves, nav tabs/actions, center hub, slice/franchise pointer and keyboard activation, search (`/`), numeric launch, voice activation. Async operations that may resolve mid-spin (`applyScannedGames`, `rescanLibrary`, `openSubWheel`, `openWrapped`, pin/hide/fix-match/settings save) call `cancelSpinForContextChange()` before replacing context. Stale search/voice results are dropped while spinning. |
+| Fix - safe selection preserved | Arrow keys (`stepSelection`) remain usable during backend latency and CSS animation. `stepSelection` increments `state.selectionRevision` and clears hover/franchise state; `spinToRandom()` snapshots selection, page, active wheel, page keys and all-list keys **before** the backend call; `selectionTouched()` detects any user selection change and prevents the random target from overwriting it. The wheel page and list stay unchanged, and details remain synchronized via `renderWheel`/`renderDetails`. |
+| Fix - target identity and lifecycle | `spin.js` (`contextValid` L46, `targetValid` L53, `selectionTouched` L61, `finishSession` L86, `cancelSession` L104, `settleSpin` L123, `animateWheel` L165, `spinToRandom` L236) keeps the target index pinned to the pre-backend snapshot and tracks the target game by `UniqueId || Name`. Before animation and before selection commit it re-verifies active wheel identity, page, full visible list keys, current-page keys, and target identity/range. Settlement never assigns an invalid index; it clamps/re-renders instead. The backend plan supplies timing only; target comes from the pinned session. |
+| Fix - cleanup on every exit | `finishSession()` idempotently restores `state.spinInProgress = false`, clears timeout + `requestAnimationFrame`, resets wheel CSS `transform`/`transition` to `0deg`/`none`, immediately stops the spin audio loop, clears hover/franchise hover, unregisters cancellation, and resolves the cancel/animation promises. It handles backend rejection (fallback plan), backend delay (cancel race), audio fade rejection (immediate stop + warning), render exceptions (wrapped/logged), stale/invalid context (no commit), and rapid repeated spin attempts (ignored while active). No permanently locked flag or rotated wheel remains. |
+
+## IND-07 Regression Tests
+
+`tools/test-spin-hover-guard.mjs` now has **18 behavior-oriented tests** (up from 3 at Phase 2), using real handler dispatch, real `keydown`/`wheel`/pointer/focus listeners, deferred backend promises, real module state, and deterministic fixture identities. No game is launched; launch calls are captured by handlers/bridge stubs.
+
+| # | Test | Covers |
+|---|---|---|
+| 1 | shared gate tracks spinInProgress and pointer paths guarded | shared flag + no module-local flag |
+| 2 | spin suppresses all pointer handlers from before backend resolves until settle, then resumes | pointer hover/leave/click/contextmenu/franchise pointer; slice and franchise keyboard Enter blocked during spin and resumes after settle |
+| 3 | rejected spin_wheel and failed audio fade still clear spin state | backend rejection, `audio_loop_fade_stop` rejection fallback, render exception cleanup, transform/frame cleanup |
+| 4 | ArrowRight during a delayed backend updates details and is not overwritten at settlement | pre-backend snapshot + selectionRevision |
+| 5 | ArrowLeft during a delayed backend wraps selection and settlement preserves it | wrap-around selection during pending backend |
+| 6 | arrow selection during CSS animation is preserved and details stay synchronized | animation phase + audio start/fade-stop assertions |
+| 7 | PageDown during pending and PageUp during animation are blocked without changing page or list | page context protection in both phases |
+| 8 | Q/E and Tab collection cycling are blocked during spin without stale context changes | auto collections + sub-wheel backend not called |
+| 9 | C sorting, T timeline, W wrapped, and G gamble are blocked during spin | sort/synthetic context protection |
+| 10 | wheel scroll and numeric selection are blocked during spin | scroll page/collection changes + digit launch |
+| 11 | search results completing during spin are dropped and slash is blocked while spinning | stale async search result |
+| 12 | out-of-range target after simulated context change is never committed | stale index, same-size reorder by target identity, clamping/render, no audio |
+| 13 | backend rejection recovers and a later spin succeeds cleanly | recovery + subsequent spin |
+| 14 | rapid double spin requests are ignored while one is pending | single-flight spin |
+| 15 | library rescan replacement during pending spin cancels cleanly and never commits old target | `applyScannedGames` cancellation, hover cleanup, old backend completion ignored |
+| 16 | async openWrapped resolving mid-animation cancels spin cleanly before entering Wrapped | mid-animation async cancellation, immediate loop stop, Wrapped context clean |
+| 17 | gamepad page and launch edges are blocked during spin | gamepad input path |
+| 18 | Escape, Backspace, Enter, V, and wheel buttons are blocked during spin | global keyboard/button paths, history preserved |
+
+Additional source/line fixes covered by the suite: `wheel-render.js` slice keyboard activation is gated by `wheelInteractionEnabled()`; `wheel-franchise.js` focus and keyboard activation are gated; `navigation.js` `wheelHandlers()` now supplies `renderWheel`/`renderDetails` callbacks; `applyScannedGames` captures `libraryHub` before cancellation; `openWrapped`/rescan/sub-wheel cancel before mutating.
+
+## IND-07 Native Windows E2E Evidence
+
+The expanded WebdriverIO suite (`tests/e2e/specs/expanded.spec.js`) now has **6 tests** (was 5). The new test **"keeps keyboard selection safe and blocks context changes during a delayed spin backend"**:
+
+1. Normalizes to the pinned deterministic fixture (`Fixture Charlie`) on the isolated seeded profile.
+2. Wraps only `window.RadialBridge.invoke` for `spin_wheel` in the live WebView2 page, holding the real backend response until released (all other commands pass through).
+3. Triggers spin, sends real WebDriver keyboard input (`ArrowRight`) while the backend is pending, and asserts details switch to `Fixture Alpha`.
+4. Sends real keyboard `PageDown`, `q`, `c`, `t`, `g`, `s`, `Space` during pending: asserts page text, description, center-hub mode, slice list, and single `spin_wheel` call are unchanged.
+5. Releases the real backend response, waits for the real CSS animation, sends `ArrowLeft` then `ArrowRight` during animation, sends `PageUp`, and asserts selection/details stay on `Fixture Alpha`.
+6. Waits for settlement and asserts the arrow-chosen game is preserved, page/list are unchanged, wheel transform is `rotate(0deg)` and transition is `none`; restores the original bridge in `finally`.
+
+No actual game is launched; fixture targets are non-existent paths under `C:\RadialE2EFixture`. The isolated disposable profile under `%TEMP%\radial-launcher-e2e-profile` is used; the harness `onComplete` real `%APPDATA%\RadialLauncher` mtime check passed unchanged.
+
+E2E environment note: the automation host's job/sandbox blocks `reg query` (so tauri-service could not auto-detect WebView2) and blocks the nested WebView2 renderer sandbox (renderer never started; page target stayed empty). Test-host-only overrides were used without production changes: `EDGEDRIVER_VERSION=159.0.4402.55` (pins the already-installed 159.0.4402.55 runtime and makes the service download/prepend matching msedgedriver) and `RADIAL_E2E_WEBVIEW_ARGS="--no-sandbox"` (passed through `tauri:options.webviewOptions.additionalBrowserArguments`; new optional env in `tests/e2e/wdio.conf.js`, unset for normal runs). This workaround is documented in `tests/e2e/README.md`; it affects only the test harness invocation, not the application or its default E2E configuration.
+
+| Check | Result | Evidence |
+|---|---|---|
+| `node --test tools/test-spin-hover-guard.mjs` | **18 passed, 0 failed** | run above |
+| `node --test tools/test-*.mjs` | **79 passed, 0 failed** (64 at Phase 2 + 15 new spin tests) | `artifacts/ind07-js.log` (git-ignored) |
+| `node --check` on all UI JS + `expanded.spec.js` + `wdio.conf.js` | Pass | fresh run |
+| `cargo fmt --all -- --check` | Pass (no diffs) | fresh run |
+| `cargo clippy --workspace --all-targets --release -- -D warnings` | Pass (28.39s, 0 warnings) | fresh run |
+| `cargo test --workspace --release --locked` | **409 passed, 0 failed, 0 ignored** (20 result lines) | `artifacts/ind07-test.log` |
+| `cargo build --workspace --release --locked` after `cargo clean -p launcher-ui --release` | Pass (4m 03s) | `artifacts/ind07-build.log`; binary SHA256 `AA6DC128...AAC6658` |
+| `powershell -ExecutionPolicy Bypass -File .\tools\check-line-limits.ps1` | PASS (all Rust/non-vendored JS under `crates/` <= 299 lines; `spin.js` 291) | fresh run |
+| `npm run test:e2e:smoke` (native Release executable) | **9 passing** (9.9s; spec file 12s) | `artifacts/ind07-e2e-smoke.log` |
+| `npm run test:e2e:expanded` (native Release executable) | **6 passing** (25.3s; spec file 27s), including delayed-backend keyboard test | `artifacts/ind07-e2e-expanded.log` |
+
+No Rust code was changed by IND-07; launch behavior, user data schemas, hero messages, CSP/ACL, and Guard invariants are untouched.
+
+## IND-07 Remaining Limitations
+
+1. **No human manual QA:** automated native E2E verifies real keyboard events, delayed backend, CSS animation and DOM state in the Release WebView2 app, but no human visual/audio session was performed.
+2. **Backend rejection in native E2E:** the `spin_wheel` backend is a synchronous infallible command in production; rejection/fallback cleanup is covered by the Node harness (test 3/13) rather than by fault injection in the native app.
+3. **Audio worker fault injection:** fade acknowledgement rejection is covered in the Node harness; native E2E exercises the normal audio loop start/fade-stop path only.
+4. **Async context cancellation scope:** rescan, sub-wheel, `openWrapped`, pin/hide and fix-match cancellation paths are covered behaviorally in the Node harness; native E2E covers the delayed spin backend + keyboard context-blocking path, not every async backend combination.
+5. **Never-resolving backend:** a backend promise that never resolves leaves the spin pending (context-changing async operations can still cancel it); the production `spin_wheel` command is local and synchronous, and Escape/context keys are intentionally blocked rather than force-unlocking.
+6. **E2E host sandbox overrides:** native E2E on this automation host required `EDGEDRIVER_VERSION` and `RADIAL_E2E_WEBVIEW_ARGS=--no-sandbox`; normal developer/CI hosts should leave both unset. The binary and production configuration were not altered.
+
+## Phase 3 Final Verdict
+
+**IND-07 FIXED AND VERIFIED ON EXISTING PR #6 - NOT MERGED.** Source commit `f74605c22a3e43b202272fb2e342eab87969c6b8`; Release binary SHA256 `AA6DC1287CEA65BF5729AE34A2A726F41A5ACAE9093AD262F81C4D805AAC6658`. JS 79/79, Rust 409/409, fmt/clippy/build clean, native Release E2E 9/9 smoke + 6/6 expanded (including delayed-backend real keyboard regression) all green; real user profile untouched, no game launched.
