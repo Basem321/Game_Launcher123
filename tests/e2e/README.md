@@ -1,0 +1,62 @@
+# Radial Launcher — Tauri E2E (WebdriverIO, test-only)
+
+Native end-to-end harness driving the **actual Release executable**
+(`target\release\launcher-ui.exe`) through WebdriverIO +
+`@wdio/tauri-service` using the official **external** `tauri-driver`
+provider. This package is test-only: it is not imported by the app, adds
+no embedded test plugin and no test-only capabilities to production
+builds, and does not change production Tauri permissions/CSP.
+
+## Prerequisites
+
+- Rust stable + `cargo build --workspace --release` (produces the exe above)
+- `cargo install --locked tauri-driver` (external provider binary)
+- Node.js matching WebdriverIO 10.2 engines (`>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1`; Phase 2 verified with portable Node v22.24.0 / npm 10.9.9)
+- Edge + WebView2 Runtime (the service auto-manages MSEdgeDriver)
+- The production launcher must be **closed** (single-instance mutex)
+
+```powershell
+cargo build --workspace --release
+cargo install --locked tauri-driver
+cd tests\e2e
+npm install
+npm run test:e2e
+```
+
+> Node note: WebdriverIO 10.2.0 declares `engines: node >=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1`.
+> The host's original Node v22.19.0 was below that range; E2E runs use a portable
+> Node v22.24.0 (`%LOCALAPPDATA%\Programs\node-v22.24.0\node.exe`). This affects only the
+> test harness, not the production app.
+
+## Profile isolation (safety)
+
+`wdio.conf.js` redirects `APPDATA`/`LOCALAPPDATA` to a disposable profile
+(default `%TEMP%\radial-launcher-e2e-profile`, override with
+`RADIAL_E2E_PROFILE`) **before** the app is spawned, so tests never touch
+the real `%APPDATA%\RadialLauncher` library/settings/credentials.
+`RADIAL_E2E_BINARY` overrides the executable path. Set
+`RADIAL_E2E_ISOLATE=0` only inside a disposable VM.
+
+Outputs (git-ignored): `screenshots/` (per-step + failure captures),
+`logs/` (service log dir; backend/frontend log capture is enabled in the
+service options and surfaces in WDIO reports).
+
+## Config keys
+
+`driverProvider: 'external'`, `appBinaryPath` → `target\release\launcher-ui.exe`,
+`captureBackendLogs/captureFrontendLogs: true` (debug level),
+`autoDownloadEdgeDriver: true`, `maxInstances: 1` (single-instance app).
+
+## Scenario coverage
+
+`specs/app.spec.js` (9 tests, unchanged from baseline) covers: startup render,
+Wheel↔Cards switching, card search + empty state, rapid navigation stress,
+keyboard input tolerance, window resize, Settings open/close, conditional
+details controls, document-health assertion, screenshots + log capture.
+
+`specs/expanded.spec.js` (5 tests, Phase 2) runs against a seeded disposable
+profile and the local mock media API (`tests/mock-api/mock_media_api.py`):
+pinned-order + Cards filter restore (IND-01), synthetic Timeline/Random/Wrapped
+wheels, spin pointer suppression (IND-02), rapid switching + Fix Match + hero
+video fallback (IND-06 video URL safety), and audio mute/persistence/lifecycle
+error handling. No real game is launched.
