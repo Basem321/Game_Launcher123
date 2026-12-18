@@ -6,6 +6,7 @@ import { spinToRandom } from "./spin.js";
 import { showItemMenu } from "./modals.js";
 import { openGamble as openGambleImpl, openTimeline as openTimelineImpl, openWrapped as openWrappedImpl } from "./synthetic-wheels.js";
 import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
+import { setButtonContent } from "./icons.js";
 
 function wheelHandlers() {
   return {
@@ -105,7 +106,7 @@ export async function launchGame(game) {
   try {
   sfx("game_launch");
   window.RadialBridge.stopVideo();
-  button.textContent = "Launching…";
+  setButtonContent(button, { icon: "loader", label: "Launching…", busy: true });
     await invoke("launch_game", {
       launchTarget: game.LaunchTarget || "",
       launchArgs: game.LaunchArgs || "",
@@ -120,7 +121,7 @@ export async function launchGame(game) {
   } catch (error) {
     sfx("game_launch_failed");
     dom.descEl().textContent = `Could not launch ${game.Name}: ${String(error)}`;
-    button.textContent = "▶ Play Game";
+    setButtonContent(button, { icon: "play", label: "Play Game" });
   } finally {
     launchInProgress = false;
     button.disabled = false;
@@ -175,7 +176,7 @@ export async function rescanLibrary() {
   if (spinContextLocked()) return;
   const button = document.getElementById("rescanBtn");
   button.disabled = true;
-  button.textContent = "Scanning…";
+  setButtonContent(button, { icon: "loader", label: "Scanning…", busy: true, ariaLabel: "Scanning installed games" });
   sfx("library_refresh");
   try {
     const found = await invoke("discover_games", {});
@@ -201,7 +202,7 @@ export async function rescanLibrary() {
     dom.descEl().textContent = `Library scan failed: ${String(error)}`;
   } finally {
     button.disabled = false;
-    button.textContent = "Rescan";
+    setButtonContent(button, { icon: "refresh", label: "Rescan", ariaLabel: "Rescan installed games" });
   }
 }
 

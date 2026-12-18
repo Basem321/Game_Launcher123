@@ -3,6 +3,7 @@ import { applyWheelStyle, escapeHtml } from "./theme.js";
 import { refreshAutoCollections, sortedGames } from "./collections.js";
 import { requestMedia } from "./hero-media.js";
 import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
+import { createIcon, iconSvg, setIcon } from "./icons.js";
 
 /// BUG-107: preference values interpolated into HTML must be numeric
 /// (coerced + clamped) and escaped — never raw backend strings.
@@ -45,6 +46,7 @@ function featureCheck(key, label) {
 export function openSettingsModal() {
   sfx("popup_open");
   state.modalMode = "settings";
+  setIcon(document.getElementById("modalIcon"), "settings");
   document.getElementById("modalTitle").textContent = "Launcher Settings";
   document.getElementById("modalBody").innerHTML = `
     <div class="settings-section">Audio</div>
@@ -96,6 +98,7 @@ export function openFixMatchModal(game) {
   if (!game) return;
   sfx("popup_open");
   state.modalMode = "fix";
+  setIcon(document.getElementById("modalIcon"), "edit");
   document.getElementById("modalTitle").textContent = `Fix Match — ${game.Name}`;
   document.getElementById("modalBody").innerHTML = `
     <div class="settings-row">
@@ -103,7 +106,7 @@ export function openFixMatchModal(game) {
         <option value="steam">Steam</option><option value="igdb">IGDB</option><option value="steamgriddb">SteamGridDB</option>
       </select>
       <input id="fixSearch" type="text" value="${escapeHtml(game.Name)}" aria-label="Search game match">
-      <button class="sec-btn" type="button" data-fix-search>Search</button>
+      <button class="sec-btn" type="button" data-fix-search><span class="icon">${iconSvg("search")}</span> Search</button>
     </div>
     <div id="fixResults" style="display:flex;flex-direction:column;gap:5px;max-height:180px;overflow:auto;"></div>
     <label>Display name<input id="fixTitle" type="text" value="${escapeHtml(game.Name)}"></label>
@@ -219,7 +222,7 @@ export function showItemMenu(game, x, y, callbacks) {
   const pinned = state.pinnedIds.some((id) => id.toLowerCase() === game.UniqueId.toLowerCase());
   menuEl.replaceChildren();
   const actions = [
-    [pinned ? "Unpin from Top" : "Pin to Top", async () => {
+    [pinned ? "pin-off" : "pin", pinned ? "Unpin from Top" : "Pin to Top", async () => {
       const pinnedState = await invoke("toggle_pin", { uniqueId: game.UniqueId });
       const pinnedIds = await invoke("get_pinned_ids", {});
       cancelSpinForContextChange("pin");
@@ -231,17 +234,17 @@ export function showItemMenu(game, x, y, callbacks) {
         callbacks.setPage(state.page);
       }
     }],
-    ["Rescan Media", async () => {
+    ["refresh", "Rescan Media", async () => {
       delete state.mediaCache[game.UniqueId];
       dom.descEl().textContent = "Refreshing artwork and details…";
       requestMedia(game, true, callbacks);
     }],
-    ["Fix Match…", () => openFixMatchModal(game)],
-    ["Open File Location", () => invoke("open_game_location", {
+    ["edit", "Fix Match…", () => openFixMatchModal(game)],
+    ["folder", "Open File Location", () => invoke("open_game_location", {
       launchTarget: game.LaunchTarget || "", exePath: game.ExePath || "",
       uniqueId: game.UniqueId || "",
     })],
-    ["Hide Game", async () => {
+    ["eye-off", "Hide Game", async () => {
       await invoke("hide_game", { uniqueId: game.UniqueId });
       cancelSpinForContextChange("hide-game");
       const index = state.games.findIndex((entry) => entry.UniqueId === game.UniqueId);
@@ -255,13 +258,14 @@ export function showItemMenu(game, x, y, callbacks) {
         callbacks.setPage(0);
       }
     }],
-    ["Settings…", openSettingsModal],
+    ["settings", "Settings…", openSettingsModal],
   ];
-  for (const [label, action] of actions) {
+  for (const [icon, label, action] of actions) {
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("role", "menuitem"); // BUG-124 semantics
-    button.textContent = label;
+    button.appendChild(createIcon(icon, { className: "menu-icon" }));
+    button.appendChild(document.createTextNode(label));
     button.addEventListener("click", async () => {
       menuEl.style.display = "none";
       try { await action(); } catch (error) { dom.descEl().textContent = String(error); }

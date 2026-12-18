@@ -6,6 +6,7 @@ import { launchGame, restoreWheelSelection } from "./navigation.js";
 import { showItemMenu } from "./modals.js";
 import { spinContextLocked } from "./spin-context.js";
 import { inTimeWindow as timeMatches } from "./card-filters.js";
+import { createIcon } from "./icons.js";
 import "./dropdowns.js"; // themed dropdowns for the toolbar selects (side-effect init)
 
 // Cards View replaces ONLY the wheel stage. Selection lives in the
@@ -149,19 +150,20 @@ function buildTile(game, idx) {
   // No direct rendering: artwork arrives only via the unified
   // backend command (see ensureArtwork), keeping one pipeline.
   art.append(img, placeholder);
-  if (isPinned(game)) art.appendChild(h("span", "tile-pin", "📌 Pinned"));
+  if (isPinned(game)) { const pin = h("span", "tile-pin"); pin.append(createIcon("pin"), document.createTextNode("Pinned")); art.appendChild(pin); }
   // No developer/publisher field exists in the data model, so the
   // subtitle shows genre only (source labels like "Steam"/
   // "Registry"/"FolderScan" are intentionally not displayed).
   const subtitle = media.Genre || game.Genre || "";
   const sub = h("p", "tile-sub", subtitle); sub.hidden = !subtitle;
+  const metaItem = (icon, text) => { const n = h("span", "tile-meta-item"); n.append(createIcon(icon), document.createTextNode(text)); return n; };
   const meta = h("div", "tile-meta"); const minutes = playtimeMinutes(game);
-  if (minutes > 0) { const hrs = minutes / 60; meta.appendChild(h("span", null, `🕒 ${hrs >= 1 ? `${hrs >= 10 ? Math.round(hrs) : hrs.toFixed(1)}h` : `${Math.round(minutes)}m`} played`)); }
+  if (minutes > 0) { const hrs = minutes / 60; meta.appendChild(metaItem("clock", `${hrs >= 1 ? `${hrs >= 10 ? Math.round(hrs) : hrs.toFixed(1)}h` : `${Math.round(minutes)}m`} played`)); }
   const last = lastPlayedTime(game);
   if (last > 0 && state.features.playtime_lastplayed !== false) meta.appendChild(h("span", null, `Last played ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(last)}`));
-  const play = h("button", "play-btn tile-play", "▶ Play"); play.type = "button";
+  const play = h("button", "play-btn tile-play"); play.type = "button"; play.append(createIcon("play"), document.createTextNode("Play"));
   play.addEventListener("click", (e) => { e.stopPropagation(); if (!spinContextLocked()) launchGame(game); });
-  const menuBtn = h("button", "sec-btn tile-menu-btn", "⋯"); menuBtn.type = "button";
+  const menuBtn = h("button", "sec-btn tile-menu-btn"); menuBtn.type = "button"; menuBtn.appendChild(createIcon("more"));
   menuBtn.setAttribute("aria-label", `Actions for ${game.Name || "game"}`);
   menuBtn.addEventListener("click", (e) => { e.stopPropagation(); selectGame(game); const r = menuBtn.getBoundingClientRect(); openMenu(game, r.left, r.bottom + 4); });
   const actions = h("div", "tile-actions", null); actions.append(play, menuBtn);

@@ -229,6 +229,7 @@ test("hero.html suppresses unsupported video URLs, handles video error fallback,
         return heroEls.get(id);
       },
       createElement: () => mk("created"),
+      createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
       addEventListener() {},
       exitFullscreen: () => Promise.resolve(),
     },

@@ -2,7 +2,8 @@ import { displayedDetailsGame, invoke, sfx, state } from "./state.js";
 import { escapeHtml } from "./theme.js";
 import { cycleCollection, goBackWheel, openTimeline, openWrapped, setPage } from "./navigation.js";
 import { applyAutoCollection } from "./collections.js";
-
+import { setIcon } from "./icons.js";
+const setSummaryState = (icon, tone) => { const b = document.getElementById("panelSummaryBox"); if (b) b.dataset.tone = tone; setIcon(document.getElementById("panelSummaryIcon"), icon); };
 // One notification per suspension action id, per UI run.
 const notifiedSuspensions = new Set();
 let lastGuardErrorAt = 0;
@@ -26,7 +27,7 @@ document.addEventListener("click", async (event) => {
     sfx("guard_success");
   } catch (error) {
     guardErrorSound();
-    document.getElementById("panelSummary").textContent = `Guard action failed: ${String(error)}`;
+    document.getElementById("panelSummary").textContent = `Guard action failed: ${String(error)}`; setSummaryState("warning", "warn");
     return;
   }
   await refreshGuardPanel();
@@ -49,7 +50,7 @@ async function toggleGuard(command, args, label, onSuccess) {
   await refreshGuardPanel();
   if (failure) {
     guardErrorSound();
-    document.getElementById("panelSummary").textContent = `Guard ${label} failed: ${failure}`;
+    document.getElementById("panelSummary").textContent = `Guard ${label} failed: ${failure}`; setSummaryState("warning", "warn");
   }
 }
 document.getElementById("guardStartBtn")?.addEventListener("click", () => {
@@ -65,7 +66,6 @@ document.getElementById("guardStopBtn")?.addEventListener("click", () => {
     sfx("guard_deactivate"); state.lastGuardActive = false;
   });
 });
-
 export async function openTab(tab) { if (state.spinInProgress) return;
   // Legacy names ("guard"/"dryrun"/"telemetry") map onto Guard sections.
   if (tab === "guard") tab = "overview";
@@ -130,7 +130,7 @@ export async function refreshGuardPanel(tab = state.currentTab) {
   structured.hidden = !interactive;
   out.hidden = interactive;
   out.textContent = "Querying Radial Guard…";
-  summary.textContent = "Connecting to Guard…";
+  summary.textContent = "Connecting to Guard…"; setSummaryState("guard", "idle");
   try {
     if (interactive && sect === "overview") {
       const savedProfile = await invoke("get_guard_profile", {});
@@ -151,7 +151,7 @@ export async function refreshGuardPanel(tab = state.currentTab) {
       state.rollbackWasPending = !!response.rollback_pending;
       summary.textContent = active
         ? `Protection active · ${response.profile || "profile unavailable"}${response.game_exe ? ` · ${response.game_exe}` : ""}`
-        : "Guard is ready. No active protection session.";
+        : "Guard is ready. No active protection session."; setSummaryState("guard", active ? "ok" : "idle");
       document.getElementById("guardText").textContent = active ? "Guard active" : "Guard ready";
       document.getElementById("guardDot").classList.remove("guard-offline");
       if (interactive) {
@@ -170,26 +170,26 @@ export async function refreshGuardPanel(tab = state.currentTab) {
       sfx(response.warnings?.length ? "guard_warning" : "guard_success");
       const changes = response.would_touch || [];
       const skipped = response.skipped || [];
-      summary.textContent = `${changes.length} planned change${changes.length === 1 ? "" : "s"} · ${skipped.length} protected or skipped · ${response.warnings?.length || 0} warning${response.warnings?.length === 1 ? "" : "s"}`;
+      summary.textContent = `${changes.length} planned change${changes.length === 1 ? "" : "s"} · ${skipped.length} protected or skipped · ${response.warnings?.length || 0} warning${response.warnings?.length === 1 ? "" : "s"}`; setSummaryState(response.warnings?.length ? "warning" : "check", response.warnings?.length ? "warn" : "ok");
       if (interactive) structured.innerHTML = renderGuardDryRunHtml(response);
     } else if (sect === "network" && response?.type === "Metrics") {
       const rows = response.per_process_bps || [];
-      summary.textContent = `${rows.length} process${rows.length === 1 ? "" : "es"} measured${response.ping_ms == null ? "" : ` · ${Number(response.ping_ms).toFixed(0)} ms ping`}`;
+      summary.textContent = `${rows.length} process${rows.length === 1 ? "" : "es"} measured${response.ping_ms == null ? "" : ` · ${Number(response.ping_ms).toFixed(0)} ms ping`}`; setSummaryState("activity", "ok");
       if (interactive) structured.innerHTML = renderGuardTelemetryHtml(response);
     } else if (response?.type === "Error") {
       guardErrorSound();
-      summary.textContent = `${response.code || "Guard error"}: ${response.msg || "The request was rejected."}`;
+      summary.textContent = `${response.code || "Guard error"}: ${response.msg || "The request was rejected."}`; setSummaryState("warning", "warn");
       document.getElementById("guardText").textContent = "Guard attention";
       document.getElementById("guardDot").classList.add("guard-offline");
       if (interactive) structured.innerHTML = `<p class="guard-warn">${escapeHtml(summary.textContent)}</p>`;
     } else {
-      summary.textContent = "Guard response received.";
+      summary.textContent = "Guard response received."; setSummaryState("guard", "idle");
       if (interactive) structured.innerHTML = "";
     }
   } catch (error) {
     guardErrorSound();
     out.textContent = `guard-agent not running (${String(error)})`;
-    summary.textContent = "Radial Guard agent is not connected. Start the agent, then refresh this panel.";
+    summary.textContent = "Radial Guard agent is not connected. Start the agent, then refresh this panel."; setSummaryState("warning", "warn");
     document.getElementById("guardText").textContent = "Guard offline";
     document.getElementById("guardDot").classList.add("guard-offline");
     if (interactive) structured.innerHTML = `<p class="guard-warn">${escapeHtml(out.textContent)}</p>`;

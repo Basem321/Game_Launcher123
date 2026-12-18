@@ -22,7 +22,7 @@ export function renderDetails(setPageFn) {
   const game = displayedDetailsGame();
   updateCenterHub(game, game ? itemIcon(game) : "");
   const totalPages = Math.max(1, Math.ceil(state.visibleGames.length / PAGE_SIZE));
-  dom.pageBtn().textContent = `Page ${state.page + 1}/${totalPages}`;
+  const pageBtn = dom.pageBtn(), pageLabel = pageBtn.querySelector?.(".btn-label"); const pageText = `Page ${state.page + 1}/${totalPages}`; if (pageLabel) pageLabel.textContent = pageText; else pageBtn.textContent = pageText;
   updateStatusBar();
   if (!game) {
     document.getElementById("gameStats").hidden = true;

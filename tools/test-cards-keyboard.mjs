@@ -54,6 +54,7 @@ globalThis.document = {
   },
   createElement: () => { const el = makeEl(); createdEls.push(el); return el; },
   createElementNS: () => makeEl(),
+  createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
   activeElement: null,
   body: makeEl("body"),
 };

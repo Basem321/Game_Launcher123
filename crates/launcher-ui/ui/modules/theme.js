@@ -1,4 +1,5 @@
 import { state } from "./state.js";
+import { iconSvg } from "./icons.js";
 
 export function applyUiTheme(theme) {
   if (theme && typeof theme === "object") state.uiTheme = { ...state.uiTheme, ...theme };
@@ -94,7 +95,7 @@ export function updateCenterHub(game, iconUrl) {
   if (centerMode === "back") {
     centerHub.title = "Back";
     centerHub.setAttribute("aria-label", "Back");
-    centerHub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 5-7 7 7 7M8 12h11" stroke="var(--accent-bright)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    centerHub.innerHTML = iconSvg("back");
     return;
   }
   const title = game?.Name ? `Launch ${game.Name}` : "Radial Launcher";
@@ -103,7 +104,7 @@ export function updateCenterHub(game, iconUrl) {
   if (iconUrl) {
     centerHub.innerHTML = `<img src="${escapeHtml(iconUrl)}" alt="" draggable="false" />`;
   } else {
-    centerHub.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 14.6 9.4 21.5 12l-6.9 2.6L12 21.5l-2.6-6.9L2.5 12l6.9-2.6Z" fill="var(--accent-bright)"/></svg>';
+    centerHub.innerHTML = iconSvg("launcher");
   }
 }
 

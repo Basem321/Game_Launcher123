@@ -7,6 +7,7 @@
   <link rel="icon" type="image/png" href="./brand-icon.png" />
   <title>Radial Launcher</title>
   <link rel="stylesheet" href="./styles.css" />
+  <script src="./assets/icons.js"></script>
 </head>
 <body>
   <div class="game-backdrop" id="gameBackdropA" aria-hidden="true"></div>
@@ -20,12 +21,12 @@
       <span class="brand-word" aria-hidden="true"><span class="brand-line-top">RADIAL</span><span class="brand-line-bottom">LAUNCHER</span></span>
     </a>
     <nav class="nav-pills" aria-label="Launcher sections">
-            <button class="nav-tab active" id="tabbtn-launcher" data-tab="launcher" aria-current="page">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14.5 9.2 7h5.6l4.2 7.5-2.2 4H7.2zM9 15l2-2 2 2-2 2zM15.8 10.7h.1" /></svg>
+      <button class="nav-tab active" id="tabbtn-launcher" data-tab="launcher" aria-current="page">
+        <span class="icon" data-icon="launcher" aria-hidden="true"></span>
         <span>Launcher</span>
       </button>
       <button class="nav-tab" id="tabbtn-guard" data-tab="guard">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 7 3v5.5c0 4.3-2.8 7.8-7 9.5-4.2-1.7-7-5.2-7-9.5V6zM9 12l2 2 4-4" /></svg>
+        <span class="icon" data-icon="guard" aria-hidden="true"></span>
         <span>Guard</span>
       </button>
     </nav>
@@ -34,11 +35,15 @@
         <span class="dot-green" id="guardDot"></span><span id="guardText">Guard ready</span>
       </button>
       <button class="win-btn settings-btn" id="settingsBtn" title="Launcher settings" aria-label="Launcher settings">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6ZM4 13.3v-2.6l2.2-.7c.2-.6.4-1 .7-1.5L5.8 6.4l1.8-1.8 2.1 1.1c.5-.3 1-.5 1.6-.7L12 2.8h2.6l.7 2.2c.6.2 1 .4 1.5.7l2.1-1.1 1.8 1.8-1.1 2.1c.3.5.5 1 .7 1.6l2.2.7v2.6l-2.2.7c-.2.6-.4 1-.7 1.5l1.1 2.1-1.8 1.8-2.1-1.1c-.5.3-1 .5-1.6.7l-.7 2.2h-2.6l-.7-2.2c-.6-.2-1-.4-1.5-.7l-2.1 1.1-1.8-1.8 1.1-2.1c-.3-.5-.5-1-.7-1.6z" /></svg>
+        <span class="icon" data-icon="settings" aria-hidden="true"></span>
       </button>
       <span class="window-divider" aria-hidden="true"></span>
-      <button class="win-btn window-extra" id="minBtn" title="Minimize" aria-label="Minimize">−</button>
-      <button class="win-btn window-extra close-btn" id="closeBtn" title="Close" aria-label="Close">×</button>
+      <button class="win-btn window-extra" id="minBtn" title="Minimize" aria-label="Minimize">
+        <span class="icon" data-icon="minimize" aria-hidden="true"></span>
+      </button>
+      <button class="win-btn window-extra close-btn" id="closeBtn" title="Close" aria-label="Close">
+        <span class="icon" data-icon="close" aria-hidden="true"></span>
+      </button>
     </div>
   </header>
 
@@ -46,17 +51,24 @@
     <section class="wheel-col" aria-label="Game library">
       <div class="library-toolbar">
         <div class="view-switch" role="group" aria-label="Library display mode">
-          <button type="button" class="view-switch-btn active" id="viewWheelBtn" data-view-mode="wheel" aria-pressed="true">◎ Wheel View</button>
-          <button type="button" class="view-switch-btn" id="viewCardsBtn" data-view-mode="cards" aria-pressed="false">▦ Cards View</button>
+          <button type="button" class="view-switch-btn active" id="viewWheelBtn" data-view-mode="wheel" aria-pressed="true">
+            <span class="icon" data-icon="wheel-view" aria-hidden="true"></span> Wheel View
+          </button>
+          <button type="button" class="view-switch-btn" id="viewCardsBtn" data-view-mode="cards" aria-pressed="false">
+            <span class="icon" data-icon="cards-view" aria-hidden="true"></span> Cards View
+          </button>
         </div>
-        <select id="collectionSelect" class="collection-select" aria-label="Collection" title="Collection (Tab cycles)" hidden></select>
+        <select id="collectionSelect" class="collection-select" data-dd-icon="collections" aria-label="Collection" title="Collection (Tab cycles)" hidden></select>
       </div>
       <div class="cards-controls" id="cardsControls" hidden>
         <div class="cards-search">
+          <span class="icon cards-search-icon" data-icon="search" aria-hidden="true"></span>
           <input id="cardSearch" type="search" placeholder="Search your games…" aria-label="Search games" autocomplete="off" />
-          <button type="button" id="cardSearchClear" class="cards-search-clear" aria-label="Clear search" hidden>×</button>
+          <button type="button" id="cardSearchClear" class="cards-search-clear" aria-label="Clear search" hidden>
+            <span class="icon" data-icon="close" aria-hidden="true"></span>
+          </button>
         </div>
-        <select id="cardSort" aria-label="Sort games by" title="First Seen is when Radial Launcher first recorded the game — the library has no historical install date.">
+        <select id="cardSort" data-dd-icon="sort" aria-label="Sort games by" title="First Seen is when Radial Launcher first recorded the game — the library has no historical install date.">
           <option value="recent">Sort by: Recently Played</option>
           <option value="most">Sort by: Most Played</option>
           <option value="least">Sort by: Least Played</option>
@@ -65,20 +77,25 @@
           <option value="seenNew">Sort by: First Seen — Newest First</option>
           <option value="seenOld">Sort by: First Seen — Oldest First</option>
         </select>
-        <select id="cardTime" aria-label="Time filter" title="Filter by last played date. This is not playtime earned in the period; lifetime playtime is shown on each card.">
+        <select id="cardTime" data-dd-icon="filter" aria-label="Time filter" title="Filter by last played date. This is not playtime earned in the period; lifetime playtime is shown on each card.">
           <option value="all">Time: All Time</option>
           <option value="today">Time: Today</option>
           <option value="7d">Time: Last 7 Days</option>
           <option value="30d">Time: Last 30 Days</option>
         </select>
-        <button type="button" class="sec-btn cards-clear-btn" id="cardClearFilters">× Clear Filters</button>
+        <button type="button" class="sec-btn cards-clear-btn" id="cardClearFilters">
+          <span class="icon" data-icon="close" aria-hidden="true"></span> Clear Filters
+        </button>
         <span class="cards-count" id="cardsCount" aria-live="polite"></span>
       </div>
       <div class="cards-view" id="cardsView" hidden>
         <div class="cards-grid" id="cardsGrid"></div>
         <div class="cards-empty" id="cardsEmpty" hidden>
+          <span class="icon cards-empty-icon" data-icon="library" aria-hidden="true"></span>
           <p id="cardsEmptyText">No games match your filters.</p>
-          <button type="button" class="sec-btn" id="cardsEmptyClear">Clear Filters</button>
+          <button type="button" class="sec-btn" id="cardsEmptyClear">
+            <span class="icon" data-icon="close" aria-hidden="true"></span> Clear Filters
+          </button>
         </div>
       </div>
       <div class="wheel-stage">
@@ -96,7 +113,7 @@
             <g id="wheelSlices"></g>
           </svg>
           <button class="center-hub" id="centerHub" title="Radial Launcher" type="button" aria-label="Random games">
-            <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 4 16 20 34 4v10L16 36 4 20z" fill="currentColor"/><path d="m22 24 12-10v10L25 36l-6-8z" fill="currentColor" opacity=".72"/></svg>
+            <span class="icon" data-icon="launcher" aria-hidden="true"></span>
           </button>
         </div>
         <span class="orbit-spark spark-top" aria-hidden="true"></span>
@@ -104,11 +121,11 @@
         <span class="orbit-spark spark-bottom" aria-hidden="true"></span>
       </div>
       <div class="wheel-tools">
-        <div class="hint-bar" id="hintBar"><span class="hint-mouse" aria-hidden="true">◉</span><span>Tab · Collections&nbsp; / &nbsp;Scroll · Page&nbsp; / &nbsp;S · Spin&nbsp; / &nbsp;Right-click · Pin&nbsp; / &nbsp;Esc · Back</span></div>
+        <div class="hint-bar" id="hintBar"><span class="icon hint-mouse" data-icon="mouse" aria-hidden="true"></span><span>Tab · Collections&nbsp; / &nbsp;Scroll · Page&nbsp; / &nbsp;S · Spin&nbsp; / &nbsp;Right-click · Pin&nbsp; / &nbsp;Esc · Back</span></div>
         <div class="wheel-actions">
-          <button class="surprise-btn" id="spinBtn"><span class="gift-icon" aria-hidden="true">✿</span> Surprise Me</button>
-          <button class="sec-btn utility-btn" id="rescanBtn" title="Rescan installed games" aria-label="Rescan installed games">Rescan</button>
-          <button class="sec-btn page-btn" id="pageBtn">Page 1/1</button>
+          <button class="surprise-btn" id="spinBtn"><span class="icon" data-icon="sparkles" aria-hidden="true"></span> Surprise Me</button>
+          <button class="sec-btn utility-btn" id="rescanBtn" title="Rescan installed games" aria-label="Rescan installed games"><span class="icon" data-icon="refresh" aria-hidden="true"></span><span class="btn-label">Rescan</span></button>
+          <button class="sec-btn page-btn" id="pageBtn" title="Next page"><span class="btn-label" id="pageLabel">Page 1/1</span><span class="icon" data-icon="chevron-right" aria-hidden="true"></span></button>
         </div>
       </div>
     </section>
@@ -125,17 +142,17 @@
           <div class="game-stats" id="gameStats" hidden></div>
         </div>
         <div class="actions">
-          <button class="play-btn" id="playBtn"><span aria-hidden="true">▶</span> Play Game</button>
-          <button class="sec-btn info-btn" id="infoBtn"><span class="info-symbol" aria-hidden="true">ⓘ</span> More Info</button>
-          <button class="sec-btn fix-btn" id="fixBtn" title="Fix artwork or game match">✎ Fix Match</button>
+          <button class="play-btn" id="playBtn"><span class="icon" data-icon="play" aria-hidden="true"></span><span class="btn-label">Play Game</span></button>
+          <button class="sec-btn info-btn" id="infoBtn"><span class="icon" data-icon="info" aria-hidden="true"></span> More Info</button>
+          <button class="sec-btn fix-btn" id="fixBtn" title="Fix artwork or game match"><span class="icon" data-icon="edit" aria-hidden="true"></span> Fix Match</button>
         </div>
       </div>
 
       <div id="tab-panel" class="tools-panel" aria-label="Guard tools" style="display:none;">
         <div class="guard-subtabs" role="group" aria-label="Guard sections">
-          <button type="button" class="guard-subtab active" data-guard-section="overview" aria-pressed="true">Overview</button>
-          <button type="button" class="guard-subtab" data-guard-section="preview" aria-pressed="false">Preview</button>
-          <button type="button" class="guard-subtab" data-guard-section="network" aria-pressed="false">Network</button>
+          <button type="button" class="guard-subtab active" data-guard-section="overview" aria-pressed="true"><span class="icon" data-icon="guard" aria-hidden="true"></span> Overview</button>
+          <button type="button" class="guard-subtab" data-guard-section="preview" aria-pressed="false"><span class="icon" data-icon="eye" aria-hidden="true"></span> Preview</button>
+          <button type="button" class="guard-subtab" data-guard-section="network" aria-pressed="false"><span class="icon" data-icon="activity" aria-hidden="true"></span> Network</button>
         </div>
         <div class="panel-heading">
           <div>
@@ -147,13 +164,16 @@
               <option value="balanced">Balanced profile</option>
               <option value="aggressive">Aggressive profile</option>
             </select>
-            <button class="sec-btn" id="guardStartBtn" type="button" hidden>Start Guard</button>
-            <button class="sec-btn" id="guardStopBtn" type="button" hidden>Stop Guard</button>
-            <button class="sec-btn refresh-btn" id="panelRefreshBtn" type="button" title="Refresh panel">↻ Refresh</button>
+            <button class="sec-btn" id="guardStartBtn" type="button" hidden><span class="icon" data-icon="power" aria-hidden="true"></span> Start Guard</button>
+            <button class="sec-btn" id="guardStopBtn" type="button" hidden><span class="icon" data-icon="stop" aria-hidden="true"></span> Stop Guard</button>
+            <button class="sec-btn refresh-btn" id="panelRefreshBtn" type="button" title="Refresh panel"><span class="icon" data-icon="refresh" aria-hidden="true"></span> Refresh</button>
           </div>
         </div>
         <p class="panel-sub" id="panelSub">Live response from Radial Guard.</p>
-        <div class="panel-summary" id="panelSummary" aria-live="polite">Connecting to Guard…</div>
+        <div class="panel-summary" id="panelSummaryBox">
+          <span class="icon panel-summary-icon" id="panelSummaryIcon" data-icon="guard" aria-hidden="true"></span>
+          <span id="panelSummary" aria-live="polite">Connecting to Guard…</span>
+        </div>
         <div id="panelStructured" class="panel-structured" hidden></div>
         <pre class="panel-pre" id="panelOutput">Loading…</pre>
       </div>
@@ -161,20 +181,20 @@
   </main>
 
   <footer class="statusbar" aria-label="Library status">
-    <span class="status-item"><svg class="status-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10a5 5 0 0 1 5 5c0 2.8-2.2 5-5 5-1 0-1.9-.3-2.7-.8H9.7C8.9 17.7 8 18 7 18c-2.8 0-5-2.2-5-5a5 5 0 0 1 5-5Zm-1.5 2.5v1.5H4v1.5h1.5V15H7v-1.5h1.5V12H7v-1.5H5.5Zm10.5 1 1.8 1.8-1.8 1.8-1.8-1.8L16 11.5Z" /></svg><span id="statusGames">Discovering games…</span></span>
+    <span class="status-item"><span class="icon status-icon" data-icon="all-games" aria-hidden="true"></span><span id="statusGames">Discovering games…</span></span>
     <span class="status-sep" aria-hidden="true"></span>
-    <span class="status-item"><svg class="status-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 1 0-5.6-5.7l-1.5 1.5M13.5 10.5a4 4 0 0 0-5.7 0L5 13.3a4 4 0 1 0 5.6 5.7l1.5-1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg><span id="statusSources">Local library</span></span>
+    <span class="status-item"><span class="icon status-icon" data-icon="link" aria-hidden="true"></span><span id="statusSources">Local library</span></span>
     <span class="status-sep" aria-hidden="true"></span>
-    <span class="status-item"><svg class="status-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg><span id="statusUpdated">Library loaded</span></span>
+    <span class="status-item"><span class="icon status-icon" data-icon="history" aria-hidden="true"></span><span id="statusUpdated">Library loaded</span></span>
   </footer>
 
   <div id="modalOverlay" class="modal-overlay" style="display:none;">
     <div class="card modal-card" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-      <div class="modal-heading"><span class="badge-dot"></span><h2 id="modalTitle">Settings</h2></div>
+      <div class="modal-heading"><span class="icon modal-icon" id="modalIcon" data-icon="settings" aria-hidden="true"></span><h2 id="modalTitle">Settings</h2></div>
       <div id="modalBody" class="modal-body"></div>
       <div class="modal-actions">
-        <button class="sec-btn" id="modalCloseBtn">Close</button>
-        <button class="play-btn" id="modalSaveBtn">Save Changes</button>
+        <button class="sec-btn" id="modalCloseBtn"><span class="icon" data-icon="close" aria-hidden="true"></span> Close</button>
+        <button class="play-btn" id="modalSaveBtn"><span class="icon" data-icon="check" aria-hidden="true"></span> Save Changes</button>
       </div>
     </div>
   </div>

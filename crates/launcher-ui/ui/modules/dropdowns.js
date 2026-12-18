@@ -10,6 +10,8 @@
 // collections change) are picked up via MutationObserver, and program-
 // matic value sets (clearFilters, collection cycling) via a light sync.
 
+import { createIcon } from "./icons.js";
+
 const enhanced = [];
 
 function setOpen(d, open) {
@@ -35,7 +37,7 @@ function buildItems(d) {
   const items = [...d.select.options].map((o) => {
     const li = document.createElement("li");
     li.className = "dd-item";
-    li.textContent = o.textContent;
+    li.append(document.createTextNode(o.textContent), createIcon("check", { className: "dd-check" }));
     li.dataset.value = o.value;
     li.setAttribute("role", "option");
     li.setAttribute("aria-selected", "false");
@@ -76,10 +78,9 @@ function enhance(select) {
   if (aria) btn.setAttribute("aria-label", aria);
   const label = document.createElement("span");
   label.className = "dd-label";
-  const chev = document.createElement("span");
-  chev.className = "dd-chev";
-  chev.setAttribute("aria-hidden", "true");
-  btn.append(label, chev);
+  const chev = createIcon("chevron-down", { className: "dd-chev" });
+  if (select.dataset.ddIcon) btn.append(createIcon(select.dataset.ddIcon, { className: "dd-lead" }), label, chev);
+  else btn.append(label, chev);
   const list = document.createElement("ul");
   list.className = "dd-list";
   list.setAttribute("role", "listbox");
