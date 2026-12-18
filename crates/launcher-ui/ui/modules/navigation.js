@@ -19,18 +19,24 @@ function wheelHandlers() {
 /// refresh), preserving the displayed game's selection by identity.
 export function applyScannedGames(foundGames, handlers, keepId) {
   const libraryHub = state.activeWheel.isLibraryHub;
-  cancelSpinForContextChange("library-scan");
   state.games.length = 0;
   for (const game of foundGames || []) state.games.push(game);
   state.libraryUpdatedAt = Date.now();
   if (!libraryHub) return;
+  cancelSpinForContextChange("library-scan");
   state.collectionBase = { ...state.collectionBase, items: state.games, isLibraryHub: true };
   state.activeWheel = state.collectionBase;
   state.wheelItems = state.games;
-  refreshAutoCollections(true, handlers.setPage);
-  if (!keepId) return;
+  const reset = refreshAutoCollections(true, handlers.setPage);
+  if (!keepId) {
+    if (!reset) { handlers.renderWheel(); handlers.renderDetails(); }
+    return;
+  }
   const idx = state.visibleGames.findIndex((g) => g.UniqueId === keepId);
-  if (idx < 0) return;
+  if (idx < 0) {
+    if (!reset) { handlers.renderWheel(); handlers.renderDetails(); }
+    return;
+  }
   state.page = Math.floor(idx / PAGE_SIZE);
   state.selected = idx % PAGE_SIZE;
   handlers.renderWheel();
@@ -189,7 +195,7 @@ export async function rescanLibrary() {
       state.collectionBase = { ...state.collectionBase, items: state.games, isLibraryHub: true };
       state.activeWheel = state.collectionBase;
       state.wheelItems = state.games;
-      refreshAutoCollections(false, setPage);
+      if (!refreshAutoCollections(false, setPage)) { renderWheel(wheelHandlers()); renderDetails(setPage); }
     } else {
       state.visibleGames = sortedGames();
       state.page = 0;

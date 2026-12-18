@@ -36,6 +36,86 @@ async function slicePoint() {
   });
 }
 
+// Seeded fixture profile: 16 Fixture A-P games + 4 mock:* entries, PAGE_SIZE 8.
+// Page 1: [Fixture Charlie (pinned), Alpha, Bravo, Delta, Echo, Foxtrot, Golf, Hotel]
+// Page 2: [India, Juliet, Kilo, Lima, Mike, November, Oscar, Papa]
+// Page 3: [mock:corrupt_image, mock:delayed, mock:ok, mock:server_error]
+const SEEDED_GAME_TOTAL = 20;
+const SEEDED_PAGE_SIZE = 8;
+
+// Surprise Me picks Math.floor(Math.random() * visibleGames.length) across
+// every page. Pin Math.random only for the duration of the click so the
+// landing is deterministic without touching production randomness.
+async function withForcedRandom(value, action) {
+  await browser.execute((forced) => {
+    window.__e2eRandom = { original: Math.random, value: forced };
+    Math.random = () => forced;
+  }, value);
+  try {
+    return await action();
+  } finally {
+    await browser.execute(() => {
+      if (window.__e2eRandom) {
+        Math.random = window.__e2eRandom.original;
+        delete window.__e2eRandom;
+      }
+    });
+  }
+}
+
+function landingRandomValue(globalIndex) {
+  // +0.5 keeps the floor stable even if floating-point multiplication rounds.
+  return (globalIndex + 0.5) / SEEDED_GAME_TOTAL;
+}
+
+async function settleOnTitle(title, timeout = 15000) {
+  await browser.waitUntil(
+    async () => ((await $('#gameTitle').getText()) || '').includes(title),
+    { timeout, timeoutMsg: `details title did not settle on "${title}"` },
+  );
+  await browser.waitUntil(
+    async () => browser.execute(() => {
+      const el = document.getElementById('wheelSvg');
+      return el.style.transform === 'rotate(0deg)' && el.style.transition === 'none';
+    }),
+    { timeout, timeoutMsg: `spin did not settle cleanly on "${title}"` },
+  );
+  await browser.pause(120);
+}
+
+async function expectSelection(title, pageLabel) {
+  await browser.waitUntil(
+    async () => ((await $('#gameTitle').getText()) || '').includes(title),
+    { timeout: 5000, timeoutMsg: `details title did not become "${title}"` },
+  );
+  expect(await $('#pageBtn').getText()).toContain(pageLabel);
+  expect(await $('#centerHub').getAttribute('title')).toBe(`Launch ${title}`);
+  const activeLabel = await browser.execute(() => {
+    const active = document.querySelector('#wheelSlices .slice-group.active');
+    return active ? active.getAttribute('aria-label') : null;
+  });
+  expect(activeLabel).toBe(`Launch ${title}`);
+}
+
+// Previous tests may leave the wheel on any random page/selection. Keyboard
+// arrows wrap only within the current page, so walk back to page 1 before
+// normalizing the selection to the pinned Fixture Charlie.
+async function ensureWheelOnPinnedPage() {
+  await browser.execute(() => document.activeElement?.blur?.());
+  for (let i = 0; i < 6; i += 1) {
+    if ((await $('#pageBtn').getText()).includes('Page 1/')) break;
+    await browser.keys(['PageUp']);
+    await browser.pause(120);
+  }
+  for (let i = 0; i < 25; i += 1) {
+    if ((await $('#gameTitle').getText()).includes('Fixture Charlie')) break;
+    await browser.keys(['ArrowLeft']);
+    await browser.pause(60);
+  }
+  expect(await $('#pageBtn').getText()).toContain('Page 1/');
+  expect(await $('#gameTitle').getText()).toContain('Fixture Charlie');
+}
+
 describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
   before(async () => {
     await $('#wheelSvg').waitForExist({ timeout: 60000 });
@@ -183,13 +263,8 @@ describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
   });
 
   it('keeps keyboard selection safe and blocks context changes during a delayed spin backend', async () => {
-    // Normalize selection to the pinned fixture (deterministic starting slice).
-    for (let i = 0; i < 25; i += 1) {
-      if ((await $('#gameTitle').getText()).includes('Fixture Charlie')) break;
-      await browser.keys(['ArrowLeft']);
-      await browser.pause(60);
-    }
-    expect(await $('#gameTitle').getText()).toContain('Fixture Charlie');
+    // Normalize to page 1 and the pinned fixture (deterministic starting slice).
+    await ensureWheelOnPinnedPage();
     const pageBefore = await $('#pageBtn').getText();
     const labelsBefore = await browser.execute(() =>
       [...document.querySelectorAll('#wheelSlices .slice-group')].map((g) => g.getAttribute('aria-label')));
@@ -219,7 +294,8 @@ describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
 
     let settled = false;
     try {
-      await $('#spinBtn').click();
+      // Force the random Surprise Me landing onto page 1 (index 0 = Fixture Charlie).
+      await withForcedRandom(landingRandomValue(0), () => $('#spinBtn').click());
       await browser.waitUntil(
         async () => (await browser.execute(() => window.__e2eSpin.calls)) === 1,
         { timeout: 5000, timeoutMsg: 'spin_wheel backend was not invoked' },
@@ -295,6 +371,72 @@ describe('Radial Launcher — Phase 2 Expanded Workflows', () => {
       });
       if (!settled) await browser.pause(3500);
     }
+  });
+
+  it('lands Surprise Me on every page deterministically and keeps keyboard selection, details, and page boundaries in sync', async () => {
+    await ensureWheelOnPinnedPage();
+    // Each scenario starts from the state left by the previous one, so the
+    // loop also proves repeated spins work across page jumps and selections.
+    const scenarios = [
+      {
+        globalIndex: 2, pageLabel: 'Page 1/3',
+        landed: 'Fixture Bravo', right: 'Fixture Delta', left: 'Fixture Alpha',
+        first: 'Fixture Charlie', last: 'Fixture Hotel',
+      },
+      {
+        globalIndex: SEEDED_PAGE_SIZE + 2, pageLabel: 'Page 2/3',
+        landed: 'Fixture Kilo', right: 'Fixture Lima', left: 'Fixture Juliet',
+        first: 'Fixture India', last: 'Fixture Papa',
+      },
+      {
+        globalIndex: SEEDED_PAGE_SIZE * 2 + 2, pageLabel: 'Page 3/3',
+        landed: 'mock:ok', right: 'mock:server_error', left: 'mock:delayed',
+        first: 'mock:corrupt_image', last: 'mock:server_error',
+      },
+    ];
+
+    for (const s of scenarios) {
+      await withForcedRandom(landingRandomValue(s.globalIndex), () => $('#spinBtn').click());
+      await settleOnTitle(s.landed);
+      await expectSelection(s.landed, s.pageLabel);
+
+      // Arrow keys preserve game identity and details synchronization.
+      await browser.keys(['ArrowRight']);
+      await browser.pause(80);
+      await expectSelection(s.right, s.pageLabel);
+      await browser.keys(['ArrowLeft']);
+      await browser.pause(80);
+      await expectSelection(s.landed, s.pageLabel);
+
+      // Walk to the first slice of the page, then verify both wrap edges.
+      for (let i = 0; i < SEEDED_PAGE_SIZE; i += 1) {
+        if (((await $('#gameTitle').getText()) || '').includes(s.first)) break;
+        await browser.keys(['ArrowLeft']);
+        await browser.pause(60);
+      }
+      await expectSelection(s.first, s.pageLabel);
+      await browser.keys(['ArrowLeft']);
+      await browser.pause(80);
+      await expectSelection(s.last, s.pageLabel);
+      await browser.keys(['ArrowRight']);
+      await browser.pause(80);
+      await expectSelection(s.first, s.pageLabel);
+    }
+
+    // Page boundaries: PageDown wraps from the last page to page 1,
+    // PageUp wraps back to the last page; both reset selection to slice 0.
+    await browser.keys(['PageDown']);
+    await browser.pause(120);
+    await expectSelection('Fixture Charlie', 'Page 1/3');
+    await browser.keys(['PageUp']);
+    await browser.pause(120);
+    await expectSelection('mock:corrupt_image', 'Page 3/3');
+    await browser.keys(['PageUp']);
+    await browser.pause(120);
+    await expectSelection('Fixture India', 'Page 2/3');
+    await browser.keys(['PageDown']);
+    await browser.pause(120);
+    await expectSelection('mock:corrupt_image', 'Page 3/3');
   });
 
   it('handles rapid game switching, Fix Match modal, and heroFrame video error/unsafe URL fallback', async () => {

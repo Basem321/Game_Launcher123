@@ -228,8 +228,9 @@ export function showItemMenu(game, x, y, callbacks) {
       cancelSpinForContextChange("pin");
       state.pinnedIds = pinnedIds;
       game._pinned = pinnedState;
-      if (state.autoCollections.length) refreshAutoCollections(true, callbacks.setPage);
-      else {
+      if (state.autoCollections.length) {
+        if (!refreshAutoCollections(true, callbacks.setPage)) { callbacks.renderWheel(); callbacks.renderDetails(); }
+      } else {
         state.visibleGames = sortedGames();
         callbacks.setPage(state.page);
       }
@@ -251,7 +252,7 @@ export function showItemMenu(game, x, y, callbacks) {
       if (index >= 0) state.games.splice(index, 1);
       if (state.activeWheel.isLibraryHub) {
         state.collectionBase.items = state.games;
-        refreshAutoCollections(true, callbacks.setPage);
+        if (!refreshAutoCollections(true, callbacks.setPage)) { callbacks.renderWheel(); callbacks.renderDetails(); }
       } else {
         state.wheelItems = state.wheelItems.filter((entry) => entry.UniqueId !== game.UniqueId);
         state.visibleGames = sortedGames();

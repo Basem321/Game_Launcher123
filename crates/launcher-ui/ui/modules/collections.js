@@ -112,17 +112,28 @@ export function applyAutoCollection(index, setPage) {
 }
 
 export function refreshAutoCollections(preserveName, setPage) {
-  if (spinContextLocked()) return;
+  if (spinContextLocked()) return false;
   const name = preserveName ? state.autoCollections[state.collectionCursor]?.name : "All Games";
   state.autoCollections = buildAutoCollections(state.collectionBase.items || []);
   const nextIndex = Math.max(0, state.autoCollections.findIndex((collection) => collection.name === name));
   if (state.autoCollections.length) {
+    const next = state.autoCollections[nextIndex];
+    const nextGames = sortGameList(next.items);
+    // Background metadata refreshes (for example a media genre arriving from
+    // the resolver, or the Local fallback's ignored "Game" label) must not
+    // yank the wheel back to page 1 / selection 0 when the active collection
+    // is unchanged. Returns false so callers can re-render in place.
+    const unchanged = state.collectionCursor === nextIndex
+      && state.visibleGames.length === nextGames.length
+      && state.visibleGames.every((game, index) => game === nextGames[index]);
+    if (unchanged) return false;
     applyAutoCollection(nextIndex, setPage);
-  } else {
-    state.activeWheel = state.collectionBase;
-    state.wheelItems = state.activeWheel.items || state.games;
-    state.visibleGames = sortGameList(state.wheelItems);
-    applyWheelStyle(state.activeWheel);
-    setPage(0);
+    return true;
   }
+  state.activeWheel = state.collectionBase;
+  state.wheelItems = state.activeWheel.items || state.games;
+  state.visibleGames = sortGameList(state.wheelItems);
+  applyWheelStyle(state.activeWheel);
+  setPage(0);
+  return true;
 }

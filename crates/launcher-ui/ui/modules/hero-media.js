@@ -170,7 +170,10 @@ export function requestMedia(game, force, callbacks) {
     const oldGenre = mediaFor(game).Genre || "";
     if (media) state.mediaCache[game.UniqueId] = media;
     if (media && oldGenre !== (media.Genre || "") && state.autoCollections.length) {
-      refreshAutoCollections(true, callbacks.setPage);
+      if (!refreshAutoCollections(true, callbacks.setPage) && displayedDetailsGame()?.UniqueId === game.UniqueId) {
+        callbacks.renderWheel();
+        callbacks.renderDetails();
+      }
       return;
     }
     if (displayedDetailsGame()?.UniqueId === game.UniqueId) {

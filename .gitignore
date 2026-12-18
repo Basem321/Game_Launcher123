@@ -54,6 +54,9 @@ settings.json
 /docs/BUILD_REPORTS/live/
 /docs/screenshots/mascot-spike-*.png
 
+# Local agent workspace scratch and memory (not project source)
+.workbuddy-ai/
+
 # Windows OS
 Thumbs.db
 Desktop.ini

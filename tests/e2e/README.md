@@ -64,14 +64,19 @@ Wheel↔Cards switching, card search + empty state, rapid navigation stress,
 keyboard input tolerance, window resize, Settings open/close, conditional
 details controls, document-health assertion, screenshots + log capture.
 
-`specs/expanded.spec.js` (6 tests, Phase 2) runs against a seeded disposable
+`specs/expanded.spec.js` (7 tests, Phase 2) runs against a seeded disposable
 profile, a deterministic startup wheel (`RADIAL_LAUNCHER_STARTUP_TARGET`) and
 the local mock media API (`tests/mock-api/mock_media_api.py`):
 pinned-order + Cards filter restore (IND-01), synthetic Timeline/Random/Wrapped
 wheels, spin pointer suppression (IND-02), real keyboard selection and blocked
-context shortcuts during a delayed spin backend response (IND-07), rapid
-switching + Fix Match + hero video fallback (IND-06 video URL safety), and
-audio mute/persistence/lifecycle error handling. No real game is launched.
+context shortcuts during a delayed spin backend response (IND-07), deterministic
+Surprise Me landings across all three pages with keyboard/details/page-boundary
+synchronization, rapid switching + Fix Match + hero video fallback (IND-06 video
+URL safety), and audio mute/persistence/lifecycle error handling. Surprise Me
+randomness is pinned at the test boundary (`Math.random` restored after each
+click) so no production randomization changes; the tests reset to page 1 before
+keyboard normalization so earlier random landings cannot leak into later tests.
+No real game is launched.
 
 `npm run test:e2e` runs `test:e2e:smoke` then `test:e2e:expanded` as separate
 WebdriverIO invocations because each session seeds/resets the isolated profile
