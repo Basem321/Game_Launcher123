@@ -2,6 +2,7 @@
 import { renderDetails, renderWheel } from "./wheel-render.js";
 import { setNamedLoopSpeed, startNamedLoop, stopNamedLoop, stopNamedLoopAndWait } from "./hero-media.js";
 import { registerSpinCancel, spinGameKey } from "./spin-context.js";
+import { bumpOrbitArrow } from "./orbit-arrow.js";
 
 // Easing of the CSS transition below (cubic-bezier(.12,.72,.18,1)), solved by
 // bisection so sector ticks and loop speed follow the actual visual angle.
@@ -113,6 +114,7 @@ function finishSingleTarget(session) {
     state.selected = session.target;
     state.lastHovered = session.target;
     sfx("wheel_selection_snap");
+    bumpOrbitArrow();
   }
   clearSpinHover();
   session.settledCleanly = true;
@@ -150,6 +152,7 @@ async function settleSpin(session) {
       state.selected = session.target;
       state.lastHovered = session.target;
       sfx("wheel_selection_snap");
+      bumpOrbitArrow();
     }
     clearSpinHover();
     session.settledCleanly = true;
@@ -202,6 +205,7 @@ function animateWheel(session, durationSeconds) {
       startNamedLoop("wheel", "wheel_spin_loop");
       const startedAt = performance.now();
       let lastSector = 0;
+      let lastArrowSector = 0;
       let lastTickAt = 0;
       let lastSpeedAt = 0;
       let lastAngle = 0;
@@ -212,6 +216,10 @@ function animateWheel(session, durationSeconds) {
         const t = Math.min(1, (now - startedAt) / (duration * 1000));
         const angle = Math.abs(degrees) * cubicBezierEase(t);
         const sector = Math.floor(angle / step);
+        if (sector !== lastArrowSector) {
+          lastArrowSector = sector;
+          bumpOrbitArrow();
+        }
         if (sector !== lastSector && now - lastTickAt >= 45) {
           lastSector = sector;
           lastTickAt = now;

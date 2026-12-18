@@ -7,6 +7,7 @@ import { showItemMenu } from "./modals.js";
 import { openGamble as openGambleImpl, openTimeline as openTimelineImpl, openWrapped as openWrappedImpl } from "./synthetic-wheels.js";
 import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
 import { setButtonContent } from "./icons.js";
+import { bumpOrbitArrow } from "./orbit-arrow.js";
 
 function wheelHandlers() {
   return {
@@ -51,6 +52,7 @@ export function setPage(next) {
   state.hoveredIndex = null;
   state.hoveredFranchise = null;
   state.lastHovered = -1;
+  bumpOrbitArrow();
   renderWheel(wheelHandlers());
   renderDetails(setPage);
 }
@@ -148,6 +150,7 @@ export function stepSelection(delta) {
   state.hoveredIndex = null;
   state.hoveredFranchise = null;
   state.lastHovered = state.selected;
+  bumpOrbitArrow();
   sfx("game_select");
   renderWheel(wheelHandlers());
   renderDetails(setPage);
@@ -168,6 +171,7 @@ export async function surpriseMe() {
     state.selected = 0;
     state.hoveredIndex = null;
     state.lastHovered = -1;
+    bumpOrbitArrow();
     renderWheel(wheelHandlers());
     renderDetails(setPage);
   }

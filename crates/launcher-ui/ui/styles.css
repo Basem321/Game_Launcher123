@@ -65,7 +65,14 @@ button:disabled { cursor: progress; }
 @keyframes fadeInApp { from { opacity: 0; } to { opacity: 1; } }
 @keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.055); } }
 @keyframes pulseGreen { 0%, 100% { box-shadow: 0 0 0 0 rgba(34,217,133,.5); } 50% { box-shadow: 0 0 0 6px rgba(34,217,133,0); } }
-@keyframes edgePulse { 0%, 100% { opacity: .35; } 50% { opacity: .85; } }
+@keyframes edgePulse { 0%, 100% { opacity: .68; } 50% { opacity: 1; } }
+@keyframes orbitArrowHit {
+  0% { transform: translate(-50%, -50%) translateY(0) rotate(180deg) scale(1); }
+  18% { transform: translate(-50%, -50%) translateY(-6px) rotate(172deg) scale(1.14); }
+  46% { transform: translate(-50%, -50%) translateY(2px) rotate(186deg) scale(.95); }
+  70% { transform: translate(-50%, -50%) translateY(-1.5px) rotate(178deg) scale(1.03); }
+  100% { transform: translate(-50%, -50%) translateY(0) rotate(180deg) scale(1); }
+}
 
 .game-backdrop {
   position: fixed;
@@ -228,10 +235,9 @@ body::after {
 .wheel-orbit { position: absolute; border-radius: 50%; pointer-events: none; }
 .orbit-outer { inset: 4%; border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: 0 0 50px color-mix(in srgb, var(--accent) 9%, transparent), inset 0 0 38px rgba(0,0,0,.2); }
 .orbit-inner { inset: 8%; border: 1px solid rgba(255,255,255,.045); }
-.orbit-spark { position: absolute; z-index: 2; width: 8px; height: 8px; border: 1px solid var(--accent-bright); border-radius: 50%; background: var(--accent); box-shadow: 0 0 15px 3px var(--accent-glow); animation: edgePulse 2.5s ease-in-out infinite; }
-.spark-top { top: 6%; left: 50%; }
-.spark-right { right: 6%; top: 50%; animation-delay: .6s; }
-.spark-bottom { bottom: 9%; left: 50%; animation-delay: 1.2s; }
+.orbit-spark { position: absolute; z-index: 2; top: 6%; left: 50%; width: 13px; height: 17px; pointer-events: none; transform: translate(-50%, -50%) rotate(180deg); filter: drop-shadow(0 0 6px var(--accent-glow)) drop-shadow(0 2px 4px rgba(0,0,0,.65)); }
+.orbit-spark::before { content: ""; display: block; width: 100%; height: 100%; background: #fff; clip-path: polygon(50% 0%, 0% 58%, 30% 54%, 36% 100%, 64% 100%, 70% 54%, 100% 58%); animation: edgePulse 2.5s ease-in-out infinite; }
+.orbit-spark.is-hit { animation: orbitArrowHit .38s cubic-bezier(.22,1,.36,1); }
 .slice-path { fill: rgba(20,22,30,.94); stroke: rgba(255,255,255,.09); stroke-width: 1.55; cursor: pointer; transition: fill .2s, transform .25s cubic-bezier(.22,1,.36,1), filter .2s; transform-origin: 210px 210px; }
 .slice-group:hover .slice-path { fill: rgba(47,48,59,.94); }
 .slice-group.has-image .slice-path { fill: rgba(6,8,14,.22); }
