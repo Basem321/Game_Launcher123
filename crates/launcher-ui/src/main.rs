@@ -9,10 +9,12 @@ mod first_seen;
 mod guard_commands;
 mod icon_commands;
 mod json_store;
+mod launch_helpers;
 mod launch_target;
 mod launcher_settings;
 mod legacy_theme;
 mod library_commands;
+mod lower_ping_commands;
 mod media_commands;
 #[path = "media_dpapi.rs"]
 mod media_dpapi;
@@ -22,6 +24,8 @@ mod network_path_store;
 mod p8_features;
 mod playtime;
 mod settings_commands;
+mod settings_fields;
+mod settings_tx;
 mod shell_cli;
 mod sound_commands;
 mod tray_hotkey;
@@ -117,6 +121,7 @@ fn main() {
             settings_commands::set_features,
             settings_commands::get_launcher_settings,
             settings_commands::set_launcher_settings,
+            lower_ping_commands::set_lower_ping_enabled,
             settings_commands::get_ui_theme,
             settings_commands::get_accent_for_game,
             settings_commands::search_games,

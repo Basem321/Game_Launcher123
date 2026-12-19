@@ -61,7 +61,7 @@ impl FileLock {
             .create(true)
             .truncate(false)
             .open(&lock_path)
-            .map_err(|e| format!("open lock sidecar {}: {e}", lock_path.display()))?;
+            .map_err(|e| format!("could not open data lock sidecar: {e}"))?;
         let mut overlapped = Box::new(OVERLAPPED::default());
         // Lock the whole 0..MAX range in one byte-region of the sidecar.
         unsafe {
@@ -74,7 +74,7 @@ impl FileLock {
                 overlapped.as_mut(),
             )
         }
-        .map_err(|e| format!("lock sidecar {}: {e}", lock_path.display()))?;
+        .map_err(|e| format!("could not lock data sidecar: {e}"))?;
         Ok(Self { file, overlapped })
     }
 }
@@ -203,15 +203,12 @@ fn preserve_corrupt(path: &Path, bytes: &[u8], reason: &str) -> String {
         .unwrap_or(0);
     let archive = PathBuf::from(format!("{}.corrupt-{secs}.bak", path.display()));
     match write_atomic(&archive, bytes) {
-        Ok(()) => format!(
-            "{} is corrupt ({reason}); original preserved at {} and NOT overwritten",
-            path.display(),
-            archive.display()
-        ),
-        Err(e) => format!(
-            "{} is corrupt ({reason}); preservation failed ({e}); NOT overwritten",
-            path.display()
-        ),
+        Ok(()) => {
+            format!("data file is corrupt ({reason}); original preserved and NOT overwritten")
+        }
+        Err(e) => {
+            format!("data file is corrupt ({reason}); preservation failed ({e}); NOT overwritten")
+        }
     }
 }
 

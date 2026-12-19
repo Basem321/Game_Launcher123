@@ -22,8 +22,8 @@ function setSummary(text, tone = "idle") {
   const feature = $("netpathFeatureState");
   if (feature) {
     feature.textContent = featureOn()
-      ? "Controls enabled: network_path_engine is on in Settings."
-      : "Controls disabled: network_path_engine is off in Settings. Read-only diagnostics and owned-route restore remain available.";
+      ? "Controls enabled: network_path_engine is on in Advanced."
+      : "Controls disabled: network_path_engine is off in Advanced. Read-only diagnostics and owned-route restore remain available.";
   }
 }
 
@@ -184,7 +184,7 @@ async function previewRoute() {
 
 async function applyRoute() {
   if (!featureOn()) {
-    showError("Host-route apply unavailable", "network_path_engine is disabled in Settings");
+    showError("Host-route apply unavailable", "network_path_engine is disabled in Advanced");
     return;
   }
   const token = routeView.preview?.confirmation_token || "";
@@ -226,7 +226,7 @@ async function onAction(event) {
   sfx("button_click");
   try {
     if (id === "netpathSimStart") {
-      if (!featureOn()) return showError("Simulation unavailable", "network_path_engine is disabled in Settings");
+      if (!featureOn()) return showError("Simulation unavailable", "network_path_engine is disabled in Advanced");
       const seed = Math.max(0, whole("netpathSeed", 1));
       const policy = $("netpathPolicy")?.value || "single_best";
       const result = await invoke("network_path_simulator_start", { seed, policy });

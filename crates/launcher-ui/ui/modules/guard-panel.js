@@ -285,7 +285,7 @@ document.querySelectorAll("[data-nav-action]").forEach((button) => button.addEve
 let lastHoverEl = null;
 document.addEventListener("pointerover", (event) => {
   const menuBtn = event.target.closest?.(".item-menu button");
-  const el = menuBtn || event.target.closest?.(".nav-tab, .guard-subtab, .guard-pill, .sec-btn, .play-btn, .surprise-btn, .win-btn");
+  const el = menuBtn || event.target.closest?.(".nav-tab, .guard-subtab, .guard-pill, .sec-btn, .play-btn, .surprise-btn, .win-btn, .lower-ping-toggle");
   if (el === lastHoverEl) return;
   lastHoverEl = el;
   if (el) sfx(menuBtn ? "menu_item_hover" : "button_hover");

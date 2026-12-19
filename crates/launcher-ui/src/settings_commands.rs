@@ -1,52 +1,91 @@
-﻿use crate::features::FeaturesConfig;
+use crate::features::FeaturesConfig;
 use crate::launcher_settings::{data_dir, LauncherSettings};
 use crate::legacy_theme::LegacyUiTheme;
 use crate::p8_features;
 use radial_core::models::DetectedGame;
 use std::path::PathBuf;
 
-#[tauri::command]
-pub async fn get_features() -> Result<FeaturesConfig, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        FeaturesConfig::load_from(&FeaturesConfig::default_path())
-    })
-    .await
-    .map_err(|err| err.to_string())
+/// Production read under the shared cross-process + in-process lock.
+pub(crate) fn get_features_sync() -> Result<FeaturesConfig, String> {
+    let _guard = crate::settings_tx::lock_settings_transaction()?;
+    Ok(FeaturesConfig::load_from(&FeaturesConfig::default_path()))
+}
+
+/// Production changed-field write under the shared lock; locked core
+/// flags (owner direction 2026-12-14) are forced back to `true` by
+/// `save_fields_to` / `save_all_to`, so no settings payload can disable
+/// them. The guarded Guard mutations remain backend-enforced
+/// (`ensure_guard_controls`, agent pipe allowlist, exe-basename
+/// validation, fail-closed).
+pub(crate) fn set_features_sync(
+    features: FeaturesConfig,
+    changed: Option<Vec<String>>,
+) -> Result<FeaturesConfig, String> {
+    let _guard = crate::settings_tx::lock_settings_transaction()?;
+    let path = FeaturesConfig::default_path();
+    match changed {
+        Some(fields) => features.save_fields_to(&path, &fields),
+        None => features.save_all_to(&path),
+    }
 }
 
 #[tauri::command]
-pub async fn set_features(features: FeaturesConfig) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        // Locked core flags (owner direction 2026-12-14): `save_to`
-        // forces the nine core flags back to `true`, so no settings
-        // payload can disable them; the Settings UI renders toggles
-        // only for the four opt-in flags. The guarded Guard mutations
-        // remain backend-enforced (`ensure_guard_controls`, agent pipe
-        // allowlist, exe-basename validation, fail-closed checks).
-        features
-            .save_to(&FeaturesConfig::default_path())
-            .map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|err| err.to_string())?
+pub async fn get_features() -> Result<FeaturesConfig, String> {
+    tauri::async_runtime::spawn_blocking(get_features_sync)
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_features(
+    features: FeaturesConfig,
+    changed: Option<Vec<String>>,
+) -> Result<FeaturesConfig, String> {
+    tauri::async_runtime::spawn_blocking(move || set_features_sync(features, changed))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+/// Production read under the shared cross-process + in-process lock.
+pub(crate) fn get_launcher_settings_sync() -> Result<LauncherSettings, String> {
+    let _guard = crate::settings_tx::lock_settings_transaction()?;
+    Ok(LauncherSettings::load(&data_dir()))
+}
+
+/// Production changed-field write under the shared lock.
+pub(crate) fn set_launcher_settings_sync(
+    settings: LauncherSettings,
+    changed: Option<Vec<String>>,
+) -> Result<LauncherSettings, String> {
+    let _guard = crate::settings_tx::lock_settings_transaction()?;
+    let dir = data_dir();
+    match changed {
+        Some(fields) => settings.save_fields(&dir, &fields),
+        None => settings.save_all(&dir),
+    }
 }
 
 #[tauri::command]
 pub async fn get_launcher_settings() -> Result<LauncherSettings, String> {
-    tauri::async_runtime::spawn_blocking(|| LauncherSettings::load(&data_dir()))
+    tauri::async_runtime::spawn_blocking(get_launcher_settings_sync)
         .await
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub async fn set_launcher_settings(settings: LauncherSettings) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || settings.save(&data_dir()))
-        .await
-        .map_err(|err| err.to_string())??;
+pub async fn set_launcher_settings(
+    settings: LauncherSettings,
+    changed: Option<Vec<String>>,
+) -> Result<LauncherSettings, String> {
+    let saved =
+        tauri::async_runtime::spawn_blocking(move || set_launcher_settings_sync(settings, changed))
+            .await
+            .map_err(|err| err.to_string())??;
     // Push the new mix into the audio worker so mute/volume changes silence
     // or re-level already-running loops immediately (no restart needed).
+    // Runs after the persistence guard is released.
     crate::audio::apply_settings_mix();
-    Ok(())
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -121,6 +160,26 @@ fn justified_export_path(raw: &str) -> Result<PathBuf, String> {
     let Some(parent) = canonical_parent else {
         return Err("export/import path has no parent directory".to_owned());
     };
+    if let Ok(data_root) = data_dir().canonicalize() {
+        let reserved = [
+            "settings.json",
+            "features.json",
+            "library.json",
+            "guard.json",
+            "keys.json",
+            "network_path.json",
+            "network_path_secrets.json",
+            "network_path_routes.json",
+        ];
+        let targets_store = parent == data_root
+            && path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| reserved.iter().any(|r| name.eq_ignore_ascii_case(r)));
+        if targets_store {
+            return Err("export/import path cannot target a launcher data file".to_owned());
+        }
+    }
     let allowed = roots.iter().any(|root| {
         root.canonicalize()
             .map(|root| parent.starts_with(&root))

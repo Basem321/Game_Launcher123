@@ -1,6 +1,6 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-12-19 09:48:09 (Rust source: 325)
+Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
@@ -197,35 +197,51 @@ Generated on: 2026-12-19 09:48:09 (Rust source: 325)
 | `crates/launcher-ui/src/audio_assets.rs` | 273 | Bundled Sound Pack V2 assets: event resolution and embedded WAV bytes. | `SoundCategory, resolve_packaged_sound, embedded_sound` |
 | `crates/launcher-ui/src/audio_queue.rs` | 45 | Audio worker queue initialization (BUG-096): bounded ready wait | `audio_sender` |
 | `crates/launcher-ui/src/audio_worker.rs` | 299 | Central rodio worker: one-shot queue plus named seamless loops whose | `DoneSender, AudioMessage, MixState, fade_multiplier, effective_volume` |
-| `crates/launcher-ui/src/command_manifest.rs` | 101 | Canonical Tauri custom-command list (BUG-104, backend enforcement). | `allow_permission` |
+| `crates/launcher-ui/src/command_manifest.rs` | 102 | Canonical Tauri custom-command list (BUG-104, backend enforcement). | `allow_permission` |
 | `crates/launcher-ui/src/command_manifest_tests.rs` | 237 | BUG-104 regression tests: the Tauri backend ACL â€” not the | `-` |
-| `crates/launcher-ui/src/features.rs` | 213 | features | `FeaturesConfig, resolve_data_dir, default_path, load_from, save_to` |
+| `crates/launcher-ui/src/features.rs` | 197 | features | `FeaturesConfig, resolve_data_dir, default_path, lock_core_flags, load_from` |
 | `crates/launcher-ui/src/first_seen.rs` | 179 | First-seen registry for Cards View sorting. | `merge_first_seen, get_first_seen, record_first_seen` |
 | `crates/launcher-ui/src/guard_commands.rs` | 188 | guard_commands | `guard_status, guard_dry_run, guard_metrics, guard_stop, guard_start` |
 | `crates/launcher-ui/src/icon_commands.rs` | 260 | icon_commands | `get_game_icon` |
-| `crates/launcher-ui/src/json_store.rs` | 238 | Unified crash-safe JSON persistence for launcher data files (BUG-090). | `write_atomic, store_json_value, update_json_object` |
+| `crates/launcher-ui/src/json_store.rs` | 235 | Unified crash-safe JSON persistence for launcher data files (BUG-090). | `write_atomic, store_json_value, update_json_object` |
 | `crates/launcher-ui/src/json_store_tests.rs` | 85 | json_store_tests | `-` |
+| `crates/launcher-ui/src/launch_helpers.rs` | 141 | Post-launch safe helpers for the `lower_ping_enabled` master switch. | `LaunchAutoRunPlan, plan_launch_auto_run, GuardGameStarted, guard_exe_basename, run_post_launch_helpers` |
+| `crates/launcher-ui/src/launch_helpers_tests.rs` | 223 | launch_helpers_tests | `-` |
 | `crates/launcher-ui/src/launch_target.rs` | 159 | Backend validation of launch-target shapes (BUG-087/088/104). | `is_shell_target, validate_shell_target, validate_file_target, explorer_exe_path` |
-| `crates/launcher-ui/src/launcher_settings.rs` | 255 | launcher_settings | `LauncherSettings, normalize_display_mode, sounds_audible, category_volume, load` |
+| `crates/launcher-ui/src/launcher_settings.rs` | 160 | launcher_settings | `LauncherSettings, normalize_display_mode, sounds_audible, category_volume, load` |
+| `crates/launcher-ui/src/launcher_settings_tests.rs` | 131 | launcher_settings_tests | `-` |
 | `crates/launcher-ui/src/legacy_theme.rs` | 165 | legacy_theme | `LegacyUiTheme, load, sound_path, sound_path_with_root, groups_root` |
 | `crates/launcher-ui/src/library_commands.rs` | 298 | library_commands | `trusted_launch, discover_games, get_cached_games, game_visible, discover_games_sync` |
 | `crates/launcher-ui/src/library_history.rs` | 118 | library_history | `record_launch_history, record_group_launch, update_group_launch_log` |
-| `crates/launcher-ui/src/library_launch.rs` | 291 | library_launch | `launch_game_sync, open_game_location_sync, get_imported_playtime_sync, get_local_game_art_sync, find_executable` |
+| `crates/launcher-ui/src/library_launch.rs` | 274 | library_launch | `launch_game_sync, open_game_location_sync, get_imported_playtime_sync, get_local_game_art_sync, find_executable` |
 | `crates/launcher-ui/src/library_tests.rs` | 203 | library_tests | `-` |
 | `crates/launcher-ui/src/library_wheel.rs` | 248 | library_wheel | `is_shell_target, load_startup_wheel_sync, load_sub_wheel_sync, load_wheel_value, load_group_file` |
 | `crates/launcher-ui/src/library_wheel_helpers.rs` | 229 | library_wheel_helpers | `franchise_item_value, load_folder_wheel, manual_item, group_value, manual_id` |
-| `crates/launcher-ui/src/main.rs` | 186 | main | `-` |
+| `crates/launcher-ui/src/lower_ping_commands.rs` | 256 | Transaction-safe Lower the Ping! toggle command. | `LowerPingState, set_lower_ping_enabled_sync, set_lower_ping_enabled` |
+| `crates/launcher-ui/src/lower_ping_commands_file_tests.rs` | 189 | lower_ping_commands_file_tests | `-` |
+| `crates/launcher-ui/src/lower_ping_commands_tests.rs` | 299 | lower_ping_commands_tests | `-` |
+| `crates/launcher-ui/src/lower_ping_concurrency_tests.rs` | 245 | lower_ping_concurrency_tests | `-` |
+| `crates/launcher-ui/src/lower_ping_cross_process_child.rs` | 283 | Child-process worker for the cross-process transaction tests. | `-` |
+| `crates/launcher-ui/src/lower_ping_cross_process_fixtures.rs` | 156 | Shared fixtures for the cross-process tests: isolated temp data | `test_root, setup, seed_stores, read_json, cleanup` |
+| `crates/launcher-ui/src/lower_ping_cross_process_harness.rs` | 229 | Child-process harness: spawns the current test binary in child-worker | `Child, send, send_go, expect_line, result` |
+| `crates/launcher-ui/src/lower_ping_cross_process_lock_tests.rs` | 169 | Cross-process lock tests G-I: separate data directories, | `-` |
+| `crates/launcher-ui/src/lower_ping_cross_process_race_tests.rs` | 189 | Cross-process race tests A-E: concurrent Lower Ping ON/OFF, unrelated | `-` |
+| `crates/launcher-ui/src/lower_ping_cross_process_rollback_tests.rs` | 205 | Cross-process rollback and 3-process tests D-E: fault-injected ON | `-` |
+| `crates/launcher-ui/src/lower_ping_cross_process_termination_tests.rs` | 163 | Cross-process termination/timeout test F: process termination | `-` |
+| `crates/launcher-ui/src/lower_ping_cross_process_tests.rs` | 35 | Genuine separate-OS-process tests for the settings/features | `-` |
+| `crates/launcher-ui/src/lower_ping_file_concurrency_tests.rs` | 228 | lower_ping_file_concurrency_tests | `-` |
+| `crates/launcher-ui/src/main.rs` | 191 | main | `-` |
 | `crates/launcher-ui/src/media_commands.rs` | 289 | media_commands | `media_credentials, MediaCredentialStatus, SteamSearchHit, MediaSearchHit, MediaConnectionTest` |
 | `crates/launcher-ui/src/media_credentials.rs` | 228 | media_credentials | `dpapi_unprotect_failures, clear_legacy_keys, load_media_credentials` |
 | `crates/launcher-ui/src/media_dpapi.rs` | 136 | media_dpapi | `protect_dpapi, unprotect_dpapi` |
 | `crates/launcher-ui/src/media_legacy_keys.rs` | 99 | Read-only parser for the legacy plaintext `keys.json` credential file. | `LegacyKeys, parse_legacy_keys` |
 | `crates/launcher-ui/src/media_override.rs` | 91 | Fix Match persistence + positive-artwork-association | `persist_override` |
-| `crates/launcher-ui/src/media_resolve.rs` | 244 | media_resolve | `set_media_credentials_sync, save_game_override_sync, resolve_card_media_sync, resolve_media_for_game, create_media_resolver` |
+| `crates/launcher-ui/src/media_resolve.rs` | 247 | media_resolve | `set_media_credentials_sync, save_game_override_sync, resolve_card_media_sync, resolve_media_for_game, create_media_resolver` |
 | `crates/launcher-ui/src/media_resolve_tests.rs` | 278 | Credential-save ordering tests (FIX 3): persistence first, | `-` |
 | `crates/launcher-ui/src/media_search.rs` | 188 | media_search | `search_steam_matches_sync, search_media_matches_sync, search_igdb_matches, search_sgdb_matches` |
 | `crates/launcher-ui/src/network_path_commands.rs` | 220 | Narrow, validated Tauri commands for the user-mode Network Path engine. | `routes, simulation, SimulatorState, RouteRuntime, Runtime` |
 | `crates/launcher-ui/src/network_path_commands/routes.rs` | 25 | Route preview/apply/restore commands over the persistent host-route owner. | `network_path_route_preview, network_path_route_apply, network_path_route_restore` |
-| `crates/launcher-ui/src/network_path_commands/simulation.rs` | 122 | Loopback simulation lifecycle and bounded, secret-free diagnostics. | `network_path_simulator_start, network_path_simulator_stop, network_path_diagnostics, build_diagnostics` |
+| `crates/launcher-ui/src/network_path_commands/simulation.rs` | 139 | Loopback simulation lifecycle and bounded, secret-free diagnostics. | `network_path_simulator_start, run_reference_simulation_sync, start_reference_simulation_sync, stop_reference_simulation_sync, network_path_simulator_stop` |
 | `crates/launcher-ui/src/network_path_commands_tests.rs` | 9 | network_path_commands_tests | `-` |
 | `crates/launcher-ui/src/network_path_routes.rs` | 80 | File-backed route journal for Windows host-route ownership operations. | `FileJournalStore, new, make_route_service, journal_path, now_ms` |
 | `crates/launcher-ui/src/network_path_routes_tests.rs` | 135 | network_path_routes_tests | `-` |
@@ -235,7 +251,10 @@ Generated on: 2026-12-19 09:48:09 (Rust source: 325)
 | `crates/launcher-ui/src/network_path_store_tests.rs` | 186 | network_path_store_tests | `-` |
 | `crates/launcher-ui/src/p8_features.rs` | 183 | p8_features | `contrast_safe_accent, filter_games_by_query, ThemeOverride, load_theme_override, ExportBundle` |
 | `crates/launcher-ui/src/playtime.rs` | 242 | Background playtime tracker behind `features.playtime_lastplayed`. | `track_launched_game, process_matches_target, merge_playtime_file, merge_playtime_map` |
-| `crates/launcher-ui/src/settings_commands.rs` | 200 | settings_commands | `get_features, set_features, get_launcher_settings, set_launcher_settings, get_ui_theme` |
+| `crates/launcher-ui/src/settings_commands.rs` | 259 | settings_commands | `get_features_sync, set_features_sync, get_features, set_features, get_launcher_settings_sync` |
+| `crates/launcher-ui/src/settings_concurrency_tests.rs` | 192 | settings_concurrency_tests | `-` |
+| `crates/launcher-ui/src/settings_fields.rs` | 205 | Field-scoped persistence for `LauncherSettings` and `FeaturesConfig`. | `save_fields, save_all, save_lower_ping_enabled, save_fields_to, save_all_to` |
+| `crates/launcher-ui/src/settings_tx.rs` | 237 | Shared serialization boundary for `settings.json` and `features.json`. | `SettingsTransactionGuard, was_abandoned, lock_settings_transaction, lock_settings_transaction_at_dir, try_lock_settings_transaction` |
 | `crates/launcher-ui/src/shell_cli.rs` | 251 | Early-exit CLI flags mirroring the established CLI surface: | `handle_early_flags` |
 | `crates/launcher-ui/src/sound_commands.rs` | 161 | sound_commands | `play_sound, audio_loop_start, audio_loop_stop, audio_loop_fade_stop, audio_loop_speed` |
 | `crates/launcher-ui/src/tray_hotkey.rs` | 283 | Optional Win32 tray icon and global hotkey for Tauri launcher UI (N-04). | `init, parse_hotkey` |

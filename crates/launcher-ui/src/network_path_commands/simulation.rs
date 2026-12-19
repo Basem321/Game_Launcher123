@@ -9,38 +9,55 @@ pub async fn network_path_simulator_start(
     policy: Option<SchedulingPolicy>,
 ) -> Result<SimulationSummary, String> {
     ensure_network_path_engine(feature_enabled())?;
-    run_blocking(move || {
-        let summary = run_reference_scenario(
-            seed.unwrap_or(1),
-            policy.unwrap_or(SchedulingPolicy::SingleBest),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut guarded = runtime();
-        guarded.simulator = Some(SimulatorState {
-            active: true,
-            summary: summary.clone(),
-        });
-        Ok(summary)
+    let seed = seed.unwrap_or(1);
+    let policy = policy.unwrap_or(SchedulingPolicy::SingleBest);
+    run_blocking(move || run_reference_simulation_sync(seed, policy)).await
+}
+
+/// Runs and registers the deterministic loopback reference simulation.
+/// Callers must apply `ensure_network_path_engine(feature_enabled())`.
+pub(crate) fn run_reference_simulation_sync(
+    seed: u64,
+    policy: SchedulingPolicy,
+) -> Result<SimulationSummary, String> {
+    let summary = run_reference_scenario(seed, policy).map_err(|error| error.to_string())?;
+    let mut guarded = runtime();
+    guarded.simulator = Some(SimulatorState {
+        active: true,
+        summary: summary.clone(),
+    });
+    Ok(summary)
+}
+
+/// Shared gated entry for post-launch auto-start and other non-command
+/// callers; uses the exact same validation as `network_path_simulator_start`.
+pub(crate) fn start_reference_simulation_sync(
+    seed: u64,
+    policy: SchedulingPolicy,
+) -> Result<SimulationSummary, String> {
+    ensure_network_path_engine(feature_enabled())?;
+    run_reference_simulation_sync(seed, policy)
+}
+
+/// Stops the local simulator without consulting `network_path_engine`.
+/// Shared by `network_path_simulator_stop` and the transactional OFF path.
+pub(crate) fn stop_reference_simulation_sync() -> Value {
+    let mut guarded = runtime();
+    let was_active = guarded.simulator.as_ref().is_some_and(|sim| sim.active);
+    if let Some(sim) = guarded.simulator.as_mut() {
+        sim.active = false;
+    }
+    json!({
+        "stopped": true,
+        "was_active": was_active,
+        "active": false,
     })
-    .await
 }
 
 #[tauri::command]
 pub async fn network_path_simulator_stop() -> Result<Value, String> {
     // Rollback/stop safety: never gated on the feature flag.
-    run_blocking(|| {
-        let mut guarded = runtime();
-        let was_active = guarded.simulator.as_ref().is_some_and(|sim| sim.active);
-        if let Some(sim) = guarded.simulator.as_mut() {
-            sim.active = false;
-        }
-        Ok(json!({
-            "stopped": true,
-            "was_active": was_active,
-            "active": false,
-        }))
-    })
-    .await
+    run_blocking(|| Ok(stop_reference_simulation_sync())).await
 }
 
 #[tauri::command]

@@ -59,7 +59,9 @@ publicly:
 
 ## Network Path secrets (SOCKS5 credentials)
 
-The optional **Network** tab / Network Path engine can store SOCKS5
+The optional Network Path engine (technical controls in **Advanced → Network Path**;
+the main-view **Lower the Ping!** switch currently runs only a local simulation
+and diagnostics and never routes game traffic) can store SOCKS5
 username/password pairs for a referenced relay profile. They follow the same
 DPAPI rule:
 
@@ -72,6 +74,29 @@ DPAPI rule:
   only booleans such as `secret_configured` and never secret material.
 - Corrupt or unsupported-version secrets files are rejected and never silently
   reset. Secret writes are gated by the opt-in `network_path_engine` flag;
-  read-only status/diagnostics remain available when it is off.
+  read-only status/diagnostics remain available when it is off. The
+  `set_lower_ping_enabled` transaction never reads, writes, or logs secrets;
+  its failure messages contain only non-secret save/rollback status, and the
+  UI never displays secret material.
+- Lower the Ping! store errors returned to the UI are mapped to fixed
+  non-secret categories (corrupt, busy/locked, or could not be written), and
+  `json_store` lock/corrupt messages no longer include file paths; other
+  settings/features store errors are the OS/JSON error text from the locked
+  atomic store and never include credential values. Cross-process transaction
+  lock errors are fixed non-secret strings (`the data store is busy or locked;
+  try again`, `the data store lock could not be acquired`, or a Windows error
+  code) and the mutex name is `Local\RadialLauncher.SettingsTx.<sha256 of the
+  canonical data directory>` — it contains no credentials or user secrets.
+  `export_settings` and
+  `import_settings` refuse paths that resolve to reserved launcher data-store
+  files (`settings.json`, `features.json`, `library.json`, `guard.json`,
+  `keys.json`, `network_path.json`, `network_path_secrets.json`,
+  `network_path_routes.json`).
+- DPAPI media-credential writes (`set_media_credentials_sync`) hold the shared
+  `settings_tx::lock_settings_transaction()` cross-process named mutex and
+  in-process mutex before the artwork configuration lock and update only
+  credential keys through `json_store::update_json_object`; legacy `keys.json`
+  cleanup runs last. No credential value is included in any error message or
+  log.
 - Do not commit, log, or share `network_path_secrets.json`; rotate credentials
   if the file or a memory dump is exposed. DPAPI compromise is out of scope.

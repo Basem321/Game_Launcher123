@@ -102,7 +102,7 @@ impl FeaturesConfig {
     /// says (owner direction 2026-12-14). Applied on load and save so a
     /// hand-edited `features.json` or stale settings payload cannot
     /// disable them; the Settings UI renders no toggles for them.
-    fn lock_core_flags(&mut self) {
+    pub(crate) fn lock_core_flags(&mut self) {
         self.use_tauri_launcher = true;
         self.accent_per_game = true;
         self.playtime_lastplayed = true;
@@ -123,31 +123,15 @@ impl FeaturesConfig {
         cfg
     }
 
+    #[cfg(test)]
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
-        // BUG-090: merge known fields into the existing object through
-        // the shared atomic store so unknown/future keys survive and a
-        // corrupt file is preserved rather than silently replaced.
-        let mut effective = self.clone();
-        effective.lock_core_flags();
-        let known = serde_json::to_value(&effective)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let known = known
-            .as_object()
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "features must be an object",
-                )
-            })?
-            .clone();
-        crate::json_store::update_json_object(path, |obj| {
-            for (key, value) in &known {
-                obj.insert(key.clone(), value.clone());
-            }
-            Ok(())
-        })
-        .map_err(std::io::Error::other)?;
-        Ok(())
+        // BUG-090: field-scoped merge through the shared atomic store so
+        // unknown/future keys survive and a corrupt file is preserved
+        // rather than silently replaced. Locked core flags are forced on
+        // by `save_all_to`.
+        self.save_all_to(path)
+            .map(|_| ())
+            .map_err(std::io::Error::other)
     }
 }
 

@@ -15,7 +15,7 @@
     null;
   const ALLOWED_COMMANDS = new Set([
     "get_features", "set_features", "get_launcher_settings",
-    "set_launcher_settings", "get_ui_theme", "get_accent_for_game",
+    "set_launcher_settings", "set_lower_ping_enabled", "get_ui_theme", "get_accent_for_game",
     "search_games", "get_theme_override", "export_settings",
     "import_settings", "poll_gamepad", "discover_games", "get_cached_games",
     "load_startup_wheel", "load_sub_wheel", "launch_game",

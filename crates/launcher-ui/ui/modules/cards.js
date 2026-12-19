@@ -207,7 +207,11 @@ function persistMode(next) {
   try { localStorage.setItem("radial-display-mode", next); } catch { /* backend remains authoritative */ }
   if (state.prefs?.soundsEnabled !== undefined) {
     state.prefs = { ...state.prefs, displayMode: next };
-    invoke("set_launcher_settings", { settings: state.prefs }).catch(() => {});
+    invoke("set_launcher_settings", { settings: state.prefs, changed: ["displayMode"] })
+      .then((saved) => {
+        if (saved?.displayMode) state.prefs = { ...state.prefs, displayMode: saved.displayMode };
+      })
+      .catch(() => {});
   }
 }
 // Leaving Cards View must restore the wheel's own list and ordering.

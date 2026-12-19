@@ -10,6 +10,7 @@
     "allow-set-features",
     "allow-get-launcher-settings",
     "allow-set-launcher-settings",
+    "allow-set-lower-ping-enabled",
     "allow-get-ui-theme",
     "allow-get-accent-for-game",
     "allow-search-games",

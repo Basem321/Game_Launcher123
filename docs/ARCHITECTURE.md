@@ -45,9 +45,25 @@ flowchart TD
   through `guard-agent`. Optional features live in `features.json`
   (`FeaturesConfig`): nine core flags stay locked on; the five opt-in flags are
   `images_per_slice`, `themes_json`, `cinematic_mode`,
-  `settings_export_import`, and `network_path_engine` (default off). The
-  top-level tabs are **Launcher**, **Guard**, and **Network** (the latter
-  dedicated to explicit user-mode Network Path controls).
+  `settings_export_import`, and `network_path_engine` (default off). The main
+  Launcher view centers on the wheel/cards, details, Play/Fix Match, and one
+  prominent accessible **Lower the Ping!** master switch whose visible note
+  states it is experimental and currently runs only a safe local simulation and
+  diagnostics (it does not route game traffic or guarantee lower ping). Guard
+  and Network Path panels plus technical opt-ins live in a collapsed-by-default
+  **Advanced** dialog (`ui/modules/advanced.js`), so the app stays usable
+  without it. Both ON and OFF go through the transactional
+  `set_lower_ping_enabled` command (`lower_ping_commands.rs`), which persists
+  `LowerPingEnabled` in `settings.json`, opts into `network_path_engine` on ON
+  (rolling back and verifying `LowerPingEnabled` if the second write fails),
+  and stops the loopback simulator ungated on OFF. `launch_helpers.rs` runs
+  independent safe post-launch helpers only after a successful launch: a Guard
+  `GameStarted` notification only when legacy `game_guard_enabled` is on, and
+  —independently—when `lower_ping_enabled` and `network_path_engine` are on, a
+  deterministic loopback reference simulation (seed 1, `SingleBest`) on a
+  detached thread; neither helper's failure prevents the other, failures are
+  logged and never block/fail launch, and no routes/profiles/secrets are
+  touched.
 - **`guard-service` / `guard-agent` / `guard-cli`**: service (LocalSystem,
   journaled actuators, ETW demand-gated), per-user-session agent (detector,
   tray, session context), and CLI. See `docs/GUARD_DESIGN.md`.
@@ -92,8 +108,11 @@ flowchart TD
    shape; new settings go in new files. Network Path adds separate
    `network_path.json` (schema v1), `network_path_secrets.json` (DPAPI), and
    `network_path_routes.json` (fsynced route journal) without altering older
-   files. Secrets in `settings.json` stay DPAPI-wrapped (`dpapi:v1:` prefix,
-   bare base64 still readable).
+   files. `settings.json` adds `LowerPingEnabled` (bool, default false;
+   missing/legacy files load false) while preserving unknown keys and
+   `GameGuardEnabled`; IPC/UI expose `lowerPingEnabled` in camelCase. Secrets
+   in `settings.json` stay DPAPI-wrapped (`dpapi:v1:` prefix, bare base64 still
+   readable).
 2. **Hero message contract**: `window.updateHero(...)`, `window.stopVideo()`,
    and `{type:"fullscreen", value:bool}` messages between shell and hero
    frame stay identical.
@@ -112,7 +131,47 @@ flowchart TD
    to exact-match owned `/32`/`/128` host routes, requires an unexpired preview
    token plus elevation, journals with `fsync` before creation, and restore
    deletes only journaled `RadialLauncher.NetworkPath` rows. Game launch
-   records and Guard policy are never modified.
+   records and Guard policy are never modified. Post-launch auto-run only
+   sends `GameStarted` when `game_guard_enabled` is on and, independently,
+   starts the loopback-only deterministic simulation when `lower_ping_enabled`
+   and `network_path_engine` are on; it never mutates routes/profiles/secrets/
+   adapters or system networking, and has no game-exit hook. The Lower the
+   Ping! transaction is cross-store (`settings.json` + `features.json`), so it
+   uses explicit best-effort compensation, not a single atomic transaction:
+   load authoritative state, write only `LowerPingEnabled` (field-scoped
+   read-modify-write under `json_store::update_json_object`), verify, write
+   only `network_path_engine`, verify, and on second-write failure rewrite and
+   verify only the previous `LowerPingEnabled` value, distinguishing original
+   and rollback failures; an ambiguous first-write failure re-reads and
+   restores only that field when it changed. Every cooperating process that
+   reads or writes `settings.json`/`features.json`
+   (`get/set_launcher_settings`, `get/set_features`, `set_lower_ping_enabled`,
+   and `media_resolve::set_media_credentials_sync`) holds
+   `settings_tx::lock_settings_transaction()` across its whole operation: a
+   Windows named mutex `Local\RadialLauncher.SettingsTx.<sha256(canonical
+   lowercased data dir)>` (`CreateMutexW` + bounded `WaitForSingleObject` 10 s;
+   `WAIT_ABANDONED` accepted; RAII `ReleaseMutex`/`CloseHandle`; released by
+   the OS on process death, so no stale lock file), then the in-process
+   `SETTINGS_TRANSACTION_LOCK` mutex. Equivalent path forms share one mutex;
+   independent data directories are isolated. Lock order is cross-process
+   named mutex → in-process transaction mutex → artwork configuration lock
+   (credentials only) → `json_store` per-path mutex → `{path}.lock` sidecar
+   and is never reversed or held across route/simulator/network/audio/UI work.
+   Writes are field-scoped (`settings_fields.rs`), so unrelated fields,
+   unknown keys, and concurrent unrelated updates from separate processes are
+   preserved; the UI passes `changed: [fields]` and merges only returned
+   fields. A crash between the two files leaves a detectable degraded state
+   (ON is shown only when both flags are on) that toggling Off then On
+   recovers; a later ON also completes both fields under the lock.
+   Non-cooperating external editors do not take the named mutex (each
+   per-file read-modify-write still holds the `json_store` sidecar lock).
+   Genuine separate-OS-process tests run the production lock and persistence
+   in spawned child processes (see `docs/NETWORK_PATH_ENGINE_REPORT.md`
+   section 4.1). The UI single-instance mutex (`Local\RadialLauncherUiMutex`,
+   gated by `tray_single_instance` and skipped by early CLI flags/helpers) is
+   not relied on for transaction safety. The UI re-reads authoritative state
+   after any failure and shows degraded/inconsistent state rather than
+   claiming ON.
 
 ## 5. Installer
 

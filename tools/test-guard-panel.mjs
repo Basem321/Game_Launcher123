@@ -20,6 +20,10 @@ const commands = readSrc("guard_commands.rs").replace(/\r\n/g, "\n");
 test("panel HTML exposes Start beside Stop", () => {
   assert.ok(html.includes('id="guardStartBtn"'), "Start Guard button must exist");
   assert.ok(html.includes('id="guardStopBtn"'), "Stop Guard button must exist");
+  const advancedAt = html.indexOf('id="advancedOverlay"');
+  assert.ok(advancedAt > 0 && advancedAt < html.indexOf('id="guardStartBtn"')
+    && advancedAt < html.indexOf('id="guardStopBtn"'),
+    "Guard controls live inside the collapsed-by-default Advanced sheet");
 });
 
 test("Start/Stop buttons invoke guard_start/guard_stop and refresh status", () => {
@@ -31,6 +35,20 @@ test("Start/Stop buttons invoke guard_start/guard_stop and refresh status", () =
   assert.ok(panel.includes("guardStartHint"), "hint derivation must exist");
   const app = readFileSync(new URL("../crates/launcher-ui/ui/app.js", import.meta.url), "utf8");
   assert.ok(!app.includes('getElementById("guardStopBtn")'), "Stop Guard has one owner (guard-panel)");
+  assert.ok(!app.includes('getElementById("guardStartBtn")'), "Start Guard has one owner (guard-panel)");
+  assert.ok(panel.includes('getElementById("guardStartBtn")?.addEventListener("click"'),
+    "guard-panel owns the Start button");
+  assert.ok(panel.includes('getElementById("guardStopBtn")?.addEventListener("click"'),
+    "guard-panel owns the Stop button");
+  const mainSwitch = readFileSync(new URL("../crates/launcher-ui/ui/modules/lower-ping.js", import.meta.url), "utf8");
+  for (const forbidden of ["guard_start", "guard_stop", "guard_restore_offender", "guard_protect_app",
+    "set_guard_profile", "guard_dry_run", "guard_metrics"]) {
+    assert.ok(!mainSwitch.includes(forbidden), `main switch must never invoke ${forbidden}`);
+  }
+  const modals = readFileSync(new URL("../crates/launcher-ui/ui/modules/modals.js", import.meta.url), "utf8");
+  assert.ok(!modals.includes('id="optGuard"'), "Settings no longer exposes the Guard technical toggle");
+  assert.ok(modals.includes("gameGuardEnabled: !!state.prefs.gameGuardEnabled"),
+    "Settings preserves the Guard flag without optGuard");
 });
 
 test("buttons toggle by active state in interactive overview", () => {

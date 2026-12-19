@@ -28,6 +28,7 @@ pub const APP_COMMANDS: &[&str] = &[
     "set_features",
     "get_launcher_settings",
     "set_launcher_settings",
+    "set_lower_ping_enabled",
     "get_ui_theme",
     "get_accent_for_game",
     "search_games",

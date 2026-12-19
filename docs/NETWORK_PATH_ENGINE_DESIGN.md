@@ -176,11 +176,23 @@ Controls include loopback-only relay, exact configured destinations/sources, cap
 - Adapters/routes: pure validation/conflict/ownership/journal tests and read-only Windows smoke; no elevated mutation without approval.
 - UI/ACL: exact command/capability/handler manifests, unavailable-live labeling, no simulation-as-live claim, settings round trip/redaction, existing Wheel/Cards/Guard regression tests.
 - Performance: local release-mode microbenchmarks and end-to-end simulator measurements; report distributions and environment, separate from internet latency. No sub-millisecond or improvement claim without measurements.
-- Final gates (2026-12-19): rustfmt, Clippy `-D warnings` (0 warnings), 486 workspace release tests, 15 JS test files, line limits, `cargo audit`/`cargo deny`, production build and `dist/Setup.exe`, generated CODEMAP, and full diff review. Elevated route mutation and live relay/game traffic remain separately approved tests.
+- Final gates (2026-12-19, including the Lower the Ping! stabilization,
+  independent concurrency audit, and cross-process transaction-safety pass):
+  rustfmt, Clippy `-D warnings` (0 warnings), 535 workspace release tests
+  (including deterministic thread tests and genuine separate-OS-process tests
+  for the transaction lock), 16 JS test files (110 tests), line limits,
+  generated CODEMAP, and full diff review. `cargo audit`/`cargo deny` and the
+  production build (`build.ps1`, `dist/Setup.exe`) were last run in the
+  preceding stabilization pass and not rerun in the cross-process pass.
+  Elevated route mutation, interactive WebView2 desktop smoke, real game
+  launch, and live relay/game traffic remain separately approved tests.
 
 ## 12. Delivered launcher integration
 
-The implementation follows this design without adding a game-launch path:
+The implementation follows this design without altering game launch behavior.
+The only launch integration is a non-blocking post-success helper hook
+(described below); game targets/args/working-dir and `ShellExecuteW` behavior
+stay unchanged:
 
 - **Commands (13, all async with blocking work on `spawn_blocking`):**
   `network_path_status`, `network_path_capabilities`,
@@ -191,24 +203,121 @@ The implementation follows this design without adding a game-launch path:
   `network_path_simulator_start`, `network_path_simulator_stop`, and
   `network_path_diagnostics`. `main.rs`, `command_manifest.rs`,
   `capabilities/default.json`, and `ui/hero_adapter.js` stay in exact sync.
-- **UI:** a third top-level **Network** tab (`ui/modules/network-path-panel.js`)
-  exposes the deterministic loopback simulator, read-only adapter snapshot,
-  host-route preview/token/apply/restore, diagnostics, and the explicit
-  feature-disabled state. It labels live multipath and remote peers as
-  unavailable and never presents simulation as live traffic.
+- **UI (Lower the Ping! UX simplification):** the main Launcher view keeps
+  the wheel/cards, details, Play/Fix Match, and one prominent accessible
+  **Lower the Ping!** switch (`ui/modules/lower-ping.js`,
+  `role="switch"`, `aria-checked`, native Enter/Space, visible focus,
+  toggle sounds, honest Off/On/degraded status copy). The visible main-view
+  note states the feature is experimental and currently runs only a safe local
+  simulation and diagnostics; it does not route game traffic or guarantee
+  lower ping, and no ping reduction has been demonstrated. All Guard and
+  Network Path panels/tabs and technical opt-ins (`network_path_engine`,
+  `GameGuardEnabled` notifications) live inside a collapsed-by-default
+  **Advanced** dialog (`ui/modules/advanced.js`, `#advancedOverlay`) opened
+  from the subtle Advanced button. The app remains usable without opening
+  Advanced. `ui/modules/network-path-panel.js` still exposes the deterministic
+  loopback simulator, read-only adapter snapshot, host-route
+  preview/token/apply/restore, diagnostics, and explicit live-unavailable
+  labels; recovery controls (`Stop simulation`, `Restore all owned routes`,
+  `Stop Guard`) stay ungated inside Advanced.
+- **Master switch persistence and side effects:** `settings.json` adds
+  `LowerPingEnabled` (bool, default `false`; missing/legacy files load false;
+  unknown keys preserved; `GameGuardEnabled` unchanged). IPC/UI expose
+  camelCase `lowerPingEnabled`. Every cooperating process that reads or writes
+  `settings.json` and `features.json` acquires
+  `settings_tx::lock_settings_transaction()`: a Windows named mutex
+  `Local\RadialLauncher.SettingsTx.<sha256(canonical lowercased data dir)>`
+  (`CreateMutexW` + bounded `WaitForSingleObject` 10 s; `WAIT_ABANDONED`
+  accepted and treated as acquired; RAII `ReleaseMutex`/`CloseHandle`; the OS
+  releases it on process death so no stale lock file needs cleanup), then the
+  in-process `SETTINGS_TRANSACTION_LOCK` mutex. Equivalent path forms (`..`,
+  case, slashes) share one mutex; independent data directories are isolated.
+  Lock order is cross-process named mutex → in-process transaction mutex →
+  artwork configuration lock (credentials only) → `json_store` per-path mutex
+  → `{path}.lock` sidecar, never reversed and never held across
+  route/simulator/network/audio/UI work. Writes are field-scoped
+  (`settings_fields.rs`): only named fields are inserted into the existing
+  JSON object under `json_store::update_json_object` and read back for
+  verification, so unrelated fields, unknown keys, and concurrent unrelated
+  updates from other processes are never clobbered by stale snapshots. UI
+  settings builders pass `changed: [fields]` to `set_launcher_settings`/
+  `set_features` and merge only the returned fields into state. ON and OFF both
+  go through one transactional backend command, `set_lower_ping_enabled`
+  (`lower_ping_commands.rs`, synced in `main.rs`/`command_manifest.rs`/
+  `capabilities/default.json`/`ui/hero_adapter.js`), because `settings.json`
+  and `features.json` are separate stores. Turning ON reads authoritative
+  settings/features, writes only `LowerPingEnabled: true`, verifies it, writes
+  only `network_path_engine: true` (preserving unrelated settings and every
+  other feature flag), verifies it, and returns authoritative state. If the
+  second write fails, it rewrites and verifies only the previous
+  `LowerPingEnabled` value and distinguishes rollback success from rollback
+  failure; if the first write fails ambiguously, it re-reads settings and
+  rolls back only `LowerPingEnabled` when the authoritative value changed.
+  Turning OFF writes only `LowerPingEnabled: false`, verifies it, then stops
+  the loopback simulator through the ungated sync stop helper; other feature
+  flags and Guard state stay untouched, and owned routes are never
+  auto-restored/deleted (remaining routes point to `Advanced → Network Path`
+  for explicit restore). The UI updates displayed state only after backend
+  confirmation; after any failure it re-reads authoritative settings/features,
+  restores the prior display when rollback is confirmed, and shows a
+  degraded/inconsistent state when recovery fails. It never applies/restores
+  routes, writes profiles/secrets, changes Guard profile/state, or requests
+  elevation. **Cross-file guarantee limit:** the two-file operation is a
+  cross-process-serialized best-effort compensation, not one disk-atomic
+  transaction. A process crash between the two files can leave
+  `LowerPingEnabled=true` with `network_path_engine=false`; the UI treats ON
+  as confirmed only when both flags are on, shows the degraded state, and OFF
+  then ON recovers (a later ON also completes both fields under the lock).
+  Non-cooperating external editors do not take the named mutex, though every
+  per-file read-modify-write still holds the `json_store` sidecar lock. The
+  UI single-instance mutex (`Local\RadialLauncherUiMutex`) is not relied on
+  for transaction safety because it is gated by a feature flag, is not keyed
+  by data directory, and does not cover early CLI flags or child/helper
+  processes. `export_settings` and `import_settings` refuse paths targeting
+  launcher data-store files.
+- **Post-launch safe helpers (after successful game launch only):**
+  `library_launch.rs` preserves trusted-record resolution and `ShellExecuteW`
+  exactly and calls `spawn_post_launch_helpers(resolved_exe)` only after
+  success. The detached thread returns immediately when both settings are off.
+  Otherwise `LaunchAutoRunPlan` runs two independent helpers: (1) Guard
+  `Request::GameStarted` only when `game_guard_enabled` is true (once, with
+  profile from `load_guard_profile_sync()` — default `balanced` — and
+  basename-only `.exe` exe-hint, empty hint skipped); `lower_ping_enabled`
+  never enables or notifies Guard; (2) when `lower_ping_enabled` is true,
+  auto-start the deterministic loopback reference simulation with fixed seed
+  `1` / `SchedulingPolicy::SingleBest` through the same gated validation as
+  `network_path_simulator_start` (requires `network_path_engine`; if off/error
+  it is skipped and logged), without touching Guard state. Neither helper's
+  error prevents the other. Failures are non-secret `eprintln!` lines and
+  never block or fail the launch. No routes are previewed/applied/restored; no
+  profile/secret/route journal, adapter, DNS/firewall/default-route,
+  elevation, or game process handle is touched. There is no game-exit hook, so
+  the simulation remains active until toggled off, stopped in Advanced, or the
+  launcher restarts.
 - **Persistence:** `network_path.json` (schema v1) stores validated engine
   configuration; `network_path_secrets.json` stores current-user DPAPI
   `dpapi:v1:` secrets; `network_path_routes.json` stores the fsynced route
   journal. Writes go through `json_store::update_json_object`/`write_atomic`
-  and preserve unrelated keys or corrupt files.
+  and preserve unrelated keys or corrupt files. `settings.json`/`features.json`
+  writes go through field-scoped helpers (`settings_fields.rs`) that insert
+  only the changed fields, reload, and verify, and share the cross-process
+  named mutex + in-process `settings_tx` transaction mutex with every other
+  cooperating writer.
 - **Feature flag:** `network_path_engine` is opt-in (`false` by default) and
-  gates profile/secret writes, route apply, and simulator start. Status,
-  capabilities, adapter discovery, diagnostics, simulator stop, and route
-  restore stay available when it is off.
+  gates profile/secret writes, route apply, and simulator start (including
+  post-launch auto-start). Status, capabilities, adapter discovery,
+  diagnostics, simulator stop, and route restore stay available when it is
+  off. Technical opt-ins are editable only inside Advanced, not Settings.
 - **Boundary:** no game is launched, modified, injected, captured, or
-  re-prioritized. Guard policy/journal state is never touched. Custom remote
-  peer activation returns `RemoteModeDisabled`; direct/SOCKS5 relay primitives
-  are crate-level and tested, not wired into game launch.
-- **Verification:** 56 crate unit tests plus 2 relay integration tests, 4 new
-  JS panel contract tests, release benchmarks, and the full workspace gates.
-  Measured results and remaining limits are in `NETWORK_PATH_ENGINE_REPORT.md`.
+  re-prioritized. Guard policy/journal state is never touched by the master
+  switch. Custom remote peer activation returns `RemoteModeDisabled`;
+  direct/SOCKS5 relay primitives are crate-level and tested, not wired into
+  game launch. Loopback simulation is not live traffic interception and makes
+  no guaranteed ping-reduction claim; the automatic post-launch run is a
+  clearly labeled local reference/test simulation, not game-traffic
+  acceleration.
+- **Verification:** 56 crate unit tests plus 2 relay integration tests,
+  focused JS contract tests (including `tools/test-lower-ping.mjs` and
+  strengthened Guard/Network Path tests), release benchmarks, and the full
+  workspace gates. Measured results and remaining limits are in
+  `NETWORK_PATH_ENGINE_REPORT.md`.

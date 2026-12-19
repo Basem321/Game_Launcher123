@@ -69,7 +69,6 @@ export function openSettingsModal() {
     <label class="settings-row">Spin animation <input type="checkbox" id="optSpin" ${state.prefs.spinEnabled ? "checked" : ""}></label>
     <label class="settings-row">Dynamic accent colors <input type="checkbox" id="optAccent" ${state.prefs.accentColors !== false ? "checked" : ""}></label>
     <label class="settings-row">Artwork on wheel slices <input type="checkbox" id="optArtwork" ${state.prefs.slideArtwork !== false ? "checked" : ""}></label>
-    <label class="settings-row">Game Guard notifications <input type="checkbox" id="optGuard" ${state.prefs.gameGuardEnabled ? "checked" : ""}></label>
     <label class="settings-row">Media Proxy URL <input type="text" id="optProxy" value="${escapeHtml(state.prefs.mediaProxyUrl || "")}" placeholder="https://…"></label>
     <div class="settings-section">Artwork &amp; Metadata — No API Key Needed</div>
     <p class="settings-note">Basic discovery and artwork work with no keys at all: local game detection, Steam CDN artwork for verified Steam games, Wikipedia fallback, executable icons, cached images, and deterministic built-in placeholders. The providers below are optional enrichment only — the launcher is fully usable without them, including offline.</p>
@@ -89,7 +88,6 @@ export function openSettingsModal() {
     ${featureCheck("themes_json", "Load themes.json overrides")}
     ${featureCheck("cinematic_mode", "Dim launcher chrome")}
     ${featureCheck("settings_export_import", "Settings export and import")}
-    ${featureCheck("network_path_engine", "Enable Network Path controls")}
     ${state.features.settings_export_import ? `<div class="settings-row"><button class="sec-btn" data-settings-action="export">Export settings</button><button class="sec-btn" data-settings-action="import">Import settings</button></div>` : ""}`;
   dom.modalOverlay().style.display = "grid";
   focusModalFirst();
@@ -144,7 +142,8 @@ export async function saveModal(callbacks) {
         spinEnabled: document.getElementById("optSpin").checked,
         accentColors: document.getElementById("optAccent").checked,
         slideArtwork: document.getElementById("optArtwork").checked,
-        gameGuardEnabled: document.getElementById("optGuard").checked,
+        gameGuardEnabled: !!state.prefs.gameGuardEnabled,
+        lowerPingEnabled: !!state.prefs.lowerPingEnabled,
         mediaProxyUrl: document.getElementById("optProxy").value.trim(),
         displayMode: state.prefs.displayMode || localStorage.getItem("radial-display-mode") || "wheel",
       };
@@ -152,6 +151,8 @@ export async function saveModal(callbacks) {
       document.querySelectorAll("[data-feature]").forEach((input) => {
         nextFeatures[input.dataset.feature] = input.checked;
       });
+      const changedPrefs = Object.keys(nextPrefs).filter((key) => nextPrefs[key] !== state.prefs?.[key]);
+      const changedFeatures = Object.keys(nextFeatures).filter((key) => nextFeatures[key] !== state.features?.[key]);
       const credentialInput = {
         igdbClientId: document.getElementById("optIgdbId").value.trim(),
         igdbClientSecret: document.getElementById("optIgdbSecret").value.trim(),
@@ -163,10 +164,18 @@ export async function saveModal(callbacks) {
         await invoke("set_media_credentials", credentialInput);
         state.mediaCredentialStatus = await invoke("get_media_credential_status", {});
       }
-      await invoke("set_launcher_settings", { settings: nextPrefs });
-      await invoke("set_features", { features: nextFeatures });
-      state.prefs = nextPrefs;
-      state.features = nextFeatures;
+      const savedPrefs = await invoke("set_launcher_settings", { settings: nextPrefs, changed: changedPrefs });
+      const savedFeatures = await invoke("set_features", { features: nextFeatures, changed: changedFeatures });
+      const mergedPrefs = { ...state.prefs };
+      for (const key of changedPrefs) {
+        if (savedPrefs && typeof savedPrefs === "object" && key in savedPrefs) mergedPrefs[key] = savedPrefs[key];
+      }
+      const mergedFeatures = { ...state.features };
+      for (const key of changedFeatures) {
+        if (savedFeatures && typeof savedFeatures === "object" && key in savedFeatures) mergedFeatures[key] = savedFeatures[key];
+      }
+      state.prefs = mergedPrefs;
+      state.features = mergedFeatures;
       // BUG-114: stop the 120ms gamepad wakeups entirely when disabled
       // instead of polling-and-early-returning forever.
       if (!state.features.xinput && state.gamepadTimer) {

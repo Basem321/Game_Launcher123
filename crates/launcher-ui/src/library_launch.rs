@@ -1,9 +1,6 @@
+use super::discover_games_sync;
 use super::library_history::{record_group_launch, record_launch_history};
-use super::{data_dir, discover_games_sync};
-use crate::agent_bridge::send_to_agent;
 use crate::features::FeaturesConfig;
-use crate::launcher_settings::LauncherSettings;
-use radial_ipc::Request;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -75,23 +72,9 @@ pub(super) fn launch_game_sync(
         crate::playtime::track_launched_game(display_name.clone(), resolved_exe.clone());
     }
 
-    let hint = PathBuf::from(resolved_exe.trim())
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| name.to_ascii_lowercase().ends_with(".exe"))
-        .unwrap_or("")
-        .to_owned();
-    if !hint.is_empty() && LauncherSettings::load(&data_dir()).game_guard_enabled {
-        let profile = crate::guard_commands::load_guard_profile_sync();
-        std::thread::spawn(move || {
-            if let Err(err) = send_to_agent(Request::GameStarted {
-                exe_hint: hint,
-                profile,
-            }) {
-                eprintln!("Guard GameStarted notification failed: {err}");
-            }
-        });
-    }
+    // Post-launch safe helpers only (guard/loopback simulation), never
+    // blocking the launch result and never touching routes or profiles.
+    crate::launch_helpers::spawn_post_launch_helpers(resolved_exe);
     Ok(())
 }
 

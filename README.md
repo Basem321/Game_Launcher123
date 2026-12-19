@@ -63,7 +63,7 @@ Radial Launcher automatically discovers games installed across your entire PC wi
 - The left library area switches between the classic **Wheel View** and a **Cards View** grid (up to three portrait cards per row, independently scrollable); the right-side details/video panel, selection, and trusted launch flow are identical in both modes. The last-used mode persists in `settings.json` (`DisplayMode`).
 - Cards support real search (title/aliases/source/genre), sorting (Recently/Most/Least Played, Name, First Seen — when Radial Launcher first recorded the game; the library has no historical install date), last-played time filters (Today = local calendar day; 7/30 days = rolling windows), the collection selector (All Games, Pinned, Recently Played, sources, genres), and pin/unpin via the existing context menu.
 - Portrait artwork resolves resolver media first (manual Fix Match overrides win), then verified Steam library capsules/header (keyless CDN, AppID-gated) or SteamGridDB grids (API v2, optional DPAPI/env credentials only), cached under `%APPDATA%\RadialLauncher\artwork\` with a 24h negative cache; failures fall back to the exe icon and a deterministic per-game placeholder — never wrong or blank art. **No API keys are required for anything**: see `docs/ZERO_API_KEY_EXPERIENCE.md`.
-- Top-level navigation is **Launcher**, **Guard**, and **Network**; Collections lives in the Launcher toolbar, Guard organizes Overview (status), Preview (dry-run), and its own Network telemetry view in one screen, and the dedicated Network tab holds the opt-in user-mode Network Path controls. See `docs/LIBRARY_CARDS_REPORT.md` and `docs/NETWORK_PATH_ENGINE_DESIGN.md`.
+- The main Launcher view keeps the wheel/cards, details, Play/Fix Match, and one prominent accessible **Lower the Ping!** switch. Guard and Network Path panels plus technical opt-ins live in a collapsed-by-default **Advanced** dialog opened from the top bar, so the app stays usable without it. See `docs/LIBRARY_CARDS_REPORT.md` and `docs/NETWORK_PATH_ENGINE_DESIGN.md`.
 
 ### 🎬 Full-Screen Artwork & Living Covers
 - **Living Wallpaper**: Hovering a game crossfades a fully decoded image across the complete window; wide fallback art keeps its aspect ratio over a color gradient.
@@ -128,7 +128,7 @@ cargo build --workspace --release
 ```
 
 ### Running Unit Tests
-The suite (**486 automated tests**, all passing) covers pure wheel math geometry,
+The suite (**535 automated tests**, all passing) covers pure wheel math geometry,
 VDF parsing, name normalization and candidate generation, title sanity, the game
 identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein
 matching, IGDB/SteamGridDB selection, media failure caching, DPAPI credential
@@ -144,7 +144,7 @@ cargo test --workspace --release
 
 ## Rust Workspace and Optional Game Guard
 
-The whole application is the Rust workspace: shared core contracts, game discovery providers, media sources, the optional `RadialGuard` service and user agent, `guard-cli`, and the Tauri launcher. (The former C# implementation is preserved in the `archive/csharp-final` branch/tag for reference; see `docs/PARITY_REPORT.md` for the feature-by-feature migration map.) Game Guard is opt-in in launcher settings and requires the elevated installer (`Setup.exe`, which reuses `installer/install.ps1`) to deploy its service and interactive agent.
+The whole application is the Rust workspace: shared core contracts, game discovery providers, media sources, the optional `RadialGuard` service and user agent, `guard-cli`, and the Tauri launcher. (The former C# implementation is preserved in the `archive/csharp-final` branch/tag for reference; see `docs/PARITY_REPORT.md` for the feature-by-feature migration map.) Game Guard is opt-in (technical opt-in in Advanced / `GameGuardEnabled` in `settings.json`) and requires the elevated installer (`Setup.exe`, which reuses `installer/install.ps1`) to deploy its service and interactive agent.
 
 The mascot overlay was removed from the Rust launcher. No mascot window, Tauri command, feature flag, sound map, or mascot JavaScript/asset ships in `crates/launcher-ui`; the historical design notes under `docs/MASCOT-*.md` and `spikes/` are kept for reference only.
 
@@ -197,15 +197,79 @@ those are reported as external causes instead.
 ### User-Mode Network Path Engine (opt-in)
 
 An independent user-mode network path engine is available **off by default**
-(`network_path_engine` in Settings / `features.json`).
-The **Network** tab provides a deterministic loopback simulator, read-only Windows
-adapter discovery, and explicit host-route (`/32` or `/128`) ownership with a
-preview token, administrator elevation check, fsynced journal before creation,
-and ungated explicit restore. No interception, packet capture, driver, injection,
-hooking, DNS/firewall/adapter/default-route change, or game-launch modification is
-involved; live multipath and custom remote peers are intentionally unavailable.
-Direct/SOCKS5 protocol and relay primitives are tested at crate level and are not
-automatically wired into game launch. See [`docs/NETWORK_PATH_ENGINE_DESIGN.md`](docs/NETWORK_PATH_ENGINE_DESIGN.md),
+(`network_path_engine` in Advanced / `features.json`). The main Launcher view
+has one prominent accessible **Lower the Ping!** switch (`LowerPingEnabled` in
+`settings.json`, stored by a field-scoped read-modify-write that preserves
+unrelated settings and unknown keys; camelCase `lowerPingEnabled` over IPC).
+The main-view note is explicit that the feature is experimental: it currently
+runs only a safe local simulation and diagnostics, does **not** route game
+traffic, and does **not** guarantee lower ping. No ping reduction has been
+demonstrated.
+
+- **On:** one transactional backend command (`set_lower_ping_enabled`)
+  persists only `LowerPingEnabled: true`, verifies it, then enables only
+  `network_path_engine` (preserving unrelated settings, every other feature
+  flag, and unknown keys), verifies it, and returns authoritative state. If the
+  second write fails, only `LowerPingEnabled` is rewritten to its previous value
+  and verified; rollback failures are reported separately and the UI re-reads
+  authoritative state and shows the inconsistent/degraded condition. The
+  switch updates its display only after backend confirmation and never
+  applies/restores routes, writes profiles/secrets, changes Guard state, or
+  requests elevation.
+- **Off:** the same transaction persists only `LowerPingEnabled: false` and
+  stops the loopback simulator through the ungated sync stop helper; other
+  flags and Guard state stay untouched, routes are never auto-restored
+  (remaining owned routes are noted and can be restored from
+  **Advanced → Network Path**).
+- **Concurrency guarantees and limits:** every cooperating Radial Launcher
+  process that reads or writes `settings.json`/`features.json` shares a
+  cross-process Windows named mutex keyed by the canonical data directory
+  (`Local\RadialLauncher.SettingsTx.<sha256>`) and then an in-process mutex;
+  lock order is cross-process mutex → in-process transaction mutex → artwork
+  configuration lock (credentials only) → `json_store` per-path mutex →
+  `{path}.lock` sidecar. The OS mutex is released automatically if a process
+  dies (a waiter observes `WAIT_ABANDONED`) and waits are bounded (10 s, clear
+  busy error). Every write updates only the named fields inside the existing
+  JSON object under the store's per-file lock and atomic replace, so
+  concurrent unrelated updates from separate processes are not lost or
+  overwritten by stale snapshots. Cross-file Lower the Ping! persistence is
+  serialized best-effort compensation rather than a single disk-atomic
+  transaction: a crash between the two files leaves a detectable degraded state
+  (ON shown only when both flags are on) that toggling Off then On recovers;
+  non-cooperating external editors do not take the mutex, though each
+  read-modify-write still holds the per-file lock. Genuine separate-OS-process
+  tests (spawned child processes, pipe handshakes, isolated temp data dirs)
+  cover ON/OFF races, unrelated feature/settings updates, fault-injected
+  rollback, 3-process updates, process termination/abandoned mutex, timeouts,
+  separate data directories, equivalent path aliases, and restart/recovery.
+  See `docs/NETWORK_PATH_ENGINE_REPORT.md` section 4.1 for the writer table,
+  lock ordering, and test evidence.
+- **After a successful game launch** (`ShellExecuteW` behavior, targets, args
+  and working directories are unchanged): a detached helper does nothing when
+  both settings are off. Guard `GameStarted` is sent only when
+  `game_guard_enabled` is true (once, with the configured Guard profile and
+  basename `.exe` hint) — `lower_ping_enabled` never enables or notifies Guard.
+  Independently, when `lower_ping_enabled` is true with
+  `network_path_engine` on, the helper starts the deterministic loopback
+  reference simulation (fixed seed `1`, single-best scheduling) through the
+  same gated validation. Neither helper's failure prevents the other; failures
+  are non-secret log lines and never block/fail the launch. The simulation
+  stays active until turned off, stopped in Advanced, or the launcher restarts
+  (no game-exit hook). No routes/profiles/secrets/adapters/DNS/firewall are
+  touched.
+
+The **Advanced** dialog (collapsed by default) retains Guard controls
+(profile, Start/Stop, preview/dry-run, metrics), Network Path controls
+(loopback simulator, read-only Windows adapter discovery, explicit host-route
+`/32`/`/128` preview with token + elevation check + fsynced journal before
+creation, ungated explicit restore, diagnostics), and the technical opt-in
+checkboxes. No interception, packet capture, driver, injection, hooking,
+DNS/firewall/adapter/default-route change, or game-launch modification is
+involved; live multipath and custom remote peers are intentionally unavailable,
+FEC is disabled, and no guaranteed ping reduction is claimed. Direct/SOCKS5
+protocol and relay primitives are tested at crate level and are not
+automatically wired into live game traffic. See
+[`docs/NETWORK_PATH_ENGINE_DESIGN.md`](docs/NETWORK_PATH_ENGINE_DESIGN.md),
 [`docs/NETWORK_PATH_ENGINE_REPORT.md`](docs/NETWORK_PATH_ENGINE_REPORT.md), and
 [`docs/SECRETS.md`](docs/SECRETS.md) for SOCKS5 credential storage.
 
@@ -252,7 +316,7 @@ All user configuration, logs, and caches are kept cleanly in `%APPDATA%\RadialLa
 ├── library.json                 # Cached list of all discovered games (schema v2: {schema, games})
 ├── overrides.json               # Manual matches from Fix Match (Steam/IGDB/SteamGridDB) — highest priority
 ├── hidden.json                  # List of hidden game IDs
-├── settings.json                # User settings (IGDB / SteamGridDB / proxy; secrets DPAPI-encrypted)
+├── settings.json                # User settings (incl. LowerPingEnabled, DisplayMode; secrets DPAPI-encrypted)
 ├── games.json                   # Manual user-defined games
 ├── steam_resolution_cache.json  # Cached Steam store searches
 ├── cache_failures.json          # Per (game, source) failure cache: not-found 7d, network/429 24h

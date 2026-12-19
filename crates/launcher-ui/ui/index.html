@@ -20,23 +20,9 @@
       <img class="brand-icon" src="./brand-icon.png" alt="" draggable="false" />
       <span class="brand-word" aria-hidden="true"><span class="brand-line-top">RADIAL</span><span class="brand-line-bottom">LAUNCHER</span></span>
     </a>
-    <nav class="nav-pills" aria-label="Launcher sections">
-      <button class="nav-tab active" id="tabbtn-launcher" data-tab="launcher" aria-current="page">
-        <span class="icon" data-icon="launcher" aria-hidden="true"></span>
-        <span>Launcher</span>
-      </button>
-      <button class="nav-tab" id="tabbtn-guard" data-tab="guard">
-        <span class="icon" data-icon="guard" aria-hidden="true"></span>
-        <span>Guard</span>
-      </button>
-      <button class="nav-tab" id="tabbtn-netpath" data-tab="netpath">
-        <span class="icon" data-icon="link" aria-hidden="true"></span>
-        <span>Network</span>
-      </button>
-    </nav>
     <div class="top-right">
-      <button class="guard-pill" id="guardPill" type="button" title="Open Guard status">
-        <span class="dot-green" id="guardDot"></span><span id="guardText">Guard ready</span>
+      <button class="sec-btn advanced-btn" id="advancedBtn" type="button" title="Advanced Guard and Network Path controls" aria-haspopup="dialog" aria-controls="advancedOverlay">
+        <span class="icon" data-icon="more" aria-hidden="true"></span><span>Advanced</span>
       </button>
       <button class="win-btn settings-btn" id="settingsBtn" title="Launcher settings" aria-label="Launcher settings">
         <span class="icon" data-icon="settings" aria-hidden="true"></span>
@@ -148,55 +134,18 @@
           <button class="sec-btn info-btn" id="infoBtn"><span class="icon" data-icon="info" aria-hidden="true"></span> More Info</button>
           <button class="sec-btn fix-btn" id="fixBtn" title="Fix artwork or game match"><span class="icon" data-icon="edit" aria-hidden="true"></span> Fix Match</button>
         </div>
-      </div>
-
-      <div id="tab-panel" class="tools-panel" aria-label="Guard tools" style="display:none;">
-        <div class="guard-subtabs" role="group" aria-label="Guard sections">
-          <button type="button" class="guard-subtab active" data-guard-section="overview" aria-pressed="true"><span class="icon" data-icon="guard" aria-hidden="true"></span> Overview</button>
-          <button type="button" class="guard-subtab" data-guard-section="preview" aria-pressed="false"><span class="icon" data-icon="eye" aria-hidden="true"></span> Preview</button>
-          <button type="button" class="guard-subtab" data-guard-section="network" aria-pressed="false"><span class="icon" data-icon="activity" aria-hidden="true"></span> Network</button>
-        </div>
-        <div class="panel-heading">
-          <div>
-            <div class="badge"><span class="badge-dot"></span><span id="panelEyebrow">SYSTEM TOOLS</span></div>
-            <h2 id="panelTitle">Guard Status</h2>
+        <div class="lower-ping-row" id="lowerPingRow" data-state="off">
+          <div class="lower-ping-copy">
+            <div class="lower-ping-heading" id="lowerPingLabel">Lower the Ping!</div>
+            <p class="lower-ping-status" id="lowerPingStatus" aria-live="polite">Off — turn on to run a safe local network simulation and diagnostics when you launch a game</p>
+            <p class="lower-ping-note" id="lowerPingNote">Experimental network feature. Currently runs a safe local simulation and diagnostics; it does not yet route game traffic or guarantee lower ping. No drivers or packet interception; Advanced shows detailed boundaries.</p>
+            <p class="lower-ping-notice" id="lowerPingNotice" aria-live="polite" hidden></p>
           </div>
-          <div class="panel-controls">
-            <select id="dryRunProfile" aria-label="Guard profile" hidden>
-              <option value="balanced">Balanced profile</option>
-              <option value="aggressive">Aggressive profile</option>
-            </select>
-            <button class="sec-btn" id="guardStartBtn" type="button" hidden><span class="icon" data-icon="power" aria-hidden="true"></span> Start Guard</button>
-            <button class="sec-btn" id="guardStopBtn" type="button" hidden><span class="icon" data-icon="stop" aria-hidden="true"></span> Stop Guard</button>
-            <button class="sec-btn refresh-btn" id="panelRefreshBtn" type="button" title="Refresh panel"><span class="icon" data-icon="refresh" aria-hidden="true"></span> Refresh</button>
-          </div>
+          <button type="button" class="lower-ping-toggle" id="lowerPingToggle" role="switch" aria-checked="false" aria-labelledby="lowerPingLabel" aria-describedby="lowerPingStatus lowerPingNote">
+            <span class="lower-ping-track" aria-hidden="true"><span class="lower-ping-thumb"></span></span>
+            <span class="lower-ping-toggle-text" id="lowerPingToggleText">Off</span>
+          </button>
         </div>
-        <p class="panel-sub" id="panelSub">Live response from Radial Guard.</p>
-        <div class="panel-summary" id="panelSummaryBox">
-          <span class="icon panel-summary-icon" id="panelSummaryIcon" data-icon="guard" aria-hidden="true"></span>
-          <span id="panelSummary" aria-live="polite">Connecting to Guard…</span>
-        </div>
-        <div id="panelStructured" class="panel-structured" hidden></div>
-        <pre class="panel-pre" id="panelOutput">Loading…</pre>
-      </div>
-
-      <div id="tab-netpath" class="tools-panel" aria-label="Network Path" style="display:none;">
-        <div class="panel-heading">
-          <div>
-            <div class="badge"><span class="badge-dot"></span><span>USER MODE / EXPLICIT</span></div>
-            <h2>Network Path</h2>
-          </div>
-          <div class="panel-controls">
-            <button class="sec-btn refresh-btn" id="netpathRefreshBtn" type="button" title="Refresh Network Path status"><span class="icon" data-icon="refresh" aria-hidden="true"></span> Refresh</button>
-          </div>
-        </div>
-        <p class="panel-sub" id="netpathBoundary">User-mode explicit integration only: no packet interception, driver, DNS, firewall, adapter reset, or game-launch change. Custom remote peers and live multipath are unavailable; simulation is deterministic and loopback-only.</p>
-        <div class="panel-summary" id="netpathSummaryBox" data-tone="idle">
-          <span class="icon panel-summary-icon" id="netpathSummaryIcon" data-icon="link" aria-hidden="true"></span>
-          <span id="netpathSummary" aria-live="polite">Loading Network Path status...</span>
-        </div>
-        <div id="netpathPanel"></div>
-        <pre class="panel-pre" id="netpathOutput">Loading...</pre>
       </div>
     </section>
   </main>
@@ -208,6 +157,93 @@
     <span class="status-sep" aria-hidden="true"></span>
     <span class="status-item"><span class="icon status-icon" data-icon="history" aria-hidden="true"></span><span id="statusUpdated">Library loaded</span></span>
   </footer>
+
+  <div id="advancedOverlay" class="advanced-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="advancedTitle" aria-hidden="true">
+    <div class="card advanced-sheet">
+      <div class="advanced-heading">
+        <div>
+          <div class="badge"><span class="badge-dot"></span><span>TECHNICAL CONTROLS</span></div>
+          <h2 id="advancedTitle">Advanced</h2>
+          <p class="advanced-sub">Optional user-mode Guard and Network Path tools. Nothing here is required to play games; boundaries and recovery stay explicit.</p>
+        </div>
+        <div class="advanced-heading-actions">
+          <button class="guard-pill" id="guardPill" type="button" title="Open Guard status">
+            <span class="dot-green" id="guardDot"></span><span id="guardText">Guard ready</span>
+          </button>
+          <button class="sec-btn" id="advancedCloseBtn" type="button"><span class="icon" data-icon="close" aria-hidden="true"></span> Close</button>
+        </div>
+      </div>
+      <div class="nav-pills advanced-nav" role="group" aria-label="Advanced sections">
+        <button class="nav-tab" id="tabbtn-guard" data-tab="guard" type="button">
+          <span class="icon" data-icon="guard" aria-hidden="true"></span>
+          <span>Guard</span>
+        </button>
+        <button class="nav-tab" id="tabbtn-netpath" data-tab="netpath" type="button">
+          <span class="icon" data-icon="link" aria-hidden="true"></span>
+          <span>Network Path</span>
+        </button>
+      </div>
+      <div class="advanced-body" id="advancedBody">
+        <section class="advanced-technical" aria-label="Technical opt-ins">
+          <h3>Technical opt-ins</h3>
+          <label class="settings-row"><span>Network Path controls <small>(network_path_engine)</small></span><input type="checkbox" id="advancedNetworkPathEngine"></label>
+          <label class="settings-row"><span>Game Guard notifications <small>(GameGuardEnabled)</small></span><input type="checkbox" id="advancedGuardNotifications"></label>
+          <p class="settings-note">Off by default. Recovery actions below (Stop simulation, Restore all owned routes, Stop Guard) stay available even when a feature is off.</p>
+          <p class="settings-note" id="advancedBoundaryNote">Boundaries: loopback-only relay/simulation; no packet interception, WinDivert, Wintun, TAP, Npcap, WFP, or drivers; custom remote peers and live multipath are unavailable; FEC is disabled; no DNS, firewall, default-route, adapter, or system-proxy change. Owned host-route apply is explicit, token-gated, and requires elevation; restore stays available.</p>
+          <p class="settings-note advanced-technical-status" id="advancedTechnicalStatus" aria-live="polite" hidden></p>
+        </section>
+
+        <div id="tab-panel" class="tools-panel" aria-label="Guard tools" style="display:none;">
+          <div class="guard-subtabs" role="group" aria-label="Guard sections">
+            <button type="button" class="guard-subtab active" data-guard-section="overview" aria-pressed="true"><span class="icon" data-icon="guard" aria-hidden="true"></span> Overview</button>
+            <button type="button" class="guard-subtab" data-guard-section="preview" aria-pressed="false"><span class="icon" data-icon="eye" aria-hidden="true"></span> Preview</button>
+            <button type="button" class="guard-subtab" data-guard-section="network" aria-pressed="false"><span class="icon" data-icon="activity" aria-hidden="true"></span> Network</button>
+          </div>
+          <div class="panel-heading">
+            <div>
+              <div class="badge"><span class="badge-dot"></span><span id="panelEyebrow">SYSTEM TOOLS</span></div>
+              <h2 id="panelTitle">Guard Status</h2>
+            </div>
+            <div class="panel-controls">
+              <select id="dryRunProfile" aria-label="Guard profile" hidden>
+                <option value="balanced">Balanced profile</option>
+                <option value="aggressive">Aggressive profile</option>
+              </select>
+              <button class="sec-btn" id="guardStartBtn" type="button" hidden><span class="icon" data-icon="power" aria-hidden="true"></span> Start Guard</button>
+              <button class="sec-btn" id="guardStopBtn" type="button" hidden><span class="icon" data-icon="stop" aria-hidden="true"></span> Stop Guard</button>
+              <button class="sec-btn refresh-btn" id="panelRefreshBtn" type="button" title="Refresh panel"><span class="icon" data-icon="refresh" aria-hidden="true"></span> Refresh</button>
+            </div>
+          </div>
+          <p class="panel-sub" id="panelSub">Live response from Radial Guard.</p>
+          <div class="panel-summary" id="panelSummaryBox">
+            <span class="icon panel-summary-icon" id="panelSummaryIcon" data-icon="guard" aria-hidden="true"></span>
+            <span id="panelSummary" aria-live="polite">Connecting to Guard…</span>
+          </div>
+          <div id="panelStructured" class="panel-structured" hidden></div>
+          <pre class="panel-pre" id="panelOutput">Loading…</pre>
+        </div>
+
+        <div id="tab-netpath" class="tools-panel" aria-label="Network Path" style="display:none;">
+          <div class="panel-heading">
+            <div>
+              <div class="badge"><span class="badge-dot"></span><span>USER MODE / EXPLICIT</span></div>
+              <h2>Network Path</h2>
+            </div>
+            <div class="panel-controls">
+              <button class="sec-btn refresh-btn" id="netpathRefreshBtn" type="button" title="Refresh Network Path status"><span class="icon" data-icon="refresh" aria-hidden="true"></span> Refresh</button>
+            </div>
+          </div>
+          <p class="panel-sub" id="netpathBoundary">User-mode explicit integration only: no packet interception, driver, DNS, firewall, adapter reset, or game-launch change. Custom remote peers and live multipath are unavailable; simulation is deterministic and loopback-only.</p>
+          <div class="panel-summary" id="netpathSummaryBox" data-tone="idle">
+            <span class="icon panel-summary-icon" id="netpathSummaryIcon" data-icon="link" aria-hidden="true"></span>
+            <span id="netpathSummary" aria-live="polite">Loading Network Path status...</span>
+          </div>
+          <div id="netpathPanel"></div>
+          <pre class="panel-pre" id="netpathOutput">Loading...</pre>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <div id="modalOverlay" class="modal-overlay" style="display:none;">
     <div class="card modal-card" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle">

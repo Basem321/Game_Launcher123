@@ -14,10 +14,13 @@ pub(super) fn set_media_credentials_sync(
     clear_sgdb: bool,
 ) -> Result<(), String> {
     let path = data_dir().join("settings.json");
-    // Hold the artwork configuration lock across the settings write
-    // AND the negative-cache invalidation below, so an in-flight
-    // artwork request can never capture new credentials with the
-    // old revision (or vice versa). Released at function exit.
+    // Shared settings transaction boundary first (same lock order as
+    // every other settings.json writer), then the artwork configuration
+    // lock across the settings write AND the negative-cache invalidation
+    // below, so an in-flight artwork request can never capture new
+    // credentials with the old revision (or vice versa). Released at
+    // function exit.
+    let _settings_tx = crate::settings_tx::lock_settings_transaction()?;
     let _config_guard = crate::artwork_commands::lock_artwork_config();
     // BUG-090: locked atomic read-modify-write; corrupt settings refuse
     // the update (preserved) instead of being reset and losing every

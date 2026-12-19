@@ -10,6 +10,8 @@ import {
   openGamble, openTimeline, openWrapped, rescanLibrary, setPage, stepSelection, surpriseMe, toggleSort,
 } from "./modules/navigation.js";
 import { initCards } from "./modules/cards.js";
+import { initLowerPing } from "./modules/lower-ping.js";
+import { initAdvanced } from "./modules/advanced.js";
 
 const wheelHandlers = {
   setPage,
@@ -87,8 +89,9 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
     if (action === "export") {
       await invoke("export_settings", { destPath: path });
     } else {
-      state.features = await invoke("import_settings", { srcPath: path });
-      await invoke("set_features", { features: state.features });
+      const imported = await invoke("import_settings", { srcPath: path });
+      const saved = await invoke("set_features", { features: imported });
+      state.features = saved && typeof saved === "object" ? saved : imported;
       document.body.classList.toggle("cinematic-mode", !!state.features.cinematic_mode);
       renderWheel(wheelHandlers);
       openSettingsModal();
@@ -158,6 +161,7 @@ window.addEventListener("keydown", async (event) => {
     if (event.key === "Escape") closeModal();
     return;
   }
+  if (document.getElementById("advancedOverlay")?.style.display === "grid") return;
   if (event.target.matches("input,textarea,select")) return;
   // BUG-118: Enter/Space on a focused button must activate ONLY the
   // button (native click), not also launch/spin from this handler.
@@ -219,6 +223,7 @@ window.addEventListener("keyup", (event) => {
   // BUG-118: same context guard as keydown — releasing V while typing
   // in a modal/input must not stop recognition or navigate the wheel.
   if (dom.modalOverlay().style.display !== "none") return;
+  if (document.getElementById("advancedOverlay")?.style.display === "grid") return;
   if (event.target.matches?.("input,textarea,select")) return;
   invoke("stop_voice_recognition", {}).then((phrase) => {
     if (!phrase || state.spinInProgress) return;
@@ -243,6 +248,7 @@ async function initialize() {
     ]);
     state.prefs ||= {}; state.features ||= {}; state.pinnedIds ||= []; state.playHistory ||= {};
     state.importedPlaytime ||= {}; state.mediaCredentialStatus ||= { igdbCredentialsConfigured: false, steamGridDbKeyConfigured: false }; applyUiTheme(state.uiTheme);
+    document.dispatchEvent(new CustomEvent("radial-prefs-loaded"));
     const savedHover = localStorage.getItem("radial-hover-sound"); state.hoverSound = ["game_hover", "ui_hover", "button_hover", "menu_item_hover"].includes(savedHover) ? savedHover : "game_hover";
     document.body.classList.toggle("cinematic-mode", !!state.features.cinematic_mode); if (state.prefs.startupSoundEnabled !== false) sfx("application_startup"); sfx("loading_start");
     // First paint from local caches, then refresh with the live
@@ -288,5 +294,5 @@ async function initialize() {
   }
 }
 
-initCards(wheelHandlers);
+initCards(wheelHandlers); initLowerPing(); initAdvanced();
 initialize();
