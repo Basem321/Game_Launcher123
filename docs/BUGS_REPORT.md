@@ -2473,6 +2473,63 @@ cargo build --workspace --release
   `gen/schemas/acl-manifests.json` يحتوي `__app-acl__` و`capabilities.json` يحمل 50 إذنًا بلا `core:default`.
 - **حدود صريحة:** الاختبارات تثبت حلّ ACL عبر كود Tauri نفسه (`Resolved::resolve`) وتطابق الإعدادات، لكنها لا تشغّل WebView2 حيًا (لا بيئة GUI في هذه الجلسة) — يُنصح بتجربة إطلاق لعبة Steam ويدوية فعليًا على VM، وبتجربة استدعاء `__TAURI_INTERNALS__.invoke('plugin:core|…')` من devtools للتأكد من رسالة الرفض. لم تُشغَّل أي لعبة حقيقية أثناء الاختبارات (ملفات exe فارغة مؤقتة فقط).
 
+---
+
+## 13. تحقق إضافة محرك مسارات الشبكة (Network Path) — 2026-12-19
+
+> النطاق: فرع `feature/user-mode-network-path-engine` (الأساس `cdb9144`)؛ لم يُمس `main` ولا PRات #4/#5/#6. مراجعة قراءة + بوابات آلية؛ لا تشغيل حي مرتفع الصلاحية.
+
+### 13.1 النتيجة
+
+- لا عيب أمني مؤكد في النطاق الجديد بعد 5 دورات مراجعة/إصلاح.
+- 13 أمر Tauri جديدة متزامنة حرفيًا بين `main.rs` و`command_manifest.rs` و`capabilities/default.json` و`hero_adapter.js` (اختبار `command_manifest_tests` يحرس التطابق).
+- العلم `network_path_engine` opt-in افتراضيًا `false`؛ يقيّد حفظ الملف/السر وتطبيق المسار وبدء المحاكي، بينما تبقى الحالة/التشخيص/المحوّلات/إيقاف المحاكي/استرجاع المسارات غير مقيّدة.
+- لا التقاط حزم أو اعتراض أو WinDivert/Wintun/TAP/Npcap/WFP/تعريفات/حقن/Hooking؛ الـ relay على loopback فقط؛ النظير البعيد المخصص يُرفض بـ `RemoteModeDisabled`؛ FEC معطّل.
+- المسار: مضيف فقط `/32` أو `/128`؛ المعاينة قراءة فقط؛ التطبيق يتطلب رمز تأكيد غير منتهٍ + elevation + كتابة journal بـ fsync قبل `CreateIpForwardEntry2`؛ الاسترجاع يحذف فقط صفًا مطابقًا تمامًا `MIB_IPPROTO_NETMGMT` + `NlroManual`، و`RouteNotFound` يمسح سجل الغائب وأي خطأ آخر يُبقيه.
+- أسرار SOCKS5 في `network_path_secrets.json` فقط بصيغة DPAPI `dpapi:v1:`؛ لا تُسجل ولا تعاد في التشخيص.
+
+### 13.2 ملاحظات مُصلحة أثناء المراجعة
+
+- إضافة `is_empty()` لـ `ReplaySessions` و`ProbeBook` (Clippy `len_without_is_empty`).
+- تسمية `SequenceManager::next_sequence` بدل `next` وتحديث مواضع الاستدعاء.
+- تبسيط فحص `Option` في محاكي النظير بـ `?`.
+- إصلاح مخزن/journal المعيار داخل `examples/benchmarks.rs` ليثبت بين العمليات (عيب في المعيار فقط؛ المنتج يستخدم `FileJournalStore` مع fsync).
+- منع إعادة إنشاء عناصر تحكم لوحة Network عند التحديث (`netpathControls`) حتى لا يُفقد إدخال المستخدم قيد التعديل.
+
+### 13.3 البوابات المنفذة (2026-12-19)
+
+| البوابة | النتيجة |
+|---|---|
+| `cargo fmt --all -- --check` | ناجح (0) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | ناجح (0 تحذيرات) |
+| `cargo test --workspace --release` | ناجح: **486 اختبارًا، 0 فشل** |
+| اختبارات `radial-network-path` | 56 وحدة + 2 تكامل = 58 ناجحة |
+| `node --test tools/test-*.mjs` | 15 ملفًا ناجحًا (منها 4 عقود جديدة للوحة Network) |
+| `tools/check-line-limits.ps1` | ناجح (كل ملفات Rust/JS ≤ 299 سطرًا) |
+| `cargo audit` | 0 ثغرة؛ تحذير `chrono` غير المصان (لا ترقية إصلاحية) |
+| `cargo deny check` | advisories/bans/licenses/sources ناجحة (تحذير ازدواج `zerocopy` فقط) |
+| `build.ps1` | بناء release + `dist\stage\` و`dist\Setup.exe` (8.15 MiB) |
+
+### 13.4 قياسات (release، loopback/قراءة فقط)
+
+`cargo run -p radial-network-path --release --example benchmarks` على AMD Ryzen 5 7535HS / Windows 11 10.0.26300 / rustc 1.100.0:
+
+- ختم 1200 بايت: متوسط 6.79 µs/عملية · p95 8.3 · p99 9.7 (20,000)
+- فتح 1200 بايت: متوسط 6.56 µs/عملية · p95 7.6 · p99 8.8 (20,000)
+- نافذة replay: متوسط 0.0271 µs/عملية (200 دفعة × 1000)
+- محاكاة single-best / duplication / adaptive: 113.95 / 129.45 / 107.71 µs/سيناريو (120 لكل منها، حتمية)
+- relay مباشر loopback RTT (256 بايت): متوسط 3095.75 µs · p95 3234.2 (300) — يهيمن عليه tick العامل 1ms وليس قياس إنترنت
+- معاينة/تطبيق/استرجاع مسار في الذاكرة: 2.72 µs/دورة (2,000)
+- تعداد المحوّلات قراءة فقط: 4233.03 µs/نداء (60؛ 8 محوّلات، 1 شبيه نفق)
+
+التفاصيل الكاملة في `docs/NETWORK_PATH_ENGINE_REPORT.md`.
+
+### 13.5 حدود صريحة
+
+- لم يُشغَّل إنشاء/حذف مسار حقيقي بصلاحية مسؤول، ولا حركة لعبة/نفق حي، ولا نظير بعيد/توقيع/تشفير إنتاجي؛ يلزم موافقة منفصلة واختبار VM معزول.
+- لا يوجد محرر كامل للملفات/الأسرار في الواجهة؛ الأوامر المخزنة موجودة للاختبار أو أداة خارجية.
+- لا ادعاء تحسين زمن إنترنت أو توافق مكافح غش أو التقاط شفاف.
+
 
 
 

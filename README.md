@@ -63,7 +63,7 @@ Radial Launcher automatically discovers games installed across your entire PC wi
 - The left library area switches between the classic **Wheel View** and a **Cards View** grid (up to three portrait cards per row, independently scrollable); the right-side details/video panel, selection, and trusted launch flow are identical in both modes. The last-used mode persists in `settings.json` (`DisplayMode`).
 - Cards support real search (title/aliases/source/genre), sorting (Recently/Most/Least Played, Name, First Seen — when Radial Launcher first recorded the game; the library has no historical install date), last-played time filters (Today = local calendar day; 7/30 days = rolling windows), the collection selector (All Games, Pinned, Recently Played, sources, genres), and pin/unpin via the existing context menu.
 - Portrait artwork resolves resolver media first (manual Fix Match overrides win), then verified Steam library capsules/header (keyless CDN, AppID-gated) or SteamGridDB grids (API v2, optional DPAPI/env credentials only), cached under `%APPDATA%\RadialLauncher\artwork\` with a 24h negative cache; failures fall back to the exe icon and a deterministic per-game placeholder — never wrong or blank art. **No API keys are required for anything**: see `docs/ZERO_API_KEY_EXPERIENCE.md`.
-- Top-level navigation is **Launcher** and **Guard**; Collections lives in the Launcher toolbar, and Guard organizes Overview (status), Preview (dry-run), and Network (telemetry) in one screen. See `docs/LIBRARY_CARDS_REPORT.md`.
+- Top-level navigation is **Launcher**, **Guard**, and **Network**; Collections lives in the Launcher toolbar, Guard organizes Overview (status), Preview (dry-run), and its own Network telemetry view in one screen, and the dedicated Network tab holds the opt-in user-mode Network Path controls. See `docs/LIBRARY_CARDS_REPORT.md` and `docs/NETWORK_PATH_ENGINE_DESIGN.md`.
 
 ### 🎬 Full-Screen Artwork & Living Covers
 - **Living Wallpaper**: Hovering a game crossfades a fully decoded image across the complete window; wide fallback art keeps its aspect ratio over a color gradient.
@@ -128,12 +128,15 @@ cargo build --workspace --release
 ```
 
 ### Running Unit Tests
-The suite (**267 automated tests**, all passing) covers pure wheel math geometry,
+The suite (**486 automated tests**, all passing) covers pure wheel math geometry,
 VDF parsing, name normalization and candidate generation, title sanity, the game
 identity gate (Spacewar/480 + not-a-game verdicts), deduplication, Levenshtein
 matching, IGDB/SteamGridDB selection, media failure caching, DPAPI credential
 storage, AppID 480 rejection, the MediaResolver pipeline and fallback degradation,
-data-schema round-trips against neutral fixtures, and RadialGuard IPC/journal/policy logic:
+data-schema round-trips against neutral fixtures, RadialGuard IPC/journal/policy
+logic, and the user-mode Network Path engine (AEAD protocol, loopback relay,
+SOCKS5 UDP, multipath simulation, adapter enumeration, and journaled host-route
+ownership):
 
 ```powershell
 cargo test --workspace --release
@@ -191,6 +194,23 @@ those are reported as external causes instead.
 
 ---
 
+### User-Mode Network Path Engine (opt-in)
+
+An independent user-mode network path engine is available **off by default**
+(`network_path_engine` in Settings / `features.json`).
+The **Network** tab provides a deterministic loopback simulator, read-only Windows
+adapter discovery, and explicit host-route (`/32` or `/128`) ownership with a
+preview token, administrator elevation check, fsynced journal before creation,
+and ungated explicit restore. No interception, packet capture, driver, injection,
+hooking, DNS/firewall/adapter/default-route change, or game-launch modification is
+involved; live multipath and custom remote peers are intentionally unavailable.
+Direct/SOCKS5 protocol and relay primitives are tested at crate level and are not
+automatically wired into game launch. See [`docs/NETWORK_PATH_ENGINE_DESIGN.md`](docs/NETWORK_PATH_ENGINE_DESIGN.md),
+[`docs/NETWORK_PATH_ENGINE_REPORT.md`](docs/NETWORK_PATH_ENGINE_REPORT.md), and
+[`docs/SECRETS.md`](docs/SECRETS.md) for SOCKS5 credential storage.
+
+---
+
 ## Command Line Usage
 
 | Command | Action |
@@ -236,6 +256,9 @@ All user configuration, logs, and caches are kept cleanly in `%APPDATA%\RadialLa
 ├── games.json                   # Manual user-defined games
 ├── steam_resolution_cache.json  # Cached Steam store searches
 ├── cache_failures.json          # Per (game, source) failure cache: not-found 7d, network/429 24h
+├── network_path.json            # Opt-in Network Path config (schema v1; secret refs only)
+├── network_path_secrets.json    # Network Path SOCKS5 credentials (current-user DPAPI)
+├── network_path_routes.json     # Network Path owned-route journal (fsynced)
 ├── logs\                        # Discovery + media_lookup logs
 └── Cache\
     └── images\                  # Cached hero wallpapers & logos (<= 20 MB each, 30-day TTL)
@@ -257,6 +280,7 @@ RadialLauncher/
 │   ├── core/                    # Pure domain logic: models, naming, VDF parsing, wheel math, Guard policy/journal
 │   ├── discovery/               # 10 game launcher providers + dedup + library.json cache
 │   ├── media/                   # MediaResolver pipeline (Steam → Proxy → IGDB → SteamGridDB → Wikipedia → Local), caches, DPAPI-era credential defaults
+│   ├── network-path/            # User-mode Network Path engine (relay, protocol, multipath, adapters/routes)
 │   ├── ipc/                     # Framed Named Pipe protocol (launcher ↔ agent ↔ service)
 │   ├── guard-service/           # RadialGuard Windows service (LocalSystem, ETW, journaled actuators)
 │   ├── guard-agent/             # User-session agent: game detector, tray, session context
@@ -265,7 +289,7 @@ RadialLauncher/
 ├── installer/                   # RadialSetup.iss (single Setup.exe) + install.ps1 / uninstall.ps1
 ├── tests/
 │   └── fixtures/                # Neutral JSON fixtures shared by the Rust test suites
-└── docs/                        # ARCHITECTURE.md, CODEMAP.md, PARITY_REPORT.md, GUARD_DESIGN.md, build reports
+└── docs/                        # ARCHITECTURE.md, CODEMAP.md, PARITY_REPORT.md, GUARD_DESIGN.md, NETWORK_PATH_ENGINE_*.md, build reports
 ```
 
 ---

@@ -89,6 +89,7 @@ export function openSettingsModal() {
     ${featureCheck("themes_json", "Load themes.json overrides")}
     ${featureCheck("cinematic_mode", "Dim launcher chrome")}
     ${featureCheck("settings_export_import", "Settings export and import")}
+    ${featureCheck("network_path_engine", "Enable Network Path controls")}
     ${state.features.settings_export_import ? `<div class="settings-row"><button class="sec-btn" data-settings-action="export">Export settings</button><button class="sec-btn" data-settings-action="import">Import settings</button></div>` : ""}`;
   dom.modalOverlay().style.display = "grid";
   focusModalFirst();

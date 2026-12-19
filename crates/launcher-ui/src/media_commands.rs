@@ -1,7 +1,5 @@
 #[path = "media_credentials.rs"]
 pub(crate) mod media_credentials;
-#[path = "media_dpapi.rs"]
-mod media_dpapi;
 #[path = "media_legacy_keys.rs"]
 mod media_legacy_keys;
 #[path = "media_override.rs"]

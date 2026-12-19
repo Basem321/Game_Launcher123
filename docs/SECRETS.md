@@ -56,3 +56,22 @@ publicly:
   or shared log as compromised and rotate it at Twitch/SteamGridDB.
 - `SECRETS` values are never logged by the Rust launcher; diagnostics show
   only `configured` / `not configured`.
+
+## Network Path secrets (SOCKS5 credentials)
+
+The optional **Network** tab / Network Path engine can store SOCKS5
+username/password pairs for a referenced relay profile. They follow the same
+DPAPI rule:
+
+- Stored only in `%APPDATA%\RadialLauncher\network_path_secrets.json` (schema
+  version 1), as `dpapi:v1:` values under `secrets.<secret_ref>.socks_password`
+  and optional `socks_username`. Values are written with DPAPI for the current
+  user through `json_store::update_json_object`; unknown keys are preserved.
+- `network_path.json` holds only the profile's `secret_ref` and label; it never
+  contains usernames, passwords, or keys. Status/diagnostics/validation return
+  only booleans such as `secret_configured` and never secret material.
+- Corrupt or unsupported-version secrets files are rejected and never silently
+  reset. Secret writes are gated by the opt-in `network_path_engine` flag;
+  read-only status/diagnostics remain available when it is off.
+- Do not commit, log, or share `network_path_secrets.json`; rotate credentials
+  if the file or a memory dump is exposed. DPAPI compromise is out of scope.

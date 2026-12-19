@@ -1,5 +1,5 @@
-use super::media_dpapi::unprotect_dpapi;
 use crate::launcher_settings::data_dir;
+use crate::media_dpapi::unprotect_dpapi;
 
 /// Resolves one stored secret: DPAPI value when present (failure is
 /// explicit, never silently downgraded to plaintext), else the legacy

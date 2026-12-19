@@ -40,7 +40,7 @@ extern "system" {
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
 }
 
-pub(super) fn protect_dpapi(plain: &str) -> Option<String> {
+pub(crate) fn protect_dpapi(plain: &str) -> Option<String> {
     let bytes = plain.as_bytes();
     let input = DataBlob {
         cb_data: u32::try_from(bytes.len()).ok()?,
@@ -73,7 +73,7 @@ pub(super) fn protect_dpapi(plain: &str) -> Option<String> {
     Some(format!("{DPAPI_PREFIX}{}", BASE64.encode(&encrypted)))
 }
 
-pub(super) fn unprotect_dpapi(encoded: &str) -> Option<String> {
+pub(crate) fn unprotect_dpapi(encoded: &str) -> Option<String> {
     // Accept the `dpapi:v1:`-prefixed form and the legacy bare-base64 form
     // (mirrors `AppSettings.UnprotectString`).
     let encoded = encoded

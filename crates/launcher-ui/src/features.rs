@@ -20,12 +20,14 @@ fn default_true() -> bool {
 /// protect, profile) so the Guard can be started/stopped from the app at
 /// any time; Stop (Off/rollback) is deliberately never gated.
 ///
-/// The remaining four flags stay opt-in `false`: `images_per_slice`
+/// The remaining opt-in flags stay `false`: `images_per_slice`
 /// (artwork decode cost on the animated wheel), `themes_json`
 /// (power-user theme overrides), `cinematic_mode` (pure cosmetic
-/// preference), and `settings_export_import` (file import/export
-/// surface, enable when needed). Explicit saved values for these four
-/// are respected.
+/// preference), `settings_export_import` (file import/export surface),
+/// and `network_path_engine` (explicit user-mode Network Path
+/// configuration/simulation/route ownership; rollback and read-only
+/// diagnostics remain available when off). Explicit saved values are
+/// respected.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FeaturesConfig {
@@ -51,6 +53,7 @@ pub struct FeaturesConfig {
     pub themes_json: bool,
     pub cinematic_mode: bool,
     pub settings_export_import: bool,
+    pub network_path_engine: bool,
     #[serde(default = "default_true")]
     pub guard_controls: bool,
     pub global_hotkey: Option<String>,
@@ -71,6 +74,7 @@ impl Default for FeaturesConfig {
             themes_json: false,
             cinematic_mode: false,
             settings_export_import: false,
+            network_path_engine: false,
             guard_controls: true,
             global_hotkey: None,
         }
@@ -169,6 +173,10 @@ mod tests {
         assert!(!cfg.themes_json);
         assert!(!cfg.cinematic_mode);
         assert!(!cfg.settings_export_import);
+        assert!(
+            !cfg.network_path_engine,
+            "opt-in: explicit Network Path controls"
+        );
         assert!(cfg.guard_controls, "owner-approved default-on (2026-12-14)");
         assert!(cfg.global_hotkey.is_none());
 
@@ -186,6 +194,7 @@ mod tests {
             guard_controls: false,
             images_per_slice: true,
             cinematic_mode: true,
+            network_path_engine: true,
             ..Default::default()
         };
         custom.save_to(&path).unwrap();
@@ -194,6 +203,7 @@ mod tests {
         assert!(loaded.guard_controls, "locked core flag forced on");
         assert!(loaded.images_per_slice, "opt-in flag round-trips");
         assert!(loaded.cinematic_mode, "opt-in flag round-trips");
+        assert!(loaded.network_path_engine, "opt-in flag round-trips");
         // A hand-edited file cannot disable locked flags either.
         fs::write(&path, r#"{"guard_controls":false,"xinput":false}"#).unwrap();
         let hand_edited = FeaturesConfig::load_from(&path);

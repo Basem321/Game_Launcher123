@@ -30,6 +30,7 @@
     "guard_dry_run", "guard_metrics", "guard_stop", "guard_start",
     "guard_restore_offender", "guard_protect_app", "get_guard_profile",
     "set_guard_profile", "start_voice_recognition", "stop_voice_recognition",
+    "network_path_status", "network_path_capabilities", "network_path_validate_profile", "network_path_save_profile", "network_path_set_secret", "network_path_list_adapters", "network_path_test_peer", "network_path_route_preview", "network_path_route_apply", "network_path_route_restore", "network_path_simulator_start", "network_path_simulator_stop", "network_path_diagnostics",
   ]);
 
   let pendingHeroPayload = null;

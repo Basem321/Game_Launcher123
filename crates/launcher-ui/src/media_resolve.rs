@@ -1,6 +1,6 @@
-use super::media_dpapi::protect_dpapi;
 pub(super) use super::media_override::persist_override;
 use crate::launcher_settings::{data_dir, LauncherSettings};
+use crate::media_dpapi::protect_dpapi;
 use radial_media::cache::MediaPaths;
 use radial_media::models::UreqTransport;
 use radial_media::resolver::MediaResolver;

@@ -14,6 +14,11 @@ mod launcher_settings;
 mod legacy_theme;
 mod library_commands;
 mod media_commands;
+#[path = "media_dpapi.rs"]
+mod media_dpapi;
+mod network_path_commands;
+mod network_path_routes;
+mod network_path_store;
 mod p8_features;
 mod playtime;
 mod settings_commands;
@@ -161,7 +166,20 @@ fn main() {
             guard_commands::get_guard_profile,
             guard_commands::set_guard_profile,
             voice_commands::start_voice_recognition,
-            voice_commands::stop_voice_recognition
+            voice_commands::stop_voice_recognition,
+            network_path_commands::network_path_status,
+            network_path_commands::network_path_capabilities,
+            network_path_commands::network_path_validate_profile,
+            network_path_commands::network_path_save_profile,
+            network_path_commands::network_path_set_secret,
+            network_path_commands::network_path_list_adapters,
+            network_path_commands::network_path_test_peer,
+            network_path_commands::routes::network_path_route_preview,
+            network_path_commands::routes::network_path_route_apply,
+            network_path_commands::routes::network_path_route_restore,
+            network_path_commands::simulation::network_path_simulator_start,
+            network_path_commands::simulation::network_path_simulator_stop,
+            network_path_commands::simulation::network_path_diagnostics
         ])
         .run(tauri::generate_context!())
         .expect("error while running Radial Launcher Tauri UI");

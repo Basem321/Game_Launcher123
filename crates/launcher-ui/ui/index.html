@@ -29,6 +29,10 @@
         <span class="icon" data-icon="guard" aria-hidden="true"></span>
         <span>Guard</span>
       </button>
+      <button class="nav-tab" id="tabbtn-netpath" data-tab="netpath">
+        <span class="icon" data-icon="link" aria-hidden="true"></span>
+        <span>Network</span>
+      </button>
     </nav>
     <div class="top-right">
       <button class="guard-pill" id="guardPill" type="button" title="Open Guard status">
@@ -174,6 +178,25 @@
         </div>
         <div id="panelStructured" class="panel-structured" hidden></div>
         <pre class="panel-pre" id="panelOutput">Loading…</pre>
+      </div>
+
+      <div id="tab-netpath" class="tools-panel" aria-label="Network Path" style="display:none;">
+        <div class="panel-heading">
+          <div>
+            <div class="badge"><span class="badge-dot"></span><span>USER MODE / EXPLICIT</span></div>
+            <h2>Network Path</h2>
+          </div>
+          <div class="panel-controls">
+            <button class="sec-btn refresh-btn" id="netpathRefreshBtn" type="button" title="Refresh Network Path status"><span class="icon" data-icon="refresh" aria-hidden="true"></span> Refresh</button>
+          </div>
+        </div>
+        <p class="panel-sub" id="netpathBoundary">User-mode explicit integration only: no packet interception, driver, DNS, firewall, adapter reset, or game-launch change. Custom remote peers and live multipath are unavailable; simulation is deterministic and loopback-only.</p>
+        <div class="panel-summary" id="netpathSummaryBox" data-tone="idle">
+          <span class="icon panel-summary-icon" id="netpathSummaryIcon" data-icon="link" aria-hidden="true"></span>
+          <span id="netpathSummary" aria-live="polite">Loading Network Path status...</span>
+        </div>
+        <div id="netpathPanel"></div>
+        <pre class="panel-pre" id="netpathOutput">Loading...</pre>
       </div>
     </section>
   </main>
