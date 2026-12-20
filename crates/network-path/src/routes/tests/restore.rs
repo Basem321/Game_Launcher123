@@ -118,6 +118,7 @@ impl Shared {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn windows_read_only_route_and_adapter_smoke() {
     let routes = WindowsRouteBackend

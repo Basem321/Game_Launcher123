@@ -1,9 +1,11 @@
 //! Explicitly authorized host-route preview and ownership boundary.
 
 mod service;
+#[cfg(windows)]
 mod windows;
 
 pub use service::{RouteApplyReport, RouteRestoreFailure, RouteRestoreReport, RouteService};
+#[cfg(windows)]
 pub use windows::WindowsRouteBackend;
 
 use crate::error::{EngineError, Result};

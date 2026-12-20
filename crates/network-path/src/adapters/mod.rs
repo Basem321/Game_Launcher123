@@ -1,5 +1,6 @@
 //! Read-only Windows adapter discovery and change signatures.
 
+#[cfg(windows)]
 mod windows;
 
 use crate::error::Result;
@@ -53,8 +54,17 @@ impl AdapterSnapshot {
 }
 
 /// Enumerate adapters only; no mutation, reset, DNS, or route changes.
+#[cfg(windows)]
 pub fn enumerate_adapters() -> Result<AdapterSnapshot> {
     windows::enumerate().map(AdapterSnapshot::from_adapters)
+}
+
+#[cfg(not(windows))]
+pub fn enumerate_adapters() -> Result<AdapterSnapshot> {
+    Err(crate::error::EngineError::new(
+        "UnsupportedPlatform",
+        "adapter enumeration is only available on Windows",
+    ))
 }
 
 /// Stable bounded signature used by refreshes to detect adapter changes.
@@ -162,6 +172,7 @@ mod tests {
         assert!(clean.chars().count() <= 32);
     }
 
+    #[cfg(windows)]
     #[test]
     fn read_only_smoke_lists_windows_adapters() {
         let snapshot = enumerate_adapters().expect("adapter enumeration should succeed");
