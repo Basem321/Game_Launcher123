@@ -14,7 +14,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$outDir = Join-Path $repoRoot 'docs\BUILD_REPORTS\live'
+$outDir = Join-Path $repoRoot 'evidence\live'
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 $outFile = Join-Path $outDir 'verify-registry-key-create.txt'
 

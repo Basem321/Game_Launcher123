@@ -1,8 +1,8 @@
 //! Fixed adaptive-Guard values. There are no user sensitivity modes.
 //!
 //! Each value carries its source. Values marked `[UNMEASURED]` are conservative
-//! safety bounds; measured values cite `docs/BUILD_REPORTS/ADAPTIVE_CALIBRATION.md`
-//! and the run files under `docs/BUILD_REPORTS/adaptive/`.
+//! safety bounds; measured values cite `docs/EVIDENCE.md` (calibration summary)
+//! and fresh owner-run output under `evidence/adaptive/`.
 
 /// RTT degradation that counts as "ping worsened", in milliseconds.
 ///

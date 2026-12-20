@@ -14,7 +14,7 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\scripts\admin\calibrate-tuning.ps1 `
-    -ReportPath .\docs\BUILD_REPORTS\adaptive\tuning-tcp_ack-20261206-120000.json -Apply
+    -ReportPath .\evidence\adaptive\tuning-tcp_ack-20261206-120000.json -Apply
 #>
 param(
     [Parameter(Mandatory = $true)][string]$ReportPath,

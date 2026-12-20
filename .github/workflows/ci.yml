@@ -54,6 +54,8 @@ jobs:
           Write-Host "self-test ok: version=$($json.version) webview2=$($json.webview2Present) commands=$($json.commands)"
       - name: JavaScript contract tests
         run: node --test tools/test-*.mjs
+      - name: Documentation links
+        run: node tools/check-doc-links.mjs
       - name: Source line limits
         shell: pwsh
         run: ./tools/check-line-limits.ps1
@@ -97,6 +99,8 @@ jobs:
         run: cargo test --release -p radial-core -p radial-network-path -p radial-relay
       - name: JavaScript contract tests
         run: node --test tools/test-*.mjs
+      - name: Documentation links
+        run: node tools/check-doc-links.mjs
       - name: Secret scan (gitleaks)
         uses: gitleaks/gitleaks-action@v2
         env:

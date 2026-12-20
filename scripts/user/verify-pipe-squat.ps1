@@ -6,7 +6,7 @@
   Attempts to create NamedPipeServerStream instances with the service pipe names.
   A standard user token lacks FILE_CREATE_PIPE_INSTANCE on the service SDDL, so
   every attempt must fail with access denied. Run from a non-elevated session.
-  Writes evidence to docs/BUILD_REPORTS/live/pipe-squat-<stamp>.json.
+  Writes evidence to evidence/live/pipe-squat-<stamp>.json.
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\scripts\user\verify-pipe-squat.ps1
 #>
@@ -66,7 +66,7 @@ $results = foreach ($name in $PipeNames) {
 
 $failed = @($results | Where-Object { -not $_.blocked })
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$liveDir = Join-Path $RepoRoot 'docs\BUILD_REPORTS\live'
+$liveDir = Join-Path $RepoRoot 'evidence\live'
 New-Item -ItemType Directory -Force -Path $liveDir | Out-Null
 $outPath = Join-Path $liveDir "pipe-squat-$stamp.json"
 

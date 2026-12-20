@@ -6,15 +6,15 @@
 
 .DESCRIPTION
   Runs installer\install.ps1 from the repository, then writes:
-  - docs\BUILD_REPORTS\live\install-<timestamp>.log (transcript)
-  - docs\BUILD_REPORTS\live\install-state.json (service state + SHA256)
+  - evidence\live\install-<timestamp>.log (transcript)
+  - evidence\live\install-state.json (service state + SHA256)
   No tuning gate is written and no game process is touched.
 #>
 param(
     [string]$RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 )
 $ErrorActionPreference = 'Stop'
-$liveDir = Join-Path $RepoRoot 'docs\BUILD_REPORTS\live'
+$liveDir = Join-Path $RepoRoot 'evidence\live'
 New-Item -ItemType Directory -Force -Path $liveDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $logPath = Join-Path $liveDir "install-$stamp.log"

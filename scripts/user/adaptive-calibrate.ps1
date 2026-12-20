@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $OutputDir) {
-    $OutputDir = Join-Path $root 'docs/BUILD_REPORTS/adaptive'
+    $OutputDir = Join-Path $root 'evidence/adaptive'
 }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 

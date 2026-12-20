@@ -1,15 +1,19 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-12-19 14:27:48 (Rust source: 344)
+Generated on: 2026-12-20 10:02:58 (Rust source: 404)
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
 | `crates/core/src/emulator.rs` | 115 | Read-only emulator and placeholder AppID indicators shared with the media resolver. | `EmulatorDetector, is_config_file, read_app_id, is_trusted_app_id` |
 | `crates/core/src/group_config.rs` | 51 | Group (`radial.json`) configuration shape. | `GroupConfig` |
+| `crates/core/src/guard/anti_cheat.rs` | 168 | Versioned anti-cheat provider registry (pure data + path/process matching). | `AntiCheatProvider, AntiCheatRegistry, parse, shipped, provider` |
+| `crates/core/src/guard/anti_cheat_consent.rs` | 192 | Shared read-only anti-cheat consent policy for Lower the Ping! and Guard. | `consent_refusal_for_exe_opt, consent_refusal_for_exe_in` |
+| `crates/core/src/guard/anti_cheat_consent_tests.rs` | 140 | anti_cheat_consent_tests | `-` |
+| `crates/core/src/guard/anti_cheat_tests.rs` | 119 | anti_cheat_tests | `-` |
 | `crates/core/src/guard/catalog.rs` | 136 | Allowlist catalog of targets Game Guard is permitted to act upon. | `CatalogEntryKind, CatalogEntry, Catalog, default_builtin, find` |
 | `crates/core/src/guard/journal.rs` | 136 | Crash-recovery journal model persisted with fsync before any OS mutation. | `ServiceStartKind, GameRef, JournalState, JournalChange, Journal` |
 | `crates/core/src/guard/journal_tests.rs` | 193 | journal_tests | `-` |
-| `crates/core/src/guard/mod.rs` | 17 | Game Guard pure domain layer: catalog, deny list, profiles, policy planning, and journal types. | `catalog, journal, policy, profile, protected` |
+| `crates/core/src/guard/mod.rs` | 25 | Game Guard pure domain layer: catalog, deny list, profiles, policy planning, and journal types. | `anti_cheat, anti_cheat_consent, catalog, journal, policy` |
 | `crates/core/src/guard/policy.rs` | 288 | Pure Guard policy resolver: combines catalog, profile, runtime context, and Deny List. | `RuntimeContext, PlannedAction, SkippedTarget, PlanResult, PolicyError` |
 | `crates/core/src/guard/policy_plan_tests.rs` | 201 | policy_plan_tests | `-` |
 | `crates/core/src/guard/policy_tests.rs` | 112 | policy_tests | `-` |
@@ -113,8 +117,8 @@ Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 | `crates/guard-service/src/adaptive/controller_bootstrap_tests.rs` | 37 | Regression test: a first session without a saved baseline must still export | `-` |
 | `crates/guard-service/src/adaptive/controller_degrade_tests.rs` | 111 | Degradation paths that decide between acting on a local offender and | `-` |
 | `crates/guard-service/src/adaptive/controller_tests.rs` | 292 | controller_tests | `-` |
-| `crates/guard-service/src/adaptive/exclusions.rs` | 262 | Hard exclusions evaluated before scoring. The Deny List always wins, and | `ExclusionReason, Permission, is_browser_exe, evaluate, why_excluded` |
-| `crates/guard-service/src/adaptive/exclusions_tests.rs` | 199 | exclusions_tests | `-` |
+| `crates/guard-service/src/adaptive/exclusions.rs` | 264 | Hard exclusions evaluated before scoring. The Deny List always wins, and | `ExclusionReason, Permission, is_browser_exe, evaluate, why_excluded` |
+| `crates/guard-service/src/adaptive/exclusions_tests.rs` | 219 | exclusions_tests | `-` |
 | `crates/guard-service/src/adaptive/experiment.rs` | 185 | Causal experiment state machine: measure `before`, apply one stage, wait a | `Experiment, ExperimentSubject, Evaluation, improved, near_baseline` |
 | `crates/guard-service/src/adaptive/flows.rs` | 51 | Flow separation: game UDP is never a candidate. Launcher TCP may be | `FlowClass, classify` |
 | `crates/guard-service/src/adaptive/integration_tests.rs` | 245 | End-to-end simulation without Windows APIs: degraded RTT, innocent | `-` |
@@ -179,15 +183,25 @@ Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 | `crates/launcher-ui/src/agent_bridge_tests.rs` | 92 | agent_bridge_tests | `-` |
 | `crates/launcher-ui/src/artwork_cache.rs` | 262 | Authoritative card-artwork cache association (BUG-A). | `stem_lock, ArtworkSidecar, read_sidecar, is_legacy_landscape_sidecar, store_original` |
 | `crates/launcher-ui/src/artwork_cache_tests.rs` | 222 | Regression tests for the authoritative artwork association | `-` |
-| `crates/launcher-ui/src/artwork_commands.rs` | 161 | Cards-view artwork: verified portrait downloads cached under | `agent, steam_capsule_url, steam_header_url, image_extension, cache_stem` |
+| `crates/launcher-ui/src/artwork_commands.rs` | 163 | Cards-view artwork: verified portrait downloads cached under | `agent, steam_capsule_url, steam_header_url, image_extension, cache_stem` |
 | `crates/launcher-ui/src/artwork_commands_tests.rs` | 194 | artwork_commands_tests | `-` |
-| `crates/launcher-ui/src/artwork_download.rs` | 199 | Validated remote artwork downloads: HTTPS-only, host | `is_remote_candidate, validate_remote_image_url, RemoteResponse, download_validated_image, safe_download_image` |
+| `crates/launcher-ui/src/artwork_dims.rs` | 123 | Pure image-dimension parsing for artwork validation (PNG, JPEG, GIF, | `image_dimensions, is_wide_dimensions` |
+| `crates/launcher-ui/src/artwork_dims_tests.rs` | 64 | artwork_dims_tests | `-` |
+| `crates/launcher-ui/src/artwork_download.rs` | 277 | Validated remote artwork downloads: HTTPS-only, host | `is_remote_candidate, validate_remote_image_url, RemoteResponse, ClassifiedResponse, ClassifiedFetch` |
 | `crates/launcher-ui/src/artwork_download_tests.rs` | 182 | Deterministic transport-mock tests for the single remote-image | `-` |
 | `crates/launcher-ui/src/artwork_failcache.rs` | 299 | Artwork negative-cache records, made atomic against credential | `fail_record_lock, ArtworkConfigGuard, lock_artwork_config, should_skip_retry, now_ms` |
+| `crates/launcher-ui/src/artwork_hero.rs` | 246 | Keyless wide hero artwork cache with backoff-aware retry. | `resolve_hero_artwork_with, get_hero_artwork` |
+| `crates/launcher-ui/src/artwork_hero_tests.rs` | 228 | artwork_hero_tests | `-` |
+| `crates/launcher-ui/src/artwork_ladder.rs` | 182 | Keyless Steam artwork ladder (no API key, no scraping): | `StoreMedia, steam_cdn_url, steam_header_url, steam_logo_url, steam_portrait_ladder` |
+| `crates/launcher-ui/src/artwork_ladder_tests.rs` | 188 | artwork_ladder_tests | `-` |
+| `crates/launcher-ui/src/artwork_local.rs` | 187 | Local (non-Steam, keyless, offline) artwork discovery: | `xml_attr, microsoft_game_config_assets, parse_url_icon, local_art_candidates, get_local_source_art` |
+| `crates/launcher-ui/src/artwork_local_tests.rs` | 101 | artwork_local_tests | `-` |
 | `crates/launcher-ui/src/artwork_lockhook.rs` | 45 | Test-only lock-boundary hook for the artwork fail-record | `FailLockEvent, set_fail_lock_hook_for_test, fire_fail_lock_hook` |
+| `crates/launcher-ui/src/artwork_queue.rs` | 174 | Pure pacing/retry policy for keyless artwork fetches. | `RetryKind, label, long_cache_allowed, from_status, backoff_ms` |
+| `crates/launcher-ui/src/artwork_queue_tests.rs` | 69 | artwork_queue_tests | `-` |
 | `crates/launcher-ui/src/artwork_race_tests.rs` | 178 | Deterministic artwork invalidation race tests at the | `-` |
-| `crates/launcher-ui/src/artwork_resolve.rs` | 297 | Unified card-artwork resolution: ONE backend pipeline for | `validated_local_file, ordered_resolver_candidates, thumb_from_local_candidates, artwork_from_remote_candidate, cached_derivative` |
-| `crates/launcher-ui/src/artwork_resolve_tests.rs` | 252 | artwork_resolve_tests | `-` |
+| `crates/launcher-ui/src/artwork_resolve.rs` | 298 | Unified card-artwork resolution: ONE backend pipeline for | `validated_local_file, ordered_resolver_candidates, thumb_from_local_candidates, artwork_from_remote_candidate, cached_derivative` |
+| `crates/launcher-ui/src/artwork_resolve_tests.rs` | 256 | artwork_resolve_tests | `-` |
 | `crates/launcher-ui/src/artwork_sgdb.rs` | 150 | SteamGridDB API v2 client for card artwork (extracted from | `select_grid_url, strict_title_key, unique_strict_match_id, sgdb_grid_url_for_id, sgdb_grid_url` |
 | `crates/launcher-ui/src/artwork_thumb.rs` | 276 | Normalized card-artwork derivatives with strict resource limits. | `set_read_hook_for_test, ensure_card_thumbnail` |
 | `crates/launcher-ui/src/artwork_thumb_cache.rs` | 107 | On-disk derivative cache helpers: bounded source reads, exact | `thumb_base, read_source_bounded, existing_thumbnail, write_atomic` |
@@ -197,11 +211,14 @@ Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 | `crates/launcher-ui/src/audio_assets.rs` | 273 | Bundled Sound Pack V2 assets: event resolution and embedded WAV bytes. | `SoundCategory, resolve_packaged_sound, embedded_sound` |
 | `crates/launcher-ui/src/audio_queue.rs` | 45 | Audio worker queue initialization (BUG-096): bounded ready wait | `audio_sender` |
 | `crates/launcher-ui/src/audio_worker.rs` | 299 | Central rodio worker: one-shot queue plus named seamless loops whose | `DoneSender, AudioMessage, MixState, fade_multiplier, effective_volume` |
-| `crates/launcher-ui/src/command_manifest.rs` | 102 | Canonical Tauri custom-command list (BUG-104, backend enforcement). | `allow_permission` |
+| `crates/launcher-ui/src/auto_update.rs` | 244 | Conservative auto-update: check-only by default behind `auto_update_check` | `AutoUpdateSettings, settings_path, load_settings, UpdateFetcher, HttpsFetcher` |
+| `crates/launcher-ui/src/auto_update_tests.rs` | 198 | auto_update_tests | `-` |
+| `crates/launcher-ui/src/auto_update_verify.rs` | 132 | Pure verification helpers for conservative auto-update: canonical manifest | `ManifestBody, canonical_bytes, parse_version, verify_manifest_bytes, verify_installer_sha256` |
+| `crates/launcher-ui/src/command_manifest.rs` | 120 | Canonical Tauri custom-command list (BUG-104, backend enforcement). | `allow_permission` |
 | `crates/launcher-ui/src/command_manifest_tests.rs` | 237 | BUG-104 regression tests: the Tauri backend ACL â€” not the | `-` |
-| `crates/launcher-ui/src/features.rs` | 197 | features | `FeaturesConfig, resolve_data_dir, default_path, lock_core_flags, load_from` |
+| `crates/launcher-ui/src/features.rs` | 210 | features | `FeaturesConfig, resolve_data_dir, default_path, lock_core_flags, load_from` |
 | `crates/launcher-ui/src/first_seen.rs` | 179 | First-seen registry for Cards View sorting. | `merge_first_seen, get_first_seen, record_first_seen` |
-| `crates/launcher-ui/src/guard_commands.rs` | 188 | guard_commands | `guard_status, guard_dry_run, guard_metrics, guard_stop, guard_start` |
+| `crates/launcher-ui/src/guard_commands.rs` | 189 | guard_commands | `guard_status, guard_dry_run, guard_metrics, guard_stop, guard_start` |
 | `crates/launcher-ui/src/icon_commands.rs` | 260 | icon_commands | `get_game_icon` |
 | `crates/launcher-ui/src/json_store.rs` | 235 | Unified crash-safe JSON persistence for launcher data files (BUG-090). | `write_atomic, store_json_value, update_json_object` |
 | `crates/launcher-ui/src/json_store_tests.rs` | 85 | json_store_tests | `-` |
@@ -221,6 +238,8 @@ Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 | `crates/launcher-ui/src/lower_ping_commands_file_tests.rs` | 189 | lower_ping_commands_file_tests | `-` |
 | `crates/launcher-ui/src/lower_ping_commands_tests.rs` | 299 | lower_ping_commands_tests | `-` |
 | `crates/launcher-ui/src/lower_ping_concurrency_tests.rs` | 245 | lower_ping_concurrency_tests | `-` |
+| `crates/launcher-ui/src/lower_ping_consent.rs` | 212 | Per-game anti-cheat consent policy. Games matching the shipped | `ProviderWarning, GameConsentStatus, game_key, game_status_in, set_game_consent_in` |
+| `crates/launcher-ui/src/lower_ping_consent_tests.rs` | 104 | lower_ping_consent_tests | `-` |
 | `crates/launcher-ui/src/lower_ping_cross_process_child.rs` | 283 | Child-process worker for the cross-process transaction tests. | `-` |
 | `crates/launcher-ui/src/lower_ping_cross_process_fixtures.rs` | 156 | Shared fixtures for the cross-process tests: isolated temp data | `test_root, setup, seed_stores, read_json, cleanup` |
 | `crates/launcher-ui/src/lower_ping_cross_process_harness.rs` | 229 | Child-process harness: spawns the current test binary in child-worker | `Child, send, send_go, expect_line, result` |
@@ -230,10 +249,19 @@ Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 | `crates/launcher-ui/src/lower_ping_cross_process_termination_tests.rs` | 163 | Cross-process termination/timeout test F: process termination | `-` |
 | `crates/launcher-ui/src/lower_ping_cross_process_tests.rs` | 35 | Genuine separate-OS-process tests for the settings/features | `-` |
 | `crates/launcher-ui/src/lower_ping_file_concurrency_tests.rs` | 228 | lower_ping_file_concurrency_tests | `-` |
-| `crates/launcher-ui/src/main.rs` | 191 | main | `-` |
+| `crates/launcher-ui/src/lower_ping_remote_commands.rs` | 261 | Validated Tauri commands for the experimental Lower the Ping! remote | `lower_ping_remote_status, lower_ping_remote_import_link, lower_ping_remote_confirm_peer, lower_ping_remote_remove_peer, lower_ping_remote_identity` |
+| `crates/launcher-ui/src/lower_ping_remote_commands_tests.rs` | 54 | lower_ping_remote_commands_tests | `-` |
+| `crates/launcher-ui/src/lower_ping_remote_runtime.rs` | 174 | Gated remote-relay activation probe for Lower the Ping! launches. | `RemoteRuntimeState, should_activate_remote, start_reference_remote_activation_sync, stop_remote_activation_sync, status_json` |
+| `crates/launcher-ui/src/lower_ping_remote_store.rs` | 299 | New-file persistence for Lower the Ping! remote peer state and per-game | `StoredPeer, from_link, link, GameConsent, RemoteFile` |
+| `crates/launcher-ui/src/lower_ping_remote_store_tests.rs` | 107 | lower_ping_remote_store_tests | `-` |
+| `crates/launcher-ui/src/lower_ping_results.rs` | 175 | Owner-run Lower the Ping! measurement records (`lower_ping_results.json`). | `ResultRecord, results_path, record_measurement_in, latest_summary_in` |
+| `crates/launcher-ui/src/lower_ping_steering.rs` | 268 | Launcher-side bridge to the elevated `lower-ping-helper` (Wintun IPv4 UDP | `SteeringTarget, helper_path, wintun_dll_path, steering_available, can_start_steering` |
+| `crates/launcher-ui/src/main.rs` | 224 | main | `-` |
 | `crates/launcher-ui/src/media_commands.rs` | 289 | media_commands | `media_credentials, MediaCredentialStatus, SteamSearchHit, MediaSearchHit, MediaConnectionTest` |
 | `crates/launcher-ui/src/media_credentials.rs` | 228 | media_credentials | `dpapi_unprotect_failures, clear_legacy_keys, load_media_credentials` |
 | `crates/launcher-ui/src/media_dpapi.rs` | 136 | media_dpapi | `protect_dpapi, unprotect_dpapi` |
+| `crates/launcher-ui/src/media_health.rs` | 113 | Read-only media health summary (`--media-health`): counts cached artwork, | `health_json_in, health_json` |
+| `crates/launcher-ui/src/media_health_tests.rs` | 62 | media_health_tests | `-` |
 | `crates/launcher-ui/src/media_legacy_keys.rs` | 99 | Read-only parser for the legacy plaintext `keys.json` credential file. | `LegacyKeys, parse_legacy_keys` |
 | `crates/launcher-ui/src/media_override.rs` | 91 | Fix Match persistence + positive-artwork-association | `persist_override` |
 | `crates/launcher-ui/src/media_resolve.rs` | 247 | media_resolve | `set_media_credentials_sync, save_game_override_sync, resolve_card_media_sync, resolve_media_for_game, create_media_resolver` |
@@ -241,21 +269,22 @@ Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 | `crates/launcher-ui/src/media_search.rs` | 188 | media_search | `search_steam_matches_sync, search_media_matches_sync, search_igdb_matches, search_sgdb_matches` |
 | `crates/launcher-ui/src/network_path_commands.rs` | 220 | Narrow, validated Tauri commands for the user-mode Network Path engine. | `routes, simulation, SimulatorState, RouteRuntime, Runtime` |
 | `crates/launcher-ui/src/network_path_commands/routes.rs` | 25 | Route preview/apply/restore commands over the persistent host-route owner. | `network_path_route_preview, network_path_route_apply, network_path_route_restore` |
-| `crates/launcher-ui/src/network_path_commands/simulation.rs` | 139 | Loopback simulation lifecycle and bounded, secret-free diagnostics. | `network_path_simulator_start, run_reference_simulation_sync, start_reference_simulation_sync, stop_reference_simulation_sync, network_path_simulator_stop` |
+| `crates/launcher-ui/src/network_path_commands/simulation.rs` | 140 | Loopback simulation lifecycle and bounded, secret-free diagnostics. | `network_path_simulator_start, run_reference_simulation_sync, start_reference_simulation_sync, stop_reference_simulation_sync, network_path_simulator_stop` |
 | `crates/launcher-ui/src/network_path_commands_tests.rs` | 9 | network_path_commands_tests | `-` |
 | `crates/launcher-ui/src/network_path_routes.rs` | 80 | File-backed route journal for Windows host-route ownership operations. | `FileJournalStore, new, make_route_service, journal_path, now_ms` |
 | `crates/launcher-ui/src/network_path_routes_tests.rs` | 135 | network_path_routes_tests | `-` |
 | `crates/launcher-ui/src/network_path_store.rs` | 150 | Persistent, DPAPI-protected Network Path settings and secret helpers. | `ProfileValidation, config_path, secrets_path, load_config_from, validate_profile_in` |
 | `crates/launcher-ui/src/network_path_store/secret_store.rs` | 121 | DPAPI-protected SOCKS5 secret storage; values are never returned. | `set_secret_to, secret_is_configured` |
 | `crates/launcher-ui/src/network_path_store/summary.rs` | 64 | Safe Network Path configuration summary (booleans and labels only). | `config_summary` |
-| `crates/launcher-ui/src/network_path_store_tests.rs` | 186 | network_path_store_tests | `-` |
+| `crates/launcher-ui/src/network_path_store_tests.rs` | 184 | network_path_store_tests | `-` |
 | `crates/launcher-ui/src/p8_features.rs` | 183 | p8_features | `contrast_safe_accent, filter_games_by_query, ThemeOverride, load_theme_override, ExportBundle` |
 | `crates/launcher-ui/src/playtime.rs` | 242 | Background playtime tracker behind `features.playtime_lastplayed`. | `track_launched_game, process_matches_target, merge_playtime_file, merge_playtime_map` |
+| `crates/launcher-ui/src/self_test.rs` | 75 | `--self-test`: prints a single JSON document to stdout and exits. It never | `self_test_json` |
 | `crates/launcher-ui/src/settings_commands.rs` | 259 | settings_commands | `get_features_sync, set_features_sync, get_features, set_features, get_launcher_settings_sync` |
 | `crates/launcher-ui/src/settings_concurrency_tests.rs` | 192 | settings_concurrency_tests | `-` |
-| `crates/launcher-ui/src/settings_fields.rs` | 205 | Field-scoped persistence for `LauncherSettings` and `FeaturesConfig`. | `save_fields, save_all, save_lower_ping_enabled, save_fields_to, save_all_to` |
+| `crates/launcher-ui/src/settings_fields.rs` | 207 | Field-scoped persistence for `LauncherSettings` and `FeaturesConfig`. | `save_fields, save_all, save_lower_ping_enabled, save_fields_to, save_all_to` |
 | `crates/launcher-ui/src/settings_tx.rs` | 237 | Shared serialization boundary for `settings.json` and `features.json`. | `SettingsTransactionGuard, was_abandoned, lock_settings_transaction, lock_settings_transaction_at_dir, try_lock_settings_transaction` |
-| `crates/launcher-ui/src/shell_cli.rs` | 251 | Early-exit CLI flags mirroring the established CLI surface: | `handle_early_flags` |
+| `crates/launcher-ui/src/shell_cli.rs` | 299 | Early-exit CLI flags mirroring the established CLI surface: | `handle_early_flags` |
 | `crates/launcher-ui/src/sound_commands.rs` | 161 | sound_commands | `play_sound, audio_loop_start, audio_loop_stop, audio_loop_fade_stop, audio_loop_speed` |
 | `crates/launcher-ui/src/tray_hotkey.rs` | 283 | Optional Win32 tray icon and global hotkey for Tauri launcher UI (N-04). | `init, parse_hotkey` |
 | `crates/launcher-ui/src/tray_icon.rs` | 38 | Loads the application icon embedded in `launcher-ui.exe` (resource id | `app_icon` |
@@ -290,15 +319,15 @@ Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 | `crates/media/src/sources/steam.rs` | 262 | steam | `resolve_steam, resolve_steam_with_endpoints` |
 | `crates/media/src/sources/wikipedia.rs` | 104 | wikipedia | `resolve_wikipedia, resolve_wikipedia_with_endpoints` |
 | `crates/media/src/time.rs` | 160 | time | `Clock, SystemClock, FakeClock, new, advance_ms` |
-| `crates/network-path/src/adapters/mod.rs` | 175 | Read-only Windows adapter discovery and change signatures. | `AdapterAddress, AdapterInfo, AdapterSnapshot, from_adapters, enumerate_adapters` |
+| `crates/network-path/src/adapters/mod.rs` | 186 | Read-only Windows adapter discovery and change signatures. | `AdapterAddress, AdapterInfo, AdapterSnapshot, from_adapters, enumerate_adapters` |
 | `crates/network-path/src/adapters/windows.rs` | 155 | Windows IP Helper read-only adapter enumeration (`GetAdaptersAddresses`). | `enumerate` |
 | `crates/network-path/src/capability.rs` | 93 | Honest per-game integration capability reporting; UDP use is not evidence. | `IntegrationSupport, CapabilityReport, from_profile, unsupported` |
 | `crates/network-path/src/config.rs` | 145 | Versioned non-secret configuration and conservative resource limits. | `SchedulingPolicy, IntegrationKind, NetworkMode, EngineConfig, from_json` |
 | `crates/network-path/src/config/limits.rs` | 64 | Bounded resource limits for the network path engine. | `ResourceLimits, validate` |
-| `crates/network-path/src/config/profiles.rs` | 175 | Versioned relay and game integration profiles. | `PathConfig, RelayProfile, validate, validate_activation, GameIntegrationProfile` |
-| `crates/network-path/src/config_tests.rs` | 57 | config_tests | `-` |
+| `crates/network-path/src/config/profiles.rs` | 189 | Versioned relay and game integration profiles. | `PathConfig, RelayProfile, validate, validate_activation, GameIntegrationProfile` |
+| `crates/network-path/src/config_tests.rs` | 58 | config_tests | `-` |
 | `crates/network-path/src/error.rs` | 48 | Structured, secret-free errors shared by transport, commands, and tests. | `EngineError, new, invalid, rejected, io` |
-| `crates/network-path/src/lib.rs` | 23 | User-mode, explicit-integration UDP relay and network-path primitives. | `adapters, capability, config, error, multipath` |
+| `crates/network-path/src/lib.rs` | 24 | User-mode, explicit-integration UDP relay and network-path primitives. | `adapters, capability, config, error, multipath` |
 | `crates/network-path/src/mod_tests.rs` | 9 | mod_tests | `-` |
 | `crates/network-path/src/multipath/dedup.rs` | 190 | Constant-memory serial replay window and bounded authenticated session table. | `Acceptance, ReplayWindow, new, accept, ReplaySessions` |
 | `crates/network-path/src/multipath/duplication.rs` | 34 | Bandwidth cap shared by tunnel senders before duplicating logical datagrams. | `DuplicationBudget, new, permits` |
@@ -333,7 +362,15 @@ Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 | `crates/network-path/src/relay/socks5_tests.rs` | 198 | socks5_tests | `-` |
 | `crates/network-path/src/relay/tunnel.rs` | 25 | Authenticated loopback tunnel relay boundary. Non-loopback activation is | `TunnelRelay, reject_remote` |
 | `crates/network-path/src/relay/worker.rs` | 226 | Event-driven direct relay worker: nonblocking sockets, bounded queues. | `run_direct` |
-| `crates/network-path/src/routes/mod.rs` | 200 | Explicitly authorized host-route preview and ownership boundary. | `RouteSpec, validate_host_route, same_fields, same_prefix, RouteEntry` |
+| `crates/network-path/src/remote/client_io.rs` | 249 | Probe, forwarding, echo, and receive handling for `RemoteClient`. | `probe, set_destination, send_data, await_echo, echo` |
+| `crates/network-path/src/remote/handshake.rs` | 263 | Fixed-size authenticated handshake frames layered before RNP1 packets. | `ClientHandshakeState, ParsedRequest, AcceptedRequest, build_request, parse_request` |
+| `crates/network-path/src/remote/identity.rs` | 132 | Static X25519 identities and HKDF session-key derivation for the relay. | `SessionKeys, from_secret, generate, from_encoded, public_key` |
+| `crates/network-path/src/remote/keys.rs` | 189 | Relay public-key encoding, `radial-relay://` links, and pinned fingerprints. | `encode_key, decode_key, fingerprint, RelayLink, socket_addr` |
+| `crates/network-path/src/remote/measure.rs` | 270 | Alternating direct and relayed UDP echo measurements. | `LatencyStats, compute_stats, MeasureReport, MeasureConfig, validate` |
+| `crates/network-path/src/remote/mod.rs` | 25 | Authenticated remote relay handshake, blocking client, measurement, and | `client_io, handshake, identity, keys, measure` |
+| `crates/network-path/src/remote/selector.rs` | 173 | Dual-path direct/relay selection with score hysteresis and fail-open. | `ActivePath, DualPathSelector, new, active, record_direct_probe` |
+| `crates/network-path/src/remote/session.rs` | 189 | Blocking authenticated relay client: construction and session lifecycle. | `RemoteClient, connect, session_id, relay_addr, destination` |
+| `crates/network-path/src/routes/mod.rs` | 202 | Explicitly authorized host-route preview and ownership boundary. | `RouteSpec, validate_host_route, same_fields, same_prefix, RouteEntry` |
 | `crates/network-path/src/routes/service.rs` | 280 | Bounded route preview/apply/restore state machine over injectable backend. | `RouteApplyReport, RouteRestoreFailure, RouteRestoreReport, RouteService, new` |
 | `crates/network-path/src/routes/tests.rs` | 244 | tests | `-` |
 | `crates/network-path/src/routes/windows.rs` | 276 | Windows IP Helper route backend: read-only table plus owned host-route mutation. | `WindowsRouteBackend, list_routes, is_elevated` |
@@ -348,3 +385,26 @@ Generated on: 2026-12-19 14:27:48 (Rust source: 344)
 | `crates/network-path/src/simulation/tunnel/events.rs` | 71 | Simulator reports, events, and bounded aggregate statistics. | `SendReport, SimEvent, SimStats` |
 | `crates/network-path/src/simulation/tunnel/sim_config.rs` | 71 | Validated scenario configuration for the deterministic simulator. | `SimConfig, validate` |
 | `crates/network-path/src/telemetry.rs` | 76 | Bounded path/session diagnostics. Process ETW telemetry stays in Guard. | `EngineMode, EngineDiagnostics, EventLog, push, entries` |
+| `crates/relay/src/config.rs` | 259 | Bounded, validated relay.toml and authorized_clients.toml schemas. | `RelayConfig, validate, listen_addr, to_toml, from_toml` |
+| `crates/relay/src/files.rs` | 194 | File helpers for relay keygen, client enrollment, link output, and load. | `link_for, write_new_secret_file, read_secret_file, read_server_keys, read_config` |
+| `crates/relay/src/files_tests.rs` | 111 | files_tests | `-` |
+| `crates/relay/src/lib.rs` | 17 | Relay configuration, destination policy, and file loading. | `config, files, policy, rate, server` |
+| `crates/relay/src/main.rs` | 148 | Standalone relay CLI: keygen, add-client, link, check, serve. | `-` |
+| `crates/relay/src/policy.rs` | 281 | Destination CIDR and port filter. Private/local targets are blocked by | `IpNet, parse, contains, DestinationPolicy, from_config` |
+| `crates/relay/src/rate.rs` | 46 | Small bounded token buckets for relay handshakes and session traffic. | `TokenBucket, new, allow` |
+| `crates/relay/src/server/mod.rs` | 259 | Authenticated UDP relay server: handshake admission, session table, | `RelayStats, Outbound, RelayServer, new, from_dir` |
+| `crates/relay/src/server/packets.rs` | 183 | Authenticated RNP1 packet processing and per-session forwarding. | `handle_packet` |
+| `crates/relay/src/server/state.rs` | 211 | Mutable relay state: admission, sessions, expiry, and upstream pumping. | `Session, Engine, new, handle_datagram, unix_ms` |
+| `crates/relay/src/server/tests.rs` | 204 | Loopback integration tests for relay admission, policy, replay, and caps. | `-` |
+| `crates/relay/src/server/upstream.rs` | 105 | Bounded upstream receive, session expiry, stats publishing, and shutdown. | `pump_upstream, maintenance, publish, shutdown` |
+| `crates/release-sign/src/main.rs` | 87 | Signs auto-update manifests with Ed25519. The private key is read ONLY | `-` |
+| `crates/steering/src/bin/lower-ping-helper.rs` | 267 | Elevated on-demand helper: owns the Wintun adapter, owned /32 host | `run` |
+| `crates/steering/src/engine.rs` | 167 | Stateful steering engine: TUN packets -> NAT -> relay -> TUN packets. | `SteeringConfig, PumpReport, SteeringEngine, new, start` |
+| `crates/steering/src/helper_support.rs` | 243 | Windows-only helper support: explicit-SDDL named pipe server and a | `serve_pipe, request, FileJournalStore, new, route_service` |
+| `crates/steering/src/ipv4.rs` | 149 | Minimal IPv4 + UDP packet parsing and construction for the steering path. | `UdpDatagram, parse_udp_v4, build_udp_v4` |
+| `crates/steering/src/lib.rs` | 29 | User-mode UDP steering engine for Lower the Ping!. | `engine, helper_support, ipv4, nat, transport` |
+| `crates/steering/src/nat.rs` | 135 | Stateful NAT/flow table for relayed IPv4 UDP traffic. | `NatEntry, NatTable, new, len, is_empty` |
+| `crates/steering/src/transport.rs` | 107 | Relay transport abstraction and the real authenticated client transport. | `RelayTransport, ClientTransport, new` |
+| `crates/steering/src/tun.rs` | 73 | Device abstraction over the TUN adapter so the engine is testable | `TunDevice, MemoryTun, new, inject_from_os, written` |
+| `crates/steering/src/wintun.rs` | 237 | Real Wintun device behind `cfg(windows)`. The bundled `wintun.dll` must | `WintunDevice, open, interface_index, read_event` |
+| `crates/steering/src/wintun_verify.rs` | 98 | Authenticode verification for the bundled Wintun DLL (WinVerifyTrust). | `wide, verify_authenticode` |

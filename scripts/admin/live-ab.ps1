@@ -24,8 +24,8 @@ param(
     [switch]$ResetGate
 )
 $ErrorActionPreference = 'Stop'
-$liveDir = Join-Path $RepoRoot 'docs\BUILD_REPORTS\live'
-$abDir = Join-Path $RepoRoot 'docs\BUILD_REPORTS\adaptive'
+$liveDir = Join-Path $RepoRoot 'evidence\live'
+$abDir = Join-Path $RepoRoot 'evidence\adaptive'
 New-Item -ItemType Directory -Force -Path $liveDir, $abDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $logPath = Join-Path $liveDir "ab-$stamp.log"

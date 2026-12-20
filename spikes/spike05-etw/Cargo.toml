@@ -1,7 +1,0 @@
-[package]
-name = "spike05-etw"
-version = "0.1.0"
-edition = "2021"
-
-[dependencies]
-ferrisetw = "1.2"

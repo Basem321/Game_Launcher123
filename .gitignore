@@ -50,9 +50,8 @@ settings.json
 /Radial Launcher_ Elden Ring Dashboard.png
 /files.zip
 
-# Local diagnostics and screenshot captures
-/docs/BUILD_REPORTS/live/
-/docs/screenshots/mascot-spike-*.png
+# Local diagnostics and owner-run evidence (scripts write here)
+/evidence/
 
 # Local agent workspace scratch and memory (not project source)
 .workbuddy-ai/

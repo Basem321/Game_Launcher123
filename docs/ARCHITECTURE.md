@@ -2,7 +2,7 @@
 
 Rust workspace (the former C#/.NET implementation is preserved only in the
 `archive/csharp-final` branch / `csharp-final` tag; all on-disk schemas stayed
-compatible — see `docs/PARITY_REPORT.md`).
+compatible — see `docs/DECISIONS.md` and the schema invariants below).
 
 ## 1. Crate layer hierarchy
 
@@ -13,12 +13,14 @@ flowchart TD
     UI --> Media[crates/media<br/>ordered source pipeline]
     UI --> NetPath[crates/network-path<br/>user-mode relay, tunnel, route owner]
     UI -->|Named Pipe| Agent[crates/guard-agent<br/>user session]
+    UI -->|elevated pipe| Helper[crates/steering<br/>lower-ping-helper]
     Agent -->|Named Pipe| Svc[crates/guard-service<br/>LocalSystem]
     CLI[crates/guard-cli] --> Svc
     Discovery --> Core
     Media --> Core
     IPC[crates/ipc<br/>framed JSON protocol] -.-> Agent
     IPC -.-> Svc
+    Relay[crates/relay<br/>radial-relay server] -.-> NetPath
 ```
 
 ### Dependency rules
@@ -39,17 +41,31 @@ flowchart TD
   multipath/simulation, read-only IP Helper adapter/route discovery, and
   separately confirmed/journaled `/32`/`/128` host-route ownership). No Guard
   policy dependency, no UI types, no capture driver/injection/hooking. See
-  `docs/NETWORK_PATH_ENGINE_DESIGN.md`.
+  `docs/LOWER_PING_DESIGN.md`.
+- **`radial-relay`**: standalone authenticated relay server (the only crate
+  that uses tokio): X25519 handshake, HKDF-SHA256 session keys, client
+  allowlist, destination policy, rate/session limits, and the
+  `keygen`/`add-client`/`link`/`check`/`serve` CLI. No live relay URL or key
+  ships in the repository.
+- **`radial-steering`** (bin `lower-ping-helper`): Wintun-based IPv4 UDP
+  steering helper, opt-in behind `lower_ping_steering`; IPv4/UDP parser,
+  stateful NAT, per-destination relay transport, fail-open engine,
+  Authenticode-checked `wintun.dll` loading, SDDL named pipe
+  `\\.\pipe\RadialLowerPingHelper`, and journaled `/32` routes.
+- **`release-sign`**: Ed25519 manifest signing/public-key helper used by the
+  release workflow.
 - **`launcher-ui`**: Tauri 2 shell; static HTML/CSS/JS in `ui/` (no bundler).
   Talks to core/discovery/media/network-path directly and to Guard **only**
   through `guard-agent`. Optional features live in `features.json`
-  (`FeaturesConfig`): nine core flags stay locked on; the five opt-in flags are
+  (`FeaturesConfig`): nine core flags stay locked on; the opt-in flags are
   `images_per_slice`, `themes_json`, `cinematic_mode`,
-  `settings_export_import`, and `network_path_engine` (default off). The main
+  `settings_export_import`, `network_path_engine`, `lower_ping_remote`, and
+  `lower_ping_steering` (all default off). The main
   Launcher view centers on the wheel/cards, details, Play/Fix Match, and one
   prominent accessible **Lower the Ping!** master switch whose visible note
-  states it is experimental and currently runs only a safe local simulation and
-  diagnostics (it does not route game traffic or guarantee lower ping). Guard
+  states it is experimental, runs in a separate elevated helper for IPv4 UDP
+  only when explicitly opted in, fails open, and does not guarantee lower ping.
+  Guard
   and Network Path panels plus technical opt-ins live in a collapsed-by-default
   **Advanced** dialog (`ui/modules/advanced.js`), so the app stays usable
   without it. The top bar's centered primary navigation has exactly two
@@ -138,9 +154,12 @@ flowchart TD
 5. **Guard safety**: deny list always wins; `journal.json` fsynced before any
    OS mutation; rollback LIFO; the game/anti-cheat process is never opened,
    suspended, throttled, or killed.
-6. **Network Path safety**: user-mode only (no WinDivert/Wintun/TAP/Npcap/WFP/
-   drivers/injection/hooking); relay binds only loopback; custom remote peer
-   activation is rejected with `RemoteModeDisabled`; route mutation is limited
+6. **Network Path safety**: user-mode only — no kernel driver, WinDivert, WFP
+   callouts, DLL injection, game-memory access, or game-process handles. The
+   optional Wintun steering helper runs in a separate elevated process behind
+   `lower_ping_steering` and fails open. Relay binds only loopback locally;
+   remote peers require `lower_ping_remote`, an imported `radial-relay://` link,
+   and explicit fingerprint confirmation. Route mutation is limited
    to exact-match owned `/32`/`/128` host routes, requires an unexpired preview
    token plus elevation, journals with `fsync` before creation, and restore
    deletes only journaled `RadialLauncher.NetworkPath` rows. Game launch
@@ -179,8 +198,8 @@ flowchart TD
    Non-cooperating external editors do not take the named mutex (each
    per-file read-modify-write still holds the `json_store` sidecar lock).
    Genuine separate-OS-process tests run the production lock and persistence
-   in spawned child processes (see `docs/NETWORK_PATH_ENGINE_REPORT.md`
-   section 4.1). The UI single-instance mutex (`Local\RadialLauncherUiMutex`,
+   in spawned child processes (see `docs/LOWER_PING_DESIGN.md`). The UI
+   single-instance mutex (`Local\RadialLauncherUiMutex`,
    gated by `tray_single_instance` and skipped by early CLI flags/helpers) is
    not relied on for transaction safety. The UI re-reads authoritative state
    after any failure and shows degraded/inconsistent state rather than
@@ -190,10 +209,19 @@ flowchart TD
 
 One elevated `Setup.exe` (Inno Setup, `installer/RadialSetup.iss`) installs
 `launcher-ui.exe`, `guard-service.exe`, `guard-cli.exe`, and `guard-agent.exe`
-into `%ProgramFiles%\RadialGuard`,
+into `%ProgramFiles%\RadialGuard`, stages `lower-ping-helper.exe` and the
+signed `wintun.dll` next to the launcher when present,
 then runs the bundled `RadialGuard.Install.ps1` for ACLs, `%ProgramData%`
 config, service registration (LocalSystem, delayed-auto, failure restarts),
-per-user Run key, and Explorer "Open Radial Menu" keys. Uninstall runs
+per-user Run key, and Explorer "Open Radial Menu" keys. Optional
+`-HardenService` applies `sc sidtype`/`sc privs` hardening and is rolled back by
+the uninstaller. Uninstall runs
 `RadialGuard.Uninstall.ps1` first and refuses to continue while a rollback
 journal remains. Build with `build.ps1` (stages `dist\stage\`, compiles
-`dist\Setup.exe` when Inno Setup 6 is present). No signing, no auto-update.
+`dist\Setup.exe` when Inno Setup 6 is present, runs the distribution-secrets
+check when `RADIAL_DISTRIBUTION=1`). Code signing runs in the release workflow
+when the owner supplies a certificate. Auto-update is built but conservative:
+`auto_update.json` defaults `auto_update_check` to false, manifests are
+Ed25519-verified against `assets/data/update_pubkey.txt` (placeholder
+`REPLACE_ME` refuses to run), and nothing downloads or executes without
+explicit confirmation (`docs/AUTO_UPDATE_DESIGN.md`).

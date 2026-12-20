@@ -17,7 +17,7 @@
   Changes made:
     Installs/restarts RadialGuard under %ProgramFiles%\RadialGuard and %ProgramData%\RadialGuard,
     runs read-only logman/sc checks, briefly creates and removes a synthetic journal.json,
-    and writes summary to docs/BUILD_REPORTS/live/verify-all.txt.
+    and writes summary to evidence/live/verify-all.txt.
   Rollback steps:
     Run: powershell -ExecutionPolicy Bypass -File .\installer\uninstall.ps1
     Or re-run .\installer\install.ps1 to restore the service.
@@ -31,7 +31,7 @@ if (-not $RepoRoot) {
 }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
-$liveDir = Join-Path $RepoRoot 'docs\BUILD_REPORTS\live'
+$liveDir = Join-Path $RepoRoot 'evidence\live'
 New-Item -ItemType Directory -Force -Path $liveDir | Out-Null
 $outFile = Join-Path $liveDir 'verify-all.txt'
 $lines = [System.Collections.Generic.List[string]]::new()

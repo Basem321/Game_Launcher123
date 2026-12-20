@@ -17,7 +17,7 @@
     comms      - a voice-app name under load: throttled at most, never suspended.
     foreground - a visible foreground window under load: the in-session agent
                  must report its PID and the Guard must never touch it.
-  Writes docs/BUILD_REPORTS/adaptive/scenario-<name>-<stamp>.json.
+  Writes evidence/adaptive/scenario-<name>-<stamp>.json.
 .PARAMETER DurationSeconds
   Load window. Monitoring continues for 25 s after it ends to catch escalation.
 .EXAMPLE
@@ -32,7 +32,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$outDir = Join-Path $repo 'docs\BUILD_REPORTS\adaptive'
+$outDir = Join-Path $repo 'evidence\adaptive'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $outFile = Join-Path $outDir "scenario-$Scenario-$stamp.json"
 $work = Join-Path $env:TEMP "rg-scen-$stamp"
