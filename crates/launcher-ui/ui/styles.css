@@ -776,6 +776,8 @@ body.cards-mode .hint-bar, body.cards-mode #pageBtn, body.cards-mode .surprise-b
 .lower-ping-row[data-state="on"] .lower-ping-status { color: #e9ecf3; }
 .lower-ping-row[data-state="degraded"] { border-color: #f3a73b; }
 .lower-ping-row[data-state="degraded"] .lower-ping-status { color: #f3a73b; }
+.lower-ping-row[data-state="needs-guard"] { border-color: #f3a73b; }
+.lower-ping-row[data-state="needs-guard"] .lower-ping-status { color: #f3a73b; }
 .lower-ping-note { color: var(--text-faint); font-size: 10.5px; line-height: 1.45; }
 .lower-ping-notice { margin-top: 2px; color: #f3a73b; font-size: 11px; line-height: 1.45; }
 .lower-ping-notice[hidden] { display: none; }

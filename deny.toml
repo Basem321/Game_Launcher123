@@ -22,6 +22,9 @@
 #   from launcher-ui's direct dependencies. It must remain visible, not
 #   ignored; `cargo deny check` passes against the default advisory
 #   policy.
+# - 2026-12-20: x25519-dalek 3.0.0 / ed25519-dalek 3.0.0 / curve25519-dalek
+#   5.1.0 replace the 2.x/4.x lines that carried RUSTSEC-2026-0620; the
+#   chrono entry above remains the only `cargo audit` warning.
 
 [graph]
 # No target restriction: macOS/Linux-only transitive crates are checked too

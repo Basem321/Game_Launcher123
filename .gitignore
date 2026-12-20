@@ -1,6 +1,6 @@
-# Build output
-bin/
-obj/
+# Build output (anchored: crates/*/src/bin holds Rust sources)
+/bin/
+/obj/
 artifacts/
 publish/
 target/

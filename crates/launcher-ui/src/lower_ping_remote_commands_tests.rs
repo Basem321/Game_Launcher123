@@ -52,3 +52,13 @@ fn resolver_rejects_unsafe_host_inputs_and_status_is_honest() {
     assert!(STATUS_NOTE.contains("lower_ping_results.json"));
     assert!(STATUS_NOTE.contains("no ping improvement is claimed"));
 }
+
+#[test]
+fn steering_status_says_needs_guard_when_guard_is_not_running() {
+    let reason = steering_reason(true, false);
+    assert!(reason.starts_with("Needs Guard"));
+    assert!(!reason.contains("Active"));
+    assert!(reason.contains("Direct routing stays in use"));
+    assert!(steering_reason(true, true).contains("IPv4 UDP only"));
+    assert!(steering_reason(false, true).contains("not present"));
+}

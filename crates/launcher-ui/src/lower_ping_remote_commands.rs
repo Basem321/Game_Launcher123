@@ -57,6 +57,18 @@ fn confirmed_peer(dir: &std::path::Path) -> Result<(RelayLink, store::StoredPeer
     Ok((link, peer))
 }
 
+/// Steering status reason shared by the status payload and tests. Without a
+/// running RadialGuard service steering has no game UDP endpoints to route.
+pub(crate) fn steering_reason(available: bool, guard_running: bool) -> &'static str {
+    if !available {
+        "Steering helper or signed wintun.dll is not present next to the launcher."
+    } else if !guard_running {
+        "Needs Guard: the RadialGuard service is not running, so steering has no game UDP endpoints to route. Direct routing stays in use."
+    } else {
+        "Wintun helper and signed wintun.dll are bundled; steering is IPv4 UDP only and starts on demand."
+    }
+}
+
 fn status_sync() -> Result<Value, String> {
     let dir = data_dir();
     let _guard = crate::settings_tx::lock_settings_transaction()?;
@@ -65,6 +77,8 @@ fn status_sync() -> Result<Value, String> {
     let file = store::load_remote_from(&dir)?;
     let public = store::client_public_only_in(&dir)?;
     let latest = lower_ping_results::latest_summary_in(&dir)?;
+    let guard_running = crate::guard_probe::guard_service_running();
+    let steering_available = crate::lower_ping_steering::steering_available();
     let peer = file.peer.as_ref().map(|peer| {
         json!({
             "host": peer.host,
@@ -78,14 +92,13 @@ fn status_sync() -> Result<Value, String> {
         "remoteFeatureEnabled": features.lower_ping_remote,
         "lowerPingEnabled": settings.lower_ping_enabled,
         "networkPathEngine": features.network_path_engine,
+        "guardRunning": guard_running,
         "steering": {
-            "available": crate::lower_ping_steering::steering_available(),
+            "available": steering_available,
             "featureEnabled": features.lower_ping_steering,
-            "reason": if crate::lower_ping_steering::steering_available() {
-                "Wintun helper and signed wintun.dll are bundled; steering is IPv4 UDP only and starts on demand."
-            } else {
-                "Steering helper or signed wintun.dll is not present next to the launcher."
-            },
+            "guardRunning": guard_running,
+            "needsGuard": features.lower_ping_steering && !guard_running,
+            "reason": steering_reason(steering_available, guard_running),
         },
         "peer": peer,
         "peerReady": file.peer.as_ref().is_some_and(|peer| peer.confirmed),

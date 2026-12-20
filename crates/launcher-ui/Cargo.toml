@@ -24,7 +24,7 @@ tauri = { version = "2", features = ["protocol-asset"] }
 ureq = "2"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 sha2 = "0.11"
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 url = "2.5"
 
 [dependencies.windows]
@@ -38,6 +38,7 @@ features = [
     "Win32_System_IO",
     "Win32_System_Pipes",
     "Win32_System_Registry",
+    "Win32_System_Services",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",

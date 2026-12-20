@@ -23,6 +23,8 @@ export const LOWER_PING_STATUS_NEEDS_RELAY =
   "On — needs relay setup: open Advanced → Lower Ping! to import a radial-relay:// link and confirm its fingerprint";
 export const LOWER_PING_STATUS_READY =
   "On — relay peer confirmed and ready; run Test connection or Measure in Advanced → Lower Ping! (no game traffic is steered until steering is explicitly enabled)";
+export const LOWER_PING_STATUS_NEEDS_GUARD =
+  "On — needs Guard: the RadialGuard service is not running, so steering has no game UDP endpoints to route. Direct routing stays in use";
 export const LOWER_PING_STATUS_ACTIVE =
   "On — authenticated relay session active; game traffic is only steered while the separate IPv4 UDP helper is active, and it always fails open to direct routing";
 export const LOWER_PING_STATUS_BLOCKED =
@@ -55,6 +57,12 @@ function relayState(on, degraded) {
   }
   if (!remote.peer || !remote.peer.confirmed) {
     return { state: "needs-relay", text: LOWER_PING_STATUS_NEEDS_RELAY };
+  }
+  const steeringOn =
+    remote.steering?.featureEnabled === true ||
+    (remote.steering === undefined && state.features?.lower_ping_steering === true);
+  if (steeringOn && remote.guardRunning !== true) {
+    return { state: "needs-guard", text: LOWER_PING_STATUS_NEEDS_GUARD };
   }
   if (remote.runtime?.active) {
     const rtt = remote.runtime.last_probe_rtt_ms;

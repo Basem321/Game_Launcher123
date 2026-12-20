@@ -44,13 +44,22 @@ UDP only and fails open to direct routing.
   `lower_ping_remote.json`; the client secret is stored DPAPI-protected in
   `lower_ping_client_secret.json`. Owner-run measurements are appended to
   `lower_ping_results.json`.
+- **Crypto review gate:** the RNP1 handshake/key schedule is hand-written and
+  covered only by automated tests. Automated tests prove it works, not that it
+  is secure. Do not expose `radial-relay` to the internet before a recorded
+  human cryptographic review or replacing the handshake with a reviewed
+  library (e.g. Noise).
 
 ## Steering helper (Wintun)
 
 - Opt-in `lower_ping_steering` (default false) plus a confirmed peer, per-game
-  anti-cheat consent, and the helper + signed `wintun.dll` staged next to the
-  launcher. `lower_ping_steering_start` validates every opt-in and launches the
-  elevated helper via `ShellExecuteW("runas")`.
+  anti-cheat consent, the helper + signed `wintun.dll` staged next to the
+  launcher, and a running `RadialGuard` service. Guard is the designed source
+  of game UDP endpoints, so `lower_ping_steering_start` refuses to start when
+  the service is not running (read-only probe in `guard_probe.rs`; the UI shows
+  **Needs Guard**, never Active). The command validates every opt-in and
+  launches the elevated helper via `ShellExecuteW("runas")` with
+  `--launcher-pid`.
 - Helper pipeline: read IPv4 UDP packets from Wintun → `NatTable` mapping →
   `RelayTransport` (one `RemoteClient` per destination) → relay → responses
   translated back through NAT and written to the adapter. Non-UDP and IPv6
@@ -58,12 +67,19 @@ UDP only and fails open to direct routing.
   helper clears state and removes its `/32` routes so traffic returns to the
   normal path.
 - `wintun.dll` is downloaded at build time from the pinned Wintun 0.14.1
-  archive, SHA-256 `07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51`,
-  and Authenticode-verified by `build.ps1` and at load time.
+  archive, SHA-256 `07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51`
+  (verified against the official `https://www.wintun.net/builds/wintun-0.14.1.zip`
+  download, 750540 bytes; `build.ps1` throws on mismatch), and
+  Authenticode-verified by `build.ps1` and at load time.
 - Routes are individual `/32` host routes (metric 5) on the helper adapter,
-  journaled (fsynced) before apply and restored on helper startup/stop; a
-  crashed helper never auto-deletes unrelated routes. Recovery
-  (`lower_ping_steering_stop`) is never feature-gated.
+  journaled (fsynced) before apply and restored on helper startup, on game exit
+  (`lower_ping_steering_watch.rs` polls the launched `.exe` by name with a
+  Toolhelp snapshot — no process handles — and sends `stop`), on Stop, on helper
+  crash (journal recovery at next start), and on launcher exit (the helper
+  watches `--launcher-pid` with a Toolhelp snapshot and restores routes before
+  exiting). `stop` restores routes and exits the helper; the next start
+  elevates again. A crashed helper never auto-deletes unrelated routes.
+  Recovery (`lower_ping_steering_stop`) is never feature-gated.
 - Helper pipe `\\.\pipe\RadialLowerPingHelper` uses an explicit SDDL; commands
   are `status`, `start`, `stop`, `shutdown`.
 
@@ -84,8 +100,10 @@ UDP only and fails open to direct routing.
 
 Main view keeps the wheel, cards, details, Play, and one accessible
 `Lower the Ping!` switch. The relay/steering UI lives in the collapsed
-**Advanced** dialog. States: Off, Needs relay setup, Ready, Active, Degraded,
-Blocked by anti-cheat policy. The visible note states that steering is
+**Advanced** dialog. States: Off, Needs relay setup, Needs Guard, Ready, Active,
+Degraded, Blocked by anti-cheat policy. **Needs Guard** is shown whenever
+steering is enabled and the `RadialGuard` service is not running; Active is
+never shown for steering without Guard. The visible note states that steering is
 experimental, IPv4 UDP only, runs in a separate elevated helper, fails open,
 and does not guarantee lower ping. Status copy never claims a ping improvement
 without owner-run records in `lower_ping_results.json`.
@@ -116,6 +134,8 @@ without owner-run records in `lower_ping_results.json`.
 - LIVE-PENDING: real internet relay measurements, real game traffic through
   Wintun steering, anti-cheat-protected games, elevated route verification.
 - BLOCKED-OWNER: hosting a relay server, generating relay keys/links, and
-  running the A/B measurement that populates `lower_ping_results.json`.
+  running the A/B measurement that populates `lower_ping_results.json`, plus a
+  human cryptographic review of the hand-written RNP1 handshake before any
+  internet-facing relay deployment.
 - No kernel driver, WinDivert, WFP, or game-process interaction exists or is
   planned.

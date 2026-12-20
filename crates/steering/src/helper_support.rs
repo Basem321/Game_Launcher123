@@ -241,3 +241,59 @@ pub fn route_service(journal_path: &Path) -> RouteService {
         Box::new(FileJournalStore::new(journal_path.to_path_buf())),
     )
 }
+
+/// Pure decision for the launcher-exit watcher: stop only when a launcher PID
+/// was supplied and is no longer running.
+pub fn should_stop_on_launcher_exit(watch_pid: Option<u32>, launcher_running: bool) -> bool {
+    watch_pid.is_some() && !launcher_running
+}
+
+/// True when `pid` exists in a Toolhelp snapshot (no process handles opened; a failed snapshot = true).
+pub fn process_alive(pid: u32) -> bool {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return true;
+    };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut found = false;
+    unsafe {
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                if entry.th32ProcessID == pid {
+                    found = true;
+                    break;
+                }
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launcher_exit_watch_stops_only_when_a_pid_was_given_and_is_gone() {
+        assert!(!should_stop_on_launcher_exit(None, false));
+        assert!(!should_stop_on_launcher_exit(None, true));
+        assert!(!should_stop_on_launcher_exit(Some(42), true));
+        assert!(should_stop_on_launcher_exit(Some(42), false));
+    }
+
+    #[test]
+    fn process_alive_sees_own_pid_and_not_impossible_pid() {
+        assert!(process_alive(std::process::id()));
+        assert!(!process_alive(0xFFFF_FFF0));
+    }
+}

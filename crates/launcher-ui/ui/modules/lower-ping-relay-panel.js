@@ -12,6 +12,10 @@ function statusText(status) {
   if (!status.remoteFeatureEnabled) return "Remote relay opt-in (lower_ping_remote) is off.";
   if (!status.peer) return "Needs relay setup: import a radial-relay:// link from your relay.";
   if (!status.peer.confirmed) return "Imported link is not confirmed: type the relay fingerprint to confirm.";
+  const steeringOn = status.steering?.featureEnabled === true || state.features?.lower_ping_steering === true;
+  if (steeringOn && status.guardRunning !== true) {
+    return "Needs Guard: the RadialGuard service is not running, so steering has no game UDP endpoints to route. Direct routing stays in use.";
+  }
   if (status.runtime?.active) {
     const rtt = status.runtime.last_probe_rtt_ms;
     return `Active: authenticated relay probe session${rtt != null ? ` (${Number(rtt).toFixed(1)} ms)` : ""}; no game traffic is steered unless steering is explicitly active.`;
@@ -27,8 +31,10 @@ function render(status) {
   const peer = status?.peer;
   const latest = status?.results?.latest;
   const identity = status?.clientPublicKey || "not generated yet (enable remote and press Generate identity)";
+  const steeringOn = status?.steering?.featureEnabled === true || state.features?.lower_ping_steering === true;
+  const needsGuard = steeringOn && status?.guardRunning !== true;
   root.innerHTML = `
-    <div class="panel-summary" id="lowerPingRelaySummary" data-tone="${status?.runtime?.active ? "ok" : "idle"}">
+    <div class="panel-summary" id="lowerPingRelaySummary" data-tone="${status?.runtime?.active && !needsGuard ? "ok" : "idle"}" data-guard="${status?.guardRunning ? "running" : "stopped"}">
       <span id="lowerPingRelayState">${escapeHtml(statusText(status))}</span>
     </div>
     <p class="settings-note">Experimental. Authenticated X25519 relay path for UDP probes and measurement only; steering is a separate elevated helper, IPv4 UDP only, and fails open to direct routing. <strong>No ping improvement is claimed until lower_ping_results.json contains owner-run measurements.</strong></p>

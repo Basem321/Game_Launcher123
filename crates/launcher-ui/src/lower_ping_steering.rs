@@ -38,12 +38,13 @@ pub fn steering_available() -> bool {
     cfg!(windows) && helper_path().is_file() && wintun_dll_path().is_file()
 }
 
-/// Pure gating decision used by both the command and unit tests.
+/// Pure gating decision (steering requires RadialGuard running for game UDP endpoints).
 pub fn can_start_steering(
     lower_ping_enabled: bool,
     features: &FeaturesConfig,
     peer_confirmed: bool,
     anti_cheat_allowed: bool,
+    guard_running: bool,
 ) -> Result<(), String> {
     if !cfg!(windows) {
         return Err("traffic steering requires Windows".into());
@@ -59,6 +60,9 @@ pub fn can_start_steering(
     }
     if !features.lower_ping_steering {
         return Err("lower_ping_steering is off".into());
+    }
+    if !guard_running {
+        return Err("Guard service (RadialGuard) is not running; steering needs Guard".into());
     }
     if !peer_confirmed {
         return Err("relay peer is not imported and confirmed".into());
@@ -81,6 +85,7 @@ fn status_sync() -> Value {
         .and_then(|file| file.peer.as_ref())
         .is_some_and(|peer| peer.confirmed);
     let available = steering_available();
+    let guard_running = crate::guard_probe::guard_service_running();
     let helper_status = if available {
         radial_steering::helper_support::request(HELPER_PIPE, r#"{"cmd":"status"}"#, 400)
             .ok()
@@ -88,19 +93,32 @@ fn status_sync() -> Value {
     } else {
         None
     };
+    let helper_active = helper_status
+        .as_ref()
+        .and_then(|s| s["active"].as_bool())
+        .unwrap_or(false);
+    let state = crate::guard_probe::steering_state(
+        helper_active,
+        guard_running,
+        features.lower_ping_steering,
+    );
     json!({
         "available": available,
         "featureEnabled": features.lower_ping_steering,
         "helperPresent": helper_path().is_file(),
         "wintunPresent": wintun_dll_path().is_file(),
         "peerReady": peer_ready,
-        "active": helper_status.as_ref().and_then(|s| s["active"].as_bool()).unwrap_or(false),
+        "guardRunning": guard_running,
+        "active": helper_active,
+        "state": state,
         "helper": helper_status,
         "scope": "IPv4 UDP only; IPv6 and TCP stay on the normal direct path",
-        "note": if available {
-            "Steering helper is installed; it is started on demand only and fails open to direct routing."
-        } else {
+        "note": if !available {
             "Steering helper or signed wintun.dll is not present next to the launcher; Lower the Ping! stays on the authenticated probe/measure path."
+        } else if !guard_running {
+            "Needs Guard: the RadialGuard service is not running, so steering has no game UDP endpoints to route. Direct routing stays in use."
+        } else {
+            "Steering helper is installed; it is started on demand only and fails open to direct routing."
         },
         "lowerPingEnabled": settings.lower_ping_enabled,
     })
@@ -123,10 +141,11 @@ fn spawn_helper() -> Result<(), String> {
     let exe = helper_path();
     let dll = wintun_dll_path();
     let args = format!(
-        "--wintun \"{}\" --pipe {} --data-dir \"{}\"",
+        "--wintun \"{}\" --pipe {} --data-dir \"{}\" --launcher-pid {}",
         dll.display(),
         HELPER_PIPE,
-        dir.display()
+        dir.display(),
+        std::process::id()
     );
     let verb = wide("runas");
     let file = wide(&exe.to_string_lossy());
@@ -188,6 +207,7 @@ fn start_sync(
             &features,
             peer_confirmed,
             anti_cheat_allowed,
+            crate::guard_probe::guard_service_running(),
         )?;
         let (peer, link) = store::stored_peer_in(&dir)?
             .ok_or_else(|| "no relay link has been imported".to_owned())?;
@@ -212,7 +232,14 @@ fn start_sync(
         std::thread::sleep(std::time::Duration::from_millis(400));
     }
     let line = radial_steering::helper_support::request(HELPER_PIPE, &request.to_string(), 4000)?;
-    serde_json::from_str::<Value>(&line).map_err(|_| "helper returned invalid JSON".to_owned())
+    let response: Value =
+        serde_json::from_str(&line).map_err(|_| "helper returned invalid JSON".to_owned())?;
+    if response["started"].as_bool() == Some(true) {
+        // Game-exit hook: poll the launched game by name (no process handles)
+        // and ask the helper to stop and restore its journaled routes.
+        crate::lower_ping_steering_watch::spawn_exit_watcher(exe_path.to_owned());
+    }
+    Ok(response)
 }
 
 #[tauri::command]
@@ -230,6 +257,7 @@ pub async fn lower_ping_steering_start(
 #[tauri::command]
 pub async fn lower_ping_steering_stop() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(|| {
+        crate::lower_ping_steering_watch::cancel_watchers();
         match radial_steering::helper_support::request(HELPER_PIPE, r#"{"cmd":"stop"}"#, 1500) {
             Ok(line) => Ok(serde_json::from_str::<Value>(&line)
                 .unwrap_or_else(|_| json!({"ok": true, "stopped": true}))),
@@ -250,18 +278,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn start_requires_every_opt_in_and_anti_cheat_consent() {
+    fn start_requires_every_opt_in_guard_and_anti_cheat_consent() {
         let mut features = FeaturesConfig::default();
-        assert!(can_start_steering(false, &features, true, true).is_err());
-        assert!(can_start_steering(true, &features, true, true).is_err());
+        assert!(can_start_steering(false, &features, true, true, true).is_err());
+        assert!(can_start_steering(true, &features, true, true, true).is_err());
         features.network_path_engine = true;
-        assert!(can_start_steering(true, &features, true, true).is_err());
+        assert!(can_start_steering(true, &features, true, true, true).is_err());
         features.lower_ping_remote = true;
-        assert!(can_start_steering(true, &features, false, true).is_err());
-        assert!(can_start_steering(true, &features, true, false).is_err());
+        assert!(can_start_steering(true, &features, false, true, true).is_err());
+        assert!(can_start_steering(true, &features, true, false, true).is_err());
         features.lower_ping_steering = true;
+        assert!(can_start_steering(true, &features, true, true, false)
+            .unwrap_err()
+            .contains("needs Guard"));
         if cfg!(windows) {
-            assert!(can_start_steering(true, &features, true, true).is_ok());
+            assert!(can_start_steering(true, &features, true, true, true).is_ok());
         }
         assert!(!features.lower_ping_steering || cfg!(windows));
     }

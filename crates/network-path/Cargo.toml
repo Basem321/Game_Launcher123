@@ -12,7 +12,7 @@ getrandom = "0.4"
 base64 = "0.22"
 hkdf = "0.12"
 sha2 = "0.10"
-x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+x25519-dalek = { version = "3.0", features = ["static_secrets"] }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"

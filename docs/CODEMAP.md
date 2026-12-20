@@ -1,6 +1,6 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-12-20 10:02:58 (Rust source: 404)
+Generated on: 2026-12-20 10:49:25 (Rust source: 406)
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
@@ -219,6 +219,7 @@ Generated on: 2026-12-20 10:02:58 (Rust source: 404)
 | `crates/launcher-ui/src/features.rs` | 210 | features | `FeaturesConfig, resolve_data_dir, default_path, lock_core_flags, load_from` |
 | `crates/launcher-ui/src/first_seen.rs` | 179 | First-seen registry for Cards View sorting. | `merge_first_seen, get_first_seen, record_first_seen` |
 | `crates/launcher-ui/src/guard_commands.rs` | 189 | guard_commands | `guard_status, guard_dry_run, guard_metrics, guard_stop, guard_start` |
+| `crates/launcher-ui/src/guard_probe.rs` | 97 | Read-only probe of the optional RadialGuard Windows service. Lower the | `is_running_state, steering_state, guard_service_running` |
 | `crates/launcher-ui/src/icon_commands.rs` | 260 | icon_commands | `get_game_icon` |
 | `crates/launcher-ui/src/json_store.rs` | 235 | Unified crash-safe JSON persistence for launcher data files (BUG-090). | `write_atomic, store_json_value, update_json_object` |
 | `crates/launcher-ui/src/json_store_tests.rs` | 85 | json_store_tests | `-` |
@@ -249,14 +250,15 @@ Generated on: 2026-12-20 10:02:58 (Rust source: 404)
 | `crates/launcher-ui/src/lower_ping_cross_process_termination_tests.rs` | 163 | Cross-process termination/timeout test F: process termination | `-` |
 | `crates/launcher-ui/src/lower_ping_cross_process_tests.rs` | 35 | Genuine separate-OS-process tests for the settings/features | `-` |
 | `crates/launcher-ui/src/lower_ping_file_concurrency_tests.rs` | 228 | lower_ping_file_concurrency_tests | `-` |
-| `crates/launcher-ui/src/lower_ping_remote_commands.rs` | 261 | Validated Tauri commands for the experimental Lower the Ping! remote | `lower_ping_remote_status, lower_ping_remote_import_link, lower_ping_remote_confirm_peer, lower_ping_remote_remove_peer, lower_ping_remote_identity` |
-| `crates/launcher-ui/src/lower_ping_remote_commands_tests.rs` | 54 | lower_ping_remote_commands_tests | `-` |
+| `crates/launcher-ui/src/lower_ping_remote_commands.rs` | 274 | Validated Tauri commands for the experimental Lower the Ping! remote | `steering_reason, lower_ping_remote_status, lower_ping_remote_import_link, lower_ping_remote_confirm_peer, lower_ping_remote_remove_peer` |
+| `crates/launcher-ui/src/lower_ping_remote_commands_tests.rs` | 64 | lower_ping_remote_commands_tests | `-` |
 | `crates/launcher-ui/src/lower_ping_remote_runtime.rs` | 174 | Gated remote-relay activation probe for Lower the Ping! launches. | `RemoteRuntimeState, should_activate_remote, start_reference_remote_activation_sync, stop_remote_activation_sync, status_json` |
 | `crates/launcher-ui/src/lower_ping_remote_store.rs` | 299 | New-file persistence for Lower the Ping! remote peer state and per-game | `StoredPeer, from_link, link, GameConsent, RemoteFile` |
 | `crates/launcher-ui/src/lower_ping_remote_store_tests.rs` | 107 | lower_ping_remote_store_tests | `-` |
 | `crates/launcher-ui/src/lower_ping_results.rs` | 175 | Owner-run Lower the Ping! measurement records (`lower_ping_results.json`). | `ResultRecord, results_path, record_measurement_in, latest_summary_in` |
-| `crates/launcher-ui/src/lower_ping_steering.rs` | 268 | Launcher-side bridge to the elevated `lower-ping-helper` (Wintun IPv4 UDP | `SteeringTarget, helper_path, wintun_dll_path, steering_available, can_start_steering` |
-| `crates/launcher-ui/src/main.rs` | 224 | main | `-` |
+| `crates/launcher-ui/src/lower_ping_steering.rs` | 299 | Launcher-side bridge to the elevated `lower-ping-helper` (Wintun IPv4 UDP | `SteeringTarget, helper_path, wintun_dll_path, steering_available, can_start_steering` |
+| `crates/launcher-ui/src/lower_ping_steering_watch.rs` | 152 | Game-exit watcher for Lower the Ping! steering. After steering starts, | `exit_decision, cancel_watchers, spawn_exit_watcher` |
+| `crates/launcher-ui/src/main.rs` | 226 | main | `-` |
 | `crates/launcher-ui/src/media_commands.rs` | 289 | media_commands | `media_credentials, MediaCredentialStatus, SteamSearchHit, MediaSearchHit, MediaConnectionTest` |
 | `crates/launcher-ui/src/media_credentials.rs` | 228 | media_credentials | `dpapi_unprotect_failures, clear_legacy_keys, load_media_credentials` |
 | `crates/launcher-ui/src/media_dpapi.rs` | 136 | media_dpapi | `protect_dpapi, unprotect_dpapi` |
@@ -398,9 +400,9 @@ Generated on: 2026-12-20 10:02:58 (Rust source: 404)
 | `crates/relay/src/server/tests.rs` | 204 | Loopback integration tests for relay admission, policy, replay, and caps. | `-` |
 | `crates/relay/src/server/upstream.rs` | 105 | Bounded upstream receive, session expiry, stats publishing, and shutdown. | `pump_upstream, maintenance, publish, shutdown` |
 | `crates/release-sign/src/main.rs` | 87 | Signs auto-update manifests with Ed25519. The private key is read ONLY | `-` |
-| `crates/steering/src/bin/lower-ping-helper.rs` | 267 | Elevated on-demand helper: owns the Wintun adapter, owned /32 host | `run` |
+| `crates/steering/src/bin/lower-ping-helper.rs` | 293 | Elevated on-demand helper: owns the Wintun adapter, owned /32 host | `run` |
 | `crates/steering/src/engine.rs` | 167 | Stateful steering engine: TUN packets -> NAT -> relay -> TUN packets. | `SteeringConfig, PumpReport, SteeringEngine, new, start` |
-| `crates/steering/src/helper_support.rs` | 243 | Windows-only helper support: explicit-SDDL named pipe server and a | `serve_pipe, request, FileJournalStore, new, route_service` |
+| `crates/steering/src/helper_support.rs` | 299 | Windows-only helper support: explicit-SDDL named pipe server and a | `serve_pipe, request, FileJournalStore, new, route_service` |
 | `crates/steering/src/ipv4.rs` | 149 | Minimal IPv4 + UDP packet parsing and construction for the steering path. | `UdpDatagram, parse_udp_v4, build_udp_v4` |
 | `crates/steering/src/lib.rs` | 29 | User-mode UDP steering engine for Lower the Ping!. | `engine, helper_support, ipv4, nat, transport` |
 | `crates/steering/src/nat.rs` | 135 | Stateful NAT/flow table for relayed IPv4 UDP traffic. | `NatEntry, NatTable, new, len, is_empty` |

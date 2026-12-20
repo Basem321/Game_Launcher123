@@ -33,6 +33,58 @@ proven. Nothing here claims a real-game ping improvement.
   without printing the value.
 - Documentation link check (`node tools/check-doc-links.mjs`): all relative
   Markdown links resolve.
+- Unsafe inventory (`node tools/gen-unsafe-inventory.mjs --check`): passes;
+  `docs/UNSAFE_INVENTORY.md` is generated from a lexical scan of all `.rs` files
+  under `crates/` and both CI jobs fail if it is stale.
+
+## Owner review follow-up (2026-12-20)
+
+- **Wintun SHA-256 provenance**: downloaded
+  `https://www.wintun.net/builds/wintun-0.14.1.zip` (750540 bytes) and computed
+  SHA-256 `07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51`,
+  matching the value pinned in `build.ps1`. `build.ps1` compares
+  `Get-FileHash` against the pin and throws ("Refusing to bundle an unverified
+  DLL") on any mismatch before staging `wintun.dll`.
+- **Advisory remediation**: `cargo audit` reported RUSTSEC-2026-0620 for
+  `curve25519-dalek 4.1.3`; `x25519-dalek` 2.0.1 and `ed25519-dalek` 2.2.0
+  required `^4`, so both were upgraded to 3.0.0 with `curve25519-dalek` 5.1.0
+  (`cargo update -p x25519-dalek -p ed25519-dalek`). `cargo audit` afterwards
+  reports only the unmaintained `chrono 0.4.45` warning (an optional
+  `serde_with` dependency in `Cargo.lock`, absent from the resolved graph and
+  documented, not ignored, in `deny.toml`); `cargo deny check` passes
+  advisories, bans, licenses, and sources.
+- **Guard/Needs Guard**: `guard_probe.rs` probes `RadialGuard` read-only
+  (`OpenSCManagerW`/`OpenServiceW`/`QueryServiceStatusEx`, `SERVICE_RUNNING`
+  only) and `steering_state()` never returns `active` without Guard;
+  `lower_ping_steering_start` refuses to start when Guard is not running;
+  `lower_ping_remote_status` exposes `guardRunning`/`needsGuard`; the main
+  switch and relay panel show **Needs Guard** instead of Active. Tests:
+  `only_service_running_state_counts_as_guard_running`,
+  `steering_never_reports_active_without_guard`,
+  `start_requires_every_opt_in_guard_and_anti_cheat_consent`,
+  `steering_status_says_needs_guard_when_guard_is_not_running`, and the JS test
+  "steering shows Needs Guard instead of Active when the RadialGuard service is
+  not running".
+- **Game-exit and launcher-exit route restore**: `lower_ping_steering_watch.rs`
+  polls the launched game by `.exe` name with a Toolhelp snapshot (no process
+  handles) and sends `{"cmd":"stop"}` after two missed polls (60 s grace if the
+  game was never seen); `lower_ping_steering_stop` cancels watchers; the helper
+  now exits after `stop` and watches `--launcher-pid` via Toolhelp so a
+  launcher exit also restores journaled routes. Tests:
+  `exit_decision_waits_for_misses_after_game_was_seen`,
+  `exit_decision_allows_startup_grace_before_game_is_seen`,
+  `exe_basename_accepts_only_plain_exe_names`,
+  `launcher_exit_watch_stops_only_when_a_pid_was_given_and_is_gone`,
+  `process_alive_sees_own_pid_and_not_impossible_pid`.
+- **Handshake review gate**: the RNP1 handshake is hand-written; automated
+  tests show it works, not that it is secure. Do not expose `radial-relay` to
+  the internet before a human crypto review is recorded or it is replaced by a
+  reviewed library (e.g. Noise).
+- **Untracked helper source found and fixed**: `.gitignore` contained an
+  unanchored `bin/` rule that also matched `crates/steering/src/bin/`, so
+  `crates/steering/src/bin/lower-ping-helper.rs` had never been committed and
+  a fresh clone would fail to build `radial-steering`. The rule is now anchored
+  to `/bin/` and `/obj/`, and the helper source is tracked in this commit.
 
 ## Measured (loopback, not internet)
 

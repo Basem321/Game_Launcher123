@@ -15,6 +15,10 @@ or claim ping improvement. Record results with dates and machine details.
 - Never test with kernel drivers, WinDivert, WFP, DLL injection, game memory
   access, default-route/DNS/firewall changes, or game process handles.
 - Keep secrets out of logs, screenshots, issues, and commits.
+- Do not expose `radial-relay` to the internet until a human cryptographic
+  review of the hand-written RNP1 handshake is recorded (or it is replaced by a
+  reviewed library such as Noise). Automated tests show it works, not that it
+  is secure. Keep relay testing on localhost/LAN until then.
 
 ## BLOCKED-OWNER (needs an owner asset/account/decision)
 
@@ -44,13 +48,20 @@ or claim ping improvement. Record results with dates and machine details.
 1. Confirm `lower-ping-helper.exe` and Authenticode-valid `wintun.dll` are
    staged next to the launcher (from `build.ps1` / installer).
 2. Enable `lower_ping_remote`, `lower_ping_steering`, a confirmed peer, and
-   per-game consent for a non-anti-cheat game first.
-3. Start steering from **Advanced → Lower the Ping!**; approve the elevation
-   prompt; run `scripts/elevated/verify-steering.ps1` and confirm adapter
-   `10.66.0.2/24`, `/32` routes metric 5, and that Stop restores routes.
+   per-game consent for a non-anti-cheat game first. Confirm the `RadialGuard`
+   service is running: without it the launcher refuses to start steering and
+   the UI must show **Needs Guard** (not Active).
+3. Start steering via the `lower_ping_steering_start` command (`unique_id`,
+   `exe_path`, 1–16 IPv4 UDP `targets`; the panel has no steering-start button
+   yet, only the feature toggle); approve the elevation prompt; run
+   `scripts/elevated/verify-steering.ps1` and confirm adapter `10.66.0.2/24`,
+   `/32` routes metric 5, and that Stop restores routes and the helper exits.
 4. Kill the relay mid-session and confirm fail-open: routes removed, traffic
    returns to the direct path, no crash.
-5. Only then test an anti-cheat-protected game with explicit per-game consent.
+5. Exit the game while steering is active and confirm its journaled routes are
+   restored automatically (game-exit watcher); then repeat once by exiting the
+   launcher while steering is active (launcher-PID watcher).
+6. Only then test an anti-cheat-protected game with explicit per-game consent.
 
 ### 3. Real game session record
 

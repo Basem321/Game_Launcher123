@@ -98,8 +98,12 @@ what it does:
 - **Wintun steering (opt-in `lower_ping_steering`):** a separate elevated
   helper (`lower-ping-helper`, `crates/steering`) that steers IPv4 UDP traffic
   through the relay, fails open to direct routing on any error, and journals
-  its `/32` host routes before applying them. `wintun.dll` (0.14.1, SHA-256
-  pinned) is Authenticode-verified at build and load time.
+  its `/32` host routes before applying them. Steering needs the `RadialGuard`
+  service running (Guard is the designed source of game UDP endpoints); without
+  it the UI shows **Needs Guard**, never Active. Routes are restored on game
+  exit, Stop, helper crash, and launcher exit. `wintun.dll` (0.14.1, SHA-256
+  pinned and verified against the official archive) is Authenticode-verified at
+  build and load time.
 - **Anti-cheat policy:** detected anti-cheat providers require explicit
   per-game consent stored in `lower_ping_remote.json`; a corrupt consent store
   fails closed for detected games. Guard treats the helper and relay as tunnel
@@ -154,6 +158,7 @@ cd Game_Launcher123
   cargo test --workspace --release
   node --test tools/test-*.mjs
   node tools/check-doc-links.mjs
+  node tools/gen-unsafe-inventory.mjs --check
   powershell -ExecutionPolicy Bypass -File .\tools\check-line-limits.ps1
   ```
 
@@ -217,6 +222,7 @@ Guard data (`config.json`, `catalog.json`, `profiles.json`, `journal.json`,
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Crates, data pipeline, invariant contracts |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture and owner decisions |
 | [`docs/EVIDENCE.md`](docs/EVIDENCE.md) | Automated evidence and owner-run measurements |
+| [`docs/UNSAFE_INVENTORY.md`](docs/UNSAFE_INVENTORY.md) | Generated list of every `unsafe` occurrence (`tools/gen-unsafe-inventory.mjs`) |
 | [`docs/LIVE_CHECKLIST.md`](docs/LIVE_CHECKLIST.md) | Owner-run checks and approval log |
 | [`docs/LOWER_PING_DESIGN.md`](docs/LOWER_PING_DESIGN.md) | Relay, remote mode, steering helper, consent |
 | [`docs/GUARD_DESIGN.md`](docs/GUARD_DESIGN.md) | Game Guard and Adaptive Bandwidth Guard v3 |

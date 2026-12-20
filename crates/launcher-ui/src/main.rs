@@ -14,6 +14,7 @@ mod command_manifest;
 mod features;
 mod first_seen;
 mod guard_commands;
+mod guard_probe;
 mod icon_commands;
 mod json_store;
 mod launch_helpers;
@@ -28,6 +29,7 @@ mod lower_ping_remote_runtime;
 mod lower_ping_remote_store;
 mod lower_ping_results;
 mod lower_ping_steering;
+mod lower_ping_steering_watch;
 mod media_commands;
 #[path = "media_dpapi.rs"]
 mod media_dpapi;

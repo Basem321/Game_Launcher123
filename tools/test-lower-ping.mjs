@@ -487,6 +487,66 @@ test("relay readiness states are driven by backend status and never invent a pin
   assert.ok(consent.includes("lpAckWarning") && consent.includes("acknowledgedProviders"));
 });
 
+test("steering shows Needs Guard instead of Active when the RadialGuard service is not running", async () => {
+  reset({
+    prefs: { lowerPingEnabled: true },
+    features: { network_path_engine: true, lower_ping_remote: true, lower_ping_steering: true },
+  });
+  const peer = { host: "relay.example.com", port: 41820, confirmed: true, fingerprint: "abc" };
+  bridgeImpl = async (name, args) => {
+    if (name === "lower_ping_remote_status") {
+      return {
+        remoteFeatureEnabled: true,
+        peer,
+        guardRunning: false,
+        steering: {
+          available: true,
+          featureEnabled: true,
+          guardRunning: false,
+          needsGuard: true,
+          reason: "Needs Guard: the RadialGuard service is not running, so steering has no game UDP endpoints to route. Direct routing stays in use.",
+        },
+        runtime: { active: true, last_probe_rtt_ms: 9.5 },
+      };
+    }
+    return defaultBridge(name, args);
+  };
+  await lowerPing.refreshLowerPingRemoteStatus();
+  assert.equal(row.dataset.state, "needs-guard");
+  assert.equal(statusEl.textContent, lowerPing.LOWER_PING_STATUS_NEEDS_GUARD);
+  assert.match(statusEl.textContent, /needs Guard/i);
+  assert.ok(!/active/i.test(statusEl.textContent), "must never claim Active while Guard is not running");
+
+  bridgeImpl = async (name, args) => {
+    if (name === "lower_ping_remote_status") {
+      return {
+        remoteFeatureEnabled: true,
+        peer,
+        guardRunning: true,
+        steering: { available: true, featureEnabled: true, guardRunning: true, needsGuard: false, reason: "ok" },
+        runtime: { active: true, last_probe_rtt_ms: 9.5 },
+      };
+    }
+    return defaultBridge(name, args);
+  };
+  await lowerPing.refreshLowerPingRemoteStatus();
+  assert.equal(row.dataset.state, "active");
+  assert.match(statusEl.textContent, /9\.5 ms/);
+
+  const relayPanel = readUi("modules/lower-ping-relay-panel.js");
+  for (const needle of ["Needs Guard", "guardRunning", "data-guard"]) {
+    assert.ok(relayPanel.includes(needle), `relay panel must include ${needle}`);
+  }
+  assert.ok(lowerPingSrc.includes("LOWER_PING_STATUS_NEEDS_GUARD"));
+  assert.ok(css.includes('.lower-ping-row[data-state="needs-guard"]'));
+  const remoteCommands = readSrc("lower_ping_remote_commands.rs");
+  assert.ok(remoteCommands.includes('"guardRunning": guard_running') && remoteCommands.includes("steering_reason("));
+  const steeringSrc = readSrc("lower_ping_steering.rs");
+  assert.ok(steeringSrc.includes("guard_service_running") && steeringSrc.includes("spawn_exit_watcher"));
+  const guardProbe = readSrc("guard_probe.rs");
+  assert.ok(guardProbe.includes("RadialGuard") && guardProbe.includes("steering_state"));
+});
+
 // --- Static UI / accessibility / placement contracts ---
 
 test("exactly one prominent accessible Lower the Ping! switch lives in the main Launcher view", () => {
