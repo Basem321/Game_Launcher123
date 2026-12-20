@@ -29,6 +29,7 @@
     "load_startup_wheel", "load_sub_wheel", "launch_game",
     "get_pinned_ids", "toggle_pin", "hide_game", "open_game_location",
     "get_play_history", "get_first_seen", "record_first_seen", "get_imported_playtime", "get_local_game_art", "get_card_artwork",
+    "get_hero_artwork", "get_local_source_art",
     "get_game_icon", "get_cached_media", "get_media_credential_status",
     "test_media_connections", "set_media_credentials",
     "search_steam_matches", "search_media_matches", "resolve_game_media",

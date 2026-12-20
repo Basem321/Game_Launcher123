@@ -812,3 +812,9 @@ body.cards-mode .hint-bar, body.cards-mode #pageBtn, body.cards-mode .surprise-b
 .lp-key { display: block; word-break: break-all; padding: 6px 8px; border-radius: 6px; background: rgba(0,0,0,0.35); font-size: 0.78rem; }
 .lp-measure-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .lp-anticheat-warning { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 170, 60, 0.5); background: rgba(255, 170, 60, 0.08); }
+
+/* Designed hero backdrop (keyless fallback when no validated wide image exists) */
+.game-backdrop.is-designed { filter: none; background-position: center; background-size: cover; }
+.game-backdrop.is-blurred { filter: blur(26px) saturate(1.15) brightness(.72); transform: scale(1.12); }
+.hero-fallback-designed { width: 100%; height: 100%; display: grid; place-items: center; border-radius: inherit; background-size: cover; background-position: center; }
+.hero-fallback-monogram { font-size: clamp(36px, 6vw, 68px); font-weight: 800; letter-spacing: .04em; color: rgba(255,255,255,.9); text-shadow: 0 6px 24px rgba(0,0,0,.45); }

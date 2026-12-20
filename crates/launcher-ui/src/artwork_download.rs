@@ -22,6 +22,7 @@
 //! No API key, token, cookie, or Authorization header is ever
 //! attached to an image request.
 
+use crate::artwork_queue::RetryKind;
 use std::io::Read;
 
 const ALLOWED_REMOTE_SUFFIXES: &[&str] = &[
@@ -100,7 +101,10 @@ pub(crate) struct RemoteResponse {
     pub body: Vec<u8>,
 }
 
-fn fetch_ureq(url: &str, max_bytes: u64) -> Option<RemoteResponse> {
+pub(crate) type ClassifiedResponse = (RemoteResponse, Option<String>);
+pub(crate) type ClassifiedFetch<'a> = dyn Fn(&str, u64) -> Option<ClassifiedResponse> + 'a;
+
+fn fetch_ureq_with_headers(url: &str, max_bytes: u64) -> Option<ClassifiedResponse> {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     let agent = AGENT.get_or_init(|| {
         ureq::AgentBuilder::new()
@@ -123,6 +127,7 @@ fn fetch_ureq(url: &str, max_bytes: u64) -> Option<RemoteResponse> {
     let status = response.status();
     let location = response.header("Location").map(str::to_owned);
     let content_type = response.header("Content-Type").map(str::to_owned);
+    let retry_after = response.header("Retry-After").map(str::to_owned);
     let mut body = Vec::new();
     if status == 200 {
         response
@@ -131,12 +136,19 @@ fn fetch_ureq(url: &str, max_bytes: u64) -> Option<RemoteResponse> {
             .read_to_end(&mut body)
             .ok()?;
     }
-    Some(RemoteResponse {
-        status,
-        location,
-        content_type,
-        body,
-    })
+    Some((
+        RemoteResponse {
+            status,
+            location,
+            content_type,
+            body,
+        },
+        retry_after,
+    ))
+}
+
+fn fetch_ureq(url: &str, max_bytes: u64) -> Option<RemoteResponse> {
+    fetch_ureq_with_headers(url, max_bytes).map(|(response, _)| response)
 }
 
 fn rejected_content_type(value: Option<&str>) -> bool {
@@ -191,6 +203,72 @@ pub(crate) fn safe_download_image(raw_url: &str) -> Option<Vec<u8>> {
         configured_proxy_host().as_deref(),
         super::super::MAX_IMAGE_BYTES,
         &fetch_ureq,
+    )
+}
+
+/// Status-aware failure for the hero/backdrop ladder: distinguishes 404,
+/// 429 (with `Retry-After`), network and invalid-image outcomes so retry
+/// policy never long-caches transient errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RemoteFailure {
+    pub kind: RetryKind,
+    pub retry_after: Option<String>,
+}
+
+fn failure(kind: RetryKind) -> RemoteFailure {
+    RemoteFailure {
+        kind,
+        retry_after: None,
+    }
+}
+
+pub(crate) fn download_validated_image_classified(
+    raw_url: &str,
+    proxy_host: Option<&str>,
+    max_bytes: u64,
+    fetch: &ClassifiedFetch,
+) -> Result<Vec<u8>, RemoteFailure> {
+    let mut current =
+        validate_remote_image_url(raw_url, proxy_host).ok_or(failure(RetryKind::Network))?;
+    for _ in 0..=MAX_REDIRECT_HOPS {
+        let Some((response, retry_after)) = fetch(current.as_str(), max_bytes) else {
+            return Err(failure(RetryKind::Network));
+        };
+        match response.status {
+            200 => {
+                if response.body.len() as u64 > max_bytes
+                    || rejected_content_type(response.content_type.as_deref())
+                    || super::super::image_extension(&response.body).is_none()
+                {
+                    return Err(failure(RetryKind::InvalidImage));
+                }
+                return Ok(response.body);
+            }
+            301 | 302 | 303 | 307 | 308 => {
+                let location = response.location.ok_or(failure(RetryKind::Network))?;
+                let next = current
+                    .join(&location)
+                    .map_err(|_| failure(RetryKind::Network))?;
+                current = validate_remote_image_url(next.as_str(), proxy_host)
+                    .ok_or(failure(RetryKind::Network))?;
+            }
+            status => {
+                return Err(RemoteFailure {
+                    kind: RetryKind::from_status(status),
+                    retry_after,
+                })
+            }
+        }
+    }
+    Err(failure(RetryKind::Network))
+}
+
+pub(crate) fn safe_download_image_classified(raw_url: &str) -> Result<Vec<u8>, RemoteFailure> {
+    download_validated_image_classified(
+        raw_url,
+        configured_proxy_host().as_deref(),
+        super::super::MAX_IMAGE_BYTES,
+        &fetch_ureq_with_headers,
     )
 }
 

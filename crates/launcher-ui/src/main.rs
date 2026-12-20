@@ -2,6 +2,11 @@
 
 mod agent_bridge;
 mod artwork_commands;
+mod artwork_dims;
+mod artwork_hero;
+mod artwork_ladder;
+mod artwork_local;
+mod artwork_queue;
 mod audio;
 mod auto_update;
 mod auto_update_verify;
@@ -26,6 +31,7 @@ mod lower_ping_steering;
 mod media_commands;
 #[path = "media_dpapi.rs"]
 mod media_dpapi;
+mod media_health;
 mod network_path_commands;
 mod network_path_routes;
 mod network_path_store;
@@ -169,6 +175,8 @@ fn main() {
             library_commands::get_imported_playtime,
             library_commands::get_local_game_art,
             artwork_commands::get_card_artwork,
+            artwork_hero::get_hero_artwork,
+            artwork_local::get_local_source_art,
             icon_commands::get_game_icon,
             media_commands::get_cached_media,
             media_commands::get_media_credential_status,

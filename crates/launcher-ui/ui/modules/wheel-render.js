@@ -1,7 +1,7 @@
 import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state, trimSessionCaches, wheelInteractionEnabled } from "./state.js";
 import { applyAccent, escapeHtml, toMediaUrl, updateCenterHub, updateStatusBar, wedgeBounds, wrapSliceLabel } from "./theme.js";
 import { formatPlaytime, formatPlaytimeCompact, lastPlayedTime } from "./collections.js";
-import { heroBackdropUrl, mediaFor, requestMedia, setBackdrop, updateHero, wheelCoverUrl } from "./hero-media.js";
+import { applyHeroBackdrop, heroBackdropUrl, mediaFor, requestMedia, setBackdrop, updateHero, wheelCoverUrl } from "./hero-media.js";
 import { renderFranchisePopouts } from "./wheel-franchise.js";
 import { itemIcon, requestGameIcon } from "./wheel_icons.js";
 
@@ -48,8 +48,9 @@ export function renderDetails(setPageFn) {
       .finally(() => state.pendingLocalArt.delete(artKey));
   }
   const localHeroPath = media.LocalHeroPath || state.localArtCache[artKey] || "";
-  // Backdrop shows only the wide Hero asset; compact covers stay in slices.
-  setBackdrop(heroBackdropUrl(media, localHeroPath));
+  // Backdrop: validated wide Hero, else designed fallback (blurred portrait,
+  // icon on accent gradient, or deterministic hue gradient).
+  applyHeroBackdrop(game, media, localHeroPath);
   const titleWords = String(game.Name || "Game").trim().split(/\s+/);
   if (titleWords.length > 1) {
     const finalWord = titleWords.pop();

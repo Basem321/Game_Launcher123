@@ -67,6 +67,8 @@ pub const APP_COMMANDS: &[&str] = &[
     "get_imported_playtime",
     "get_local_game_art",
     "get_card_artwork",
+    "get_hero_artwork",
+    "get_local_source_art",
     "get_game_icon",
     "get_cached_media",
     "get_media_credential_status",

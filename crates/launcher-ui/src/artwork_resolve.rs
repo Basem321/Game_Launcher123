@@ -19,7 +19,9 @@ mod download;
 
 #[cfg(test)]
 pub(crate) use download::validate_remote_image_url;
-pub(crate) use download::{is_remote_candidate, safe_download_image};
+pub(crate) use download::{
+    is_remote_candidate, safe_download_image, safe_download_image_classified, RemoteFailure,
+};
 
 /// URL safe for provenance storage: scheme/host/path only, no
 /// query or fragment (which may carry tokens).
@@ -178,9 +180,7 @@ fn remove_fail_record_locked(dir: &Path, stem: &str) {
     let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
 }
 
-/// Build ordered remote candidates prioritizing portrait/box covers
-/// (dedicated `cover_url`, Steam `library_600x900.jpg`, SGDB portrait
-/// grids) ahead of wide banner fallbacks (`poster_url`, Steam `header.jpg`).
+/// Ordered remote candidates: portrait/box covers (`cover_url`, Steam `library_600x900`/`capsule_616x353`, SGDB) before wide banners (`poster_url`, `header.jpg`).
 pub(crate) fn prioritized_remote_attempts(
     media: &radial_media::models::MediaResult,
     effective_app_id: &str,
@@ -197,8 +197,10 @@ pub(crate) fn prioritized_remote_attempts(
         }
         attempts.push(("Resolver", cover.to_owned()));
     }
-    if let Some(url) = super::steam_capsule_url(effective_app_id) {
-        attempts.push(("Steam", url));
+    for (_, url) in crate::artwork_ladder::steam_portrait_ladder(effective_app_id) {
+        if !url.ends_with("/header.jpg") && !attempts.iter().any(|(_, e)| e == &url) {
+            attempts.push(("Steam", url));
+        }
     }
     if let Some(url) = sgdb_grid {
         attempts.push(("SteamGridDB", url));
@@ -217,10 +219,9 @@ pub(crate) fn prioritized_remote_attempts(
     attempts
 }
 
-/// Unified resolution behind `get_card_artwork`. Precedence:
-/// local Game Groups art → resolver local files → verified
-/// artwork cache → negative-cache gate → portrait remote covers →
-/// wide banner fallbacks → guarded failure record.
+/// Unified resolution behind `get_card_artwork`: local Game Groups art →
+/// resolver local files → verified cache → negative-cache gate → portrait
+/// remote covers → wide banner fallbacks → guarded failure record.
 pub(super) fn resolve_card_artwork(
     dir: &Path,
     stem: &str,

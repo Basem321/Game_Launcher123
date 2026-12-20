@@ -1,0 +1,32 @@
+{
+  "description": "Neutral golden fixture for the keyless Steam wide hero ladder. IDs are synthetic.",
+  "appId": "900001",
+  "storeResponse": {
+    "data": {
+      "screenshots": [
+        {
+          "path_full": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900001/ss_aaa.1920x1080.jpg"
+        },
+        {
+          "path_full": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900001/ss_bbb.1920x1080.jpg"
+        },
+        {
+          "path_full": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900001/ss_ccc.1920x1080.jpg"
+        },
+        {
+          "path_full": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900001/ss_ddd.1920x1080.jpg"
+        }
+      ],
+      "background_raw": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900001/page_bg_raw.jpg"
+    }
+  },
+  "expectedLadder": [
+    "https://cdn.akamai.steamstatic.com/steam/apps/900001/library_hero.jpg",
+    "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900001/ss_aaa.1920x1080.jpg",
+    "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900001/ss_bbb.1920x1080.jpg",
+    "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900001/ss_ccc.1920x1080.jpg",
+    "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900001/page_bg_raw.jpg",
+    "https://cdn.akamai.steamstatic.com/steam/apps/900001/page_bg_generated_v6b.jpg",
+    "https://cdn.akamai.steamstatic.com/steam/apps/900001/header.jpg"
+  ]
+}

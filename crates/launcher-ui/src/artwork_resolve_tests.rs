@@ -232,7 +232,11 @@ fn prioritized_remote_attempts_prefer_portrait_covers_over_steam_header() {
     );
     assert_eq!(
         urls[1],
-        "https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg"
+        "https://cdn.akamai.steamstatic.com/steam/apps/1245620/capsule_616x353.jpg"
+    );
+    assert_eq!(
+        urls.last().copied(),
+        Some("https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg")
     );
 
     let igdb = radial_media::models::MediaResult {

@@ -63,12 +63,64 @@ launch games, and missing keys never produce errors in the core UI.
 |---|--------|---------|----------|---------|-------|
 | 1 | User/Fix Match override (`overrides.json`, resolver cache) | No | No | Cached | Always wins; never overwritten automatically |
 | 2 | Validated local cache (media cache, `artwork\` dir) | No | No | Yes | Magic-byte validated; corrupt entries are rejected and re-fetched |
-| 3 | Steam CDN capsule `library_600x900.jpg`, then `header.jpg` (verified AppID only, 480 rejected) | No | Yes (first fetch) | After caching | Public CDN, no Steam Web API key; 404 → next source |
-| 4 | Wikipedia artwork (resolver pipeline) | No | Yes (first fetch) | After caching | Keyless fallback in the media resolver |
-| 5 | SteamGridDB grids (API v2, portrait preferred) | **Optional** | Yes | After caching | Skipped silently without a key; strict title gate (edition/remaster variants and ambiguous results rejected) |
-| 6 | IGDB covers (resolver pipeline) | **Optional** | Yes | After caching | Only when Twitch/IGDB credentials are configured |
-| 7 | Executable icon (existing `get_game_icon` extraction) | No | No | Yes | Meaningful local image for any detected game |
-| 8 | Bundled deterministic fallback | No | No | Yes | Per-game hue derived from the game's stable identity + its initials; guaranteed non-empty in Cards (placeholder tile) and Wheel (label/icon slice) |
+| 3 | Steam CDN portrait ladder: `library_600x900.jpg` → `capsule_616x353.jpg` → `header.jpg` (verified AppID only, 480 rejected) | No | Yes (first fetch) | After caching | Public CDN, no Steam Web API key; 404 → next source |
+| 4 | Steam CDN wide hero ladder (backdrop): `library_hero.jpg` → first 3 `screenshots[].path_full` (keyless appdetails) → `background_raw` → `page_bg_generated_v6b.jpg` → `header.jpg` last | No | Yes (first fetch) | After caching | Every candidate validated: HTTP 200, magic bytes, dimensions (width ≥ 1280, ratio ≥ 1.3), 20 MB cap; `logo.png` is the keyless logo asset |
+| 5 | Wikipedia artwork (resolver pipeline) | No | Yes (first fetch) | After caching | Keyless fallback in the media resolver |
+| 6 | SteamGridDB grids (API v2, portrait preferred) | **Optional** | Yes | After caching | Skipped silently without a key; strict title gate (edition/remaster variants and ambiguous results rejected) |
+| 7 | IGDB covers (resolver pipeline) | **Optional** | Yes | After caching | Only when Twitch/IGDB credentials are configured |
+| 8 | Non-Steam local art: Xbox `MicrosoftGame.Config` splash/logo assets and `.url` shortcut `IconFile` | No | No | Yes | Paths must stay inside the game's own directory with a raster extension |
+| 9 | Executable icon (existing `get_game_icon` extraction) | No | No | Yes | Meaningful local image for any detected game |
+| 10 | Designed backdrop / bundled deterministic fallback | No | No | Yes | Wide backdrop: blurred portrait, icon/logo on an accent gradient, or initials on a deterministic hue gradient derived from the game's stable identity. Cards/Wheel: per-game hue + initials; guaranteed non-empty |
+
+## Wide hero backdrop ladder
+
+The keyless wide backdrop is cached under `artwork\hero\<stem>.<ext>` with a
+query-stripped provenance sidecar (`<stem>.json`). The Steam store appdetails
+call is keyless (`store.steampowered.com/api/appdetails?...&filters=screenshots,basic`)
+and only HTTPS asset URLs on Steam CDN hosts are accepted from its JSON.
+Every image is downloaded anonymously through the same allowlisted, redirect-
+revalidated, size-capped (20 MB) and magic-byte-checked path as card art, then
+dimension-validated (width ≥ 1280 and aspect ratio ≥ 1.3; 4:3 or wider). If no
+candidate passes, the backend records a retry and the UI shows the designed
+backdrop — never a stretched narrow image.
+
+## Designed backdrop
+
+When no validated wide image exists, the UI never shows a bare "No game
+artwork available" message while any asset exists:
+
+1. **Blurred portrait** — the cover/poster fills the backdrop blurred and
+   darkened (`hero-backdrop.js`, `.game-backdrop.is-blurred`).
+2. **Icon on accent gradient** — the game icon/logo sits on a radial accent
+   plus deterministic-hue gradient.
+3. **Deterministic hue gradient** — game initials on a hue derived from the
+   stable identity (same game always gets the same hue, online or offline).
+
+## Pacing and retry policy
+
+- A spacing limiter (minimum interval between hero downloads) prevents bursts.
+- Transient failures (HTTP 429, 5xx, network errors, invalid payloads) back
+  off **2 → 5 → 15 minutes, capped at 1 hour**. `Retry-After` (delta seconds
+  or HTTP date) is honored and capped at 1 hour.
+- **429 and network errors never get the 24-hour cache.** Only a definitive
+  404/410 (every ladder candidate missing) may be remembered for 24 hours.
+- During backoff no network request is made for that game. An offline first
+  run records a short (2-minute) backoff and paints the designed backdrop
+  immediately; nothing blocks discovery, browsing, or launching.
+- Retry state is stored per game in `artwork\hero\<stem>.retry.json`
+  (`attempts`, `nextAtMs`, `kind`, `longCache`); a successful fetch clears it.
+
+## Media health
+
+- `launcher-ui.exe --media-health` prints a read-only JSON summary: library
+  size, cached card/hero counts, card fail records, pending hero retries with
+  their kind/attempts, configured-provider **booleans** (never key values or
+  secret-bearing URLs), the ladder order, and the retry policy.
+- `scripts\user\media-health.ps1` wraps the flag, prints a human summary and
+  can write the JSON with `-OutFile`.
+- `tests/fixtures/media/steam_ladder_golden.json` pins the ladder order and
+  `tests/fixtures/media/steam_404_100_games.json` pins 100 synthetic
+  404 games for the retry-policy test (no real titles or AppIDs).
 
 Failed sources fall through to the next one. Successful downloads
 are size-capped (20 MB), magic-byte validated, and written
@@ -131,6 +183,11 @@ runs exactly the same.
 - FolderScan/manual games without a Steam AppID and without
   configured keys rely on Wikipedia, the exe icon, or the bundled
   fallback — by design, never on a look-alike title match.
-- The wheel's hero backdrop requires wide art; games with only
-  portrait/icon art show the dark fallback backdrop (by design,
-  to avoid stretching narrow art).
+- The wheel's hero backdrop requires wide art; when a game has no validated
+  wide asset (only portrait/icon art), the designed backdrop (blurred
+  portrait, icon on accent gradient, or deterministic hue gradient) is shown
+  instead of stretching narrow art.
+- The Steam store appdetails call used for `screenshots[].path_full` /
+  `background_raw` is best-effort and keyless; if it fails (offline, rate
+  limited, region blocked), the ladder falls back to the CDN-only candidates
+  (`library_hero.jpg`, `page_bg_generated_v6b.jpg`, `header.jpg`).

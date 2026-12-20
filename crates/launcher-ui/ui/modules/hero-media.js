@@ -1,6 +1,7 @@
 import { displayedDetailsGame, dom, invoke, state } from "./state.js";
 import { escapeHtml, toMediaUrl } from "./theme.js";
 import { refreshAutoCollections } from "./collections.js";
+import { backdropPlan, designedBackdropCss, heroFallbackModel } from "./hero-backdrop.js";
 
 export function mediaFor(game) {
   const entry = state.mediaCache[game.UniqueId] || state.mediaCache[game.Name] || {};
@@ -61,6 +62,10 @@ export function setBackdrop(value) {
   const layerA = document.getElementById("gameBackdropA");
   const layerB = document.getElementById("gameBackdropB");
   if (!url) {
+    layerA.className = "game-backdrop";
+    layerB.className = "game-backdrop";
+    layerA.style.backgroundImage = "";
+    layerB.style.backgroundImage = "";
     layerA.style.opacity = "0";
     layerB.style.opacity = "0";
     return;
@@ -75,6 +80,8 @@ export function setBackdrop(value) {
   const fail = () => {
     if (request !== state.backdropRequest) return;
     state.currentBackdropUrl = "";
+    layerA.className = "game-backdrop";
+    layerB.className = "game-backdrop";
     layerA.style.opacity = "0";
     layerB.style.opacity = "0";
   };
@@ -90,6 +97,7 @@ export function setBackdrop(value) {
     const front = state.activeBackdrop === "A" ? layerA : layerB;
     const next = state.activeBackdrop === "A" ? "B" : "A";
     const nextElement = next === "A" ? layerA : layerB;
+    nextElement.className = "game-backdrop";
     const escaped = candidate.replace(/[\\"\n\r]/g, (ch) => `\\${ch}`);
     nextElement.style.backgroundImage = `linear-gradient(90deg, rgba(7,8,11,0.05), rgba(7,8,11,0.34)), url("${escaped}")`;
     nextElement.style.opacity = "0.92";
@@ -111,6 +119,72 @@ export function setBackdrop(value) {
   tryCandidate(0);
 }
 
+const heroArtCache = new Map();
+const pendingHeroArt = new Set();
+
+function currentAccent() {
+  return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#E11D48";
+}
+
+/// Designed backdrop (no validated wide image): blurred portrait, icon on an
+/// accent gradient, or initials on a deterministic hue gradient.
+export function showDesignedBackdrop(plan) {
+  const layerA = document.getElementById("gameBackdropA");
+  const layerB = document.getElementById("gameBackdropB");
+  if (!layerA || !layerB) return;
+  state.backdropRequest += 1;
+  state.currentBackdropUrl = `designed:${plan.kind}:${plan.hue}`;
+  state.activeBackdrop = "A";
+  layerB.className = "game-backdrop";
+  layerB.style.backgroundImage = "";
+  layerB.style.opacity = "0";
+  layerA.className = `game-backdrop is-designed${plan.kind === "blurred-portrait" ? " is-blurred" : ""}`;
+  layerA.style.backgroundImage = designedBackdropCss(plan);
+  layerA.style.opacity = plan.kind === "blurred-portrait" ? "0.85" : "0.95";
+}
+
+/// Asks the backend for a validated keyless wide hero (Steam asset ladder for
+/// Steam AppIDs, Xbox/.url local art otherwise) and upgrades the backdrop when
+/// one arrives. Failures are silent: the designed backdrop stays visible.
+export function requestHeroArtwork(game, media, localHeroPath = "") {
+  if (!game || localHeroPath) return;
+  const key = `${game.UniqueId || game.Name}:${game.SteamAppId || media?.AppId || ""}`;
+  if (heroArtCache.has(key)) {
+    setBackdrop(heroArtCache.get(key));
+    return;
+  }
+  if (pendingHeroArt.has(key)) return;
+  pendingHeroArt.add(key);
+  const steamAppId = String(game.SteamAppId || media?.AppId || "").trim();
+  const sourcePath = String(game.ExePath || game.LaunchTarget || "").trim();
+  let request;
+  if (steamAppId) {
+    request = invoke("get_hero_artwork", { uniqueId: game.UniqueId || "", name: game.Name || "", steamAppId });
+  } else if (sourcePath) {
+    request = invoke("get_local_source_art", { path: sourcePath });
+  } else {
+    pendingHeroArt.delete(key);
+    return;
+  }
+  request.then((path) => {
+    if (!path) return;
+    heroArtCache.set(key, path);
+    if (displayedDetailsGame()?.UniqueId === game.UniqueId) setBackdrop(path);
+  }).catch(() => {}).finally(() => pendingHeroArt.delete(key));
+}
+
+/// Single backdrop entry point for the details view.
+export function applyHeroBackdrop(game, media, localHeroPath = "") {
+  if (!game) {
+    setBackdrop("");
+    return;
+  }
+  const wide = heroBackdropUrl(media, localHeroPath);
+  if (wide) setBackdrop(wide);
+  else showDesignedBackdrop(backdropPlan(game, media, { localHeroPath, accent: currentAccent() }));
+  requestHeroArtwork(game, media, localHeroPath);
+}
+
 export function safeVideoUrl(value, videoType) {
   const raw = String(value || "").trim();
   if (!raw) return "";
@@ -130,21 +204,28 @@ export function updateHero(game, media) {
   }
   const image = media.HeroUrl || media.PosterUrl || media.CoverUrl || media.LocalHeroPath || "";
   const hasVideo = !!(media.VideoUrl || (media.VideoIds || []).length);
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
   const icon = !image && !hasVideo ? itemIcon(game) : "";
   if (image || hasVideo) {
     heroFallback.textContent = "";
+    heroFallback.innerHTML = "";
     heroFallback.style.display = "none";
-  } else if (icon) {
-    heroFallback.innerHTML = `<img src="${escapeHtml(icon)}" alt="" style="width:64px;height:64px;object-fit:contain;border-radius:14px;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))" />`;
-    heroFallback.style.display = "grid";
   } else {
-    heroFallback.textContent = "No game artwork available";
+    // Designed fallback: icon on an accent/hue gradient, else initials on a
+    // deterministic hue gradient. Never a bare "no artwork" message while a
+    // cover, logo, or icon exists.
+    const model = heroFallbackModel(game, media, { accent, icon });
+    if (model.kind === "icon") {
+      heroFallback.innerHTML = `<div class="hero-fallback-designed" style="background:${escapeHtml(model.background)}"><img src="${escapeHtml(toMediaUrl(model.icon))}" alt="" style="width:72px;height:72px;object-fit:contain;border-radius:16px;filter:drop-shadow(0 8px 20px rgba(0,0,0,.55))" /></div>`;
+    } else {
+      heroFallback.innerHTML = `<div class="hero-fallback-designed" style="background:${escapeHtml(model.background)}"><span class="hero-fallback-monogram">${escapeHtml(model.initials)}</span></div>`;
+    }
     heroFallback.style.display = "grid";
   }
   window.RadialBridge.updateHero({
     title: game.Name || "Game",
     // BUG-113: hero reads data.accent — actually send the live accent var.
-    accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
+    accent,
     genre: media.Genre || "",
     desc: media.Description || "",
     posterUrl: toMediaUrl(image),

@@ -1,7 +1,6 @@
 //! Early-exit CLI flags mirroring the established CLI surface:
-//! `--install` / `--uninstall` (Explorer "Open Radial Menu" keys),
-//! `--help`, `--version`, `--generate`, and `--media-report`.
-//! All registry writes are HKCU-only, exactly like the established shell integration.
+//! `--install`/`--uninstall` (HKCU Explorer keys), `--help`, `--version`,
+//! `--generate`, `--self-test`, `--media-health`, and `--lower-ping-ab`.
 use std::path::Path;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::HWND;
@@ -12,14 +11,14 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
 const MENU_TEXT: &str = "Open Radial Menu";
 const USAGE: &str = "Radial Launcher\n\n\
-Usage: RadialLauncher [--open <folder-or-file> | <folder-or-file>] [--rescan] [--install] [--uninstall] [--generate] [--help] [--version]\n\n\
+Usage: RadialLauncher [--open <folder-or-file> | <folder-or-file>] [--rescan] [--install] [--uninstall] [--generate] [--media-health] [--self-test] [--help] [--version]\n\n\
 --open <target>   Open the radial wheel for a folder, file, shortcut, or radial.json group\n\
 --rescan          Rescan installed games (the Rust build rescans on every start)\n\
 --install         Add \"Open Radial Menu\" to the Explorer right-click menu (current user)\n\
 --uninstall       Remove the Explorer right-click menu entries\n\
 --generate        Rescan games, rewrite library.json, and exit\n\
---help            Show this help\n\
---version         Show the version";
+--media-health    Print a read-only JSON media/artwork/retry health summary\n\
+--help / --version  Show this help or the version";
 
 /// Explorer shell keys and their `--open` command templates, matching the
 /// established shell integration byte-for-byte at the value level.
@@ -46,11 +45,9 @@ pub fn handle_early_flags(args: &[String]) -> Option<i32> {
     let has = |flag: &str| args.iter().any(|a| a.eq_ignore_ascii_case(flag));
 
     if has("--self-test") {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&crate::self_test::self_test_json())
-                .unwrap_or_else(|_| "{\"ok\":false}".into())
-        );
+        let json = serde_json::to_string_pretty(&crate::self_test::self_test_json())
+            .unwrap_or_else(|_| "{\"ok\":false}".into());
+        println!("{json}");
         return Some(0);
     }
     if has("--install") {
@@ -158,13 +155,16 @@ pub fn handle_early_flags(args: &[String]) -> Option<i32> {
             }
         };
     }
-    if has("--media-report") {
-        // Deliberately dropped diagnostic CLI (see docs/PARITY_REPORT.md).
-        message_box(
-            "The --media-report diagnostic command is not available in the Rust build.\nPer-game media diagnostics are written to logs\\media_lookup.log in the launcher data folder.",
-            "Radial Launcher",
-            false,
+    if has("--media-health") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&crate::media_health::health_json())
+                .unwrap_or_else(|_| "{\"ok\":false}".into())
         );
+        return Some(0);
+    }
+    if has("--media-report") {
+        message_box("The --media-report diagnostic command is not available in the Rust build.\nPer-game media diagnostics are written to logs\\media_lookup.log in the launcher data folder. Use --media-health for a JSON artwork/retry summary.", "Radial Launcher", false);
         return Some(0);
     }
     None
