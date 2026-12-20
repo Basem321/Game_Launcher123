@@ -263,6 +263,6 @@ mod tests {
         if cfg!(windows) {
             assert!(can_start_steering(true, &features, true, true).is_ok());
         }
-        assert!(features.lower_ping_steering == false || cfg!(windows));
+        assert!(!features.lower_ping_steering || cfg!(windows));
     }
 }

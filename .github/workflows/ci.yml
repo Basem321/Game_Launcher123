@@ -41,6 +41,17 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Workspace tests (release)
         run: cargo test --workspace --release
+      - name: Build launcher binary for self-test
+        run: cargo build --release -p launcher-ui --bin launcher-ui
+      - name: Launcher self-test JSON (WebView2 smoke, no message box)
+        shell: pwsh
+        run: |
+          $out = & .\target\release\launcher-ui.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw "self-test exited $LASTEXITCODE" }
+          $json = $out | ConvertFrom-Json
+          if (-not $json.ok) { throw "self-test returned ok=false" }
+          if ($json.libraryRewritten) { throw "self-test must not rewrite library.json" }
+          Write-Host "self-test ok: version=$($json.version) webview2=$($json.webview2Present) commands=$($json.commands)"
       - name: JavaScript contract tests
         run: node --test tools/test-*.mjs
       - name: Source line limits

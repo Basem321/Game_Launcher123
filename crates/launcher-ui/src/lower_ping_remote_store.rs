@@ -275,7 +275,7 @@ pub fn client_public_only_in(data_dir: &Path) -> Result<Option<(String, String)>
         fingerprint(&identity.public_key()),
     )))
 }
-
+#[cfg(test)]
 pub fn set_consent_in(
     data_dir: &Path,
     key: &str,

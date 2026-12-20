@@ -2,7 +2,6 @@
 //! `--install` / `--uninstall` (Explorer "Open Radial Menu" keys),
 //! `--help`, `--version`, `--generate`, and `--media-report`.
 //! All registry writes are HKCU-only, exactly like the established shell integration.
-
 use std::path::Path;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::HWND;
@@ -11,7 +10,6 @@ use windows::Win32::System::Registry::{
     KEY_WRITE, REG_CREATE_KEY_DISPOSITION, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
-
 const MENU_TEXT: &str = "Open Radial Menu";
 const USAGE: &str = "Radial Launcher\n\n\
 Usage: RadialLauncher [--open <folder-or-file> | <folder-or-file>] [--rescan] [--install] [--uninstall] [--generate] [--help] [--version]\n\n\
@@ -47,6 +45,14 @@ fn shell_entries(exe: &Path) -> Vec<(&'static str, String)> {
 pub fn handle_early_flags(args: &[String]) -> Option<i32> {
     let has = |flag: &str| args.iter().any(|a| a.eq_ignore_ascii_case(flag));
 
+    if has("--self-test") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&crate::self_test::self_test_json())
+                .unwrap_or_else(|_| "{\"ok\":false}".into())
+        );
+        return Some(0);
+    }
     if has("--install") {
         match std::env::current_exe()
             .map_err(|e| e.to_string())

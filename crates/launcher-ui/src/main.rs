@@ -3,6 +3,8 @@
 mod agent_bridge;
 mod artwork_commands;
 mod audio;
+mod auto_update;
+mod auto_update_verify;
 mod command_manifest;
 mod features;
 mod first_seen;
@@ -29,6 +31,7 @@ mod network_path_routes;
 mod network_path_store;
 mod p8_features;
 mod playtime;
+mod self_test;
 mod settings_commands;
 mod settings_fields;
 mod settings_tx;
@@ -140,6 +143,10 @@ fn main() {
             lower_ping_steering::lower_ping_steering_status,
             lower_ping_steering::lower_ping_steering_start,
             lower_ping_steering::lower_ping_steering_stop,
+            auto_update::auto_update_status,
+            auto_update::auto_update_check_now,
+            auto_update::auto_update_stage_update,
+            auto_update::auto_update_rollback,
             settings_commands::get_ui_theme,
             settings_commands::get_accent_for_game,
             settings_commands::search_games,

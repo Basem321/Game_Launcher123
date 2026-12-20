@@ -207,10 +207,6 @@ pub fn guard_refusal_for_exe(exe_hint: &str) -> Result<(), String> {
     consent_refusal_for_exe_in(&crate::launcher_settings::data_dir(), exe_hint)
 }
 
-pub fn lower_ping_refusal_for_exe(exe_hint: &str) -> Result<(), String> {
-    consent_refusal_for_exe_in(&crate::launcher_settings::data_dir(), exe_hint)
-}
-
 #[cfg(test)]
 #[path = "lower_ping_consent_tests.rs"]
 mod tests;

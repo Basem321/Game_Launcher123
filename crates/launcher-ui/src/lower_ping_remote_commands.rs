@@ -9,9 +9,7 @@ use crate::launcher_settings::{data_dir, LauncherSettings};
 use crate::lower_ping_consent::{self, GameConsentStatus};
 use crate::lower_ping_remote_store as store;
 use crate::lower_ping_results;
-use radial_network_path::remote::{
-    measure_direct_vs_relay, MeasureConfig, RelayLink, RemoteClient,
-};
+use radial_network_path::remote::{measure_direct_vs_relay, MeasureConfig, RelayLink};
 use serde_json::{json, Value};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::Duration;
@@ -171,43 +169,9 @@ pub async fn lower_ping_remote_identity() -> Result<Value, String> {
     .await
 }
 
-fn connect_and_probe() -> Result<(RelayLink, Value), String> {
-    let dir = data_dir();
-    let (link, identity) = {
-        let _guard = crate::settings_tx::lock_settings_transaction()?;
-        let features = FeaturesConfig::load_from(&FeaturesConfig::default_path());
-        ensure_remote(&features)?;
-        let (link, _peer) = confirmed_peer(&dir)?;
-        let identity = store::load_or_create_client_identity_in(&dir)?;
-        (link, identity)
-    };
-    let relay_addr = resolve(&link.host, link.port)?;
-    let mut client = RemoteClient::connect(
-        identity,
-        link.server_public_key,
-        relay_addr,
-        Duration::from_secs(2),
-    )
-    .map_err(|error| format!("relay handshake failed: {error}"))?;
-    let rtt = client
-        .probe(Duration::from_secs(1))
-        .map_err(|error| format!("authenticated relay probe failed: {error}"))?;
-    client.close();
-    Ok((
-        link.clone(),
-        json!({
-            "ok": true,
-            "relayHost": link.host,
-            "relayPort": link.port,
-            "probe_rtt_ms": rtt,
-            "note": "Authenticated handshake and encrypted echo succeeded. This does not route game traffic or claim lower ping.",
-        }),
-    ))
-}
-
 #[tauri::command]
 pub async fn lower_ping_remote_test_connection() -> Result<Value, String> {
-    blocking(|| connect_and_probe().map(|(_, value)| value)).await
+    blocking(crate::lower_ping_remote_runtime::start_reference_remote_activation_sync).await
 }
 
 pub(crate) fn measure_sync(

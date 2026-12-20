@@ -6,6 +6,7 @@ members = [
     "crates/network-path",
     "crates/relay",
     "crates/steering",
+    "crates/release-sign",
     "crates/ipc",
     "crates/guard-service",
     "crates/guard-cli",

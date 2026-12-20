@@ -67,6 +67,8 @@ pub(crate) fn start_reference_remote_activation_sync() -> Result<Value, String> 
         let identity = store::load_or_create_client_identity_in(&dir)?;
         (link, identity)
     };
+    let relay_host = link.host.clone();
+    let relay_port = link.port;
     let address = resolve(&link.host, link.port)?;
     let result = RemoteClient::connect(
         identity,
@@ -89,9 +91,14 @@ pub(crate) fn start_reference_remote_activation_sync() -> Result<Value, String> 
                 last_error: None,
             };
             Ok(json!({
+                "ok": true,
                 "active": true,
+                "relayHost": relay_host,
+                "relayPort": relay_port,
                 "probe_rtt_ms": rtt_ms,
-                "note": ACTIVATION_NOTE,
+                "note": format!(
+                    "{ACTIVATION_NOTE} Authenticated handshake and encrypted echo succeeded; this does not route game traffic or claim lower ping."
+                ),
             }))
         }
         Err(error) => {
