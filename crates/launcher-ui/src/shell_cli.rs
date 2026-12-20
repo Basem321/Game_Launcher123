@@ -110,6 +110,48 @@ pub fn handle_early_flags(args: &[String]) -> Option<i32> {
             }
         };
     }
+    if let Some(index) = args
+        .iter()
+        .position(|a| a.eq_ignore_ascii_case("--lower-ping-ab"))
+    {
+        let Some(target) = args.get(index + 1) else {
+            println!("{{\"ok\":false,\"error\":\"missing target host:port\"}}");
+            return Some(2);
+        };
+        let (host, port) = match target.rsplit_once(':') {
+            Some((host, port)) => match port.parse::<u16>() {
+                Ok(port) if !host.trim().is_empty() && port != 0 => (host.trim().to_owned(), port),
+                _ => {
+                    println!(
+                        "{{\"ok\":false,\"error\":\"target must be host:port with port 1-65535\"}}"
+                    );
+                    return Some(2);
+                }
+            },
+            None => {
+                println!("{{\"ok\":false,\"error\":\"target must be host:port\"}}");
+                return Some(2);
+            }
+        };
+        let samples = args
+            .iter()
+            .position(|a| a.eq_ignore_ascii_case("--samples"))
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| v.parse::<usize>().ok());
+        return match crate::lower_ping_remote_commands::measure_sync(host, port, samples) {
+            Ok(value) => {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into())
+                );
+                Some(0)
+            }
+            Err(error) => {
+                println!("{}", serde_json::json!({"ok": false, "error": error}));
+                Some(1)
+            }
+        };
+    }
     if has("--media-report") {
         // Deliberately dropped diagnostic CLI (see docs/PARITY_REPORT.md).
         message_box(

@@ -54,6 +54,8 @@ Source: "{#StageDir}\launcher-ui.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags:
 Source: "{#StageDir}\guard-service.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags: ignoreversion
 Source: "{#StageDir}\guard-cli.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags: ignoreversion
 Source: "{#StageDir}\guard-agent.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags: ignoreversion
+Source: "{#StageDir}\lower-ping-helper.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags: ignoreversion
+Source: "{#StageDir}\wintun.dll"; DestDir: "{tmp}\RadialGuardStage"; Flags: ignoreversion
 Source: "install.ps1"; DestDir: "{tmp}\RadialGuardStage"; DestName: "RadialGuard.Install.ps1"; Flags: ignoreversion
 Source: "uninstall.ps1"; DestDir: "{app}"; DestName: "RadialGuard.Uninstall.ps1"; Flags: ignoreversion
 

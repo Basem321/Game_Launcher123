@@ -54,6 +54,15 @@ pub struct FeaturesConfig {
     pub cinematic_mode: bool,
     pub settings_export_import: bool,
     pub network_path_engine: bool,
+    /// Opt-in for the authenticated remote relay handshake/measurement
+    /// features (import link, confirm fingerprint, test, A/B measurement).
+    /// Default off; never enabled automatically by the main switch.
+    pub lower_ping_remote: bool,
+    /// Opt-in for Wintun IPv4 UDP traffic steering through the elevated
+    /// `lower-ping-helper` (bundled signed Wintun DLL). Default off; the
+    /// helper is only started on demand and removes its owned routes on
+    /// stop, crash recovery, or fail-open.
+    pub lower_ping_steering: bool,
     #[serde(default = "default_true")]
     pub guard_controls: bool,
     pub global_hotkey: Option<String>,
@@ -75,6 +84,8 @@ impl Default for FeaturesConfig {
             cinematic_mode: false,
             settings_export_import: false,
             network_path_engine: false,
+            lower_ping_remote: false,
+            lower_ping_steering: false,
             guard_controls: true,
             global_hotkey: None,
         }
@@ -161,6 +172,8 @@ mod tests {
             !cfg.network_path_engine,
             "opt-in: explicit Network Path controls"
         );
+        assert!(!cfg.lower_ping_remote, "opt-in: remote relay features");
+        assert!(!cfg.lower_ping_steering, "opt-in: steering reserved");
         assert!(cfg.guard_controls, "owner-approved default-on (2026-12-14)");
         assert!(cfg.global_hotkey.is_none());
 

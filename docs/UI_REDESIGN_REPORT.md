@@ -223,3 +223,38 @@ base hub from the Launcher pill.
   wiring only and are not claimed as runtime tests.
 - **Installer:** Inno Setup unavailable on this machine — `Setup.exe`
   build/install remains **BLOCKED** (staging evidence only, as before).
+
+## 12. Primary navigation restoration (2026-12-19)
+
+The historical top-bar pills described in §1/§10 (Launcher, Collections,
+Gaming Wrapped, Guard, Dry-Run, Telemetry) are superseded by the current
+two-destination primary navigation. Guard/Network Path controls remain inside
+the collapsed-by-default **Advanced** dialog.
+
+- **Structure:** centered `<nav class="primary-nav" aria-label="Primary navigation">`
+  with exactly two `.primary-nav-link` buttons — **Library** (`library` icon,
+  active by default) and **Gaming Wrapped** (`activity` icon). It uses a
+  distinct class/attribute contract from Advanced's `.nav-tab`/`data-tab`
+  tabs; no global `.nav-tab` selector is shared with primary navigation.
+- **Library:** calls the existing `returnToBaseWheel()` to unwind nested wheel
+  history and restore the base hub without changing the Wheel/Cards
+  preference, selection, pins, filters, artwork caches, or settings.
+- **Gaming Wrapped:** calls the existing `openWrapped()` implementation from
+  `ui/modules/navigation.js` — same `get_play_history`/`get_imported_playtime`
+  data, 12-item ordering, and synthetic-wheel behavior. No separate analytics
+  dashboard or fabricated statistics were added. The empty-data message is
+  preserved; repeated clicks are idempotent and a request sequence prevents
+  stale async responses from replacing a newer context.
+- **Active-state sync:** `ui/modules/primary-navigation.js` derives the active
+  destination from `state.activeWheel` (only the synthetic `Gaming Wrapped`
+  wheel activates Wrapped; Library, Cards, Random, and Timeline stay Library)
+  and resynchronizes after clicks, `W`, Backspace/Escape, and back/hub
+  navigation. Exactly one button is `.active` and carries
+  `aria-current="page"`.
+- **Responsive:** three-column topbar grid (`minmax(0,1fr) auto minmax(0,1fr)`)
+  keeps the 52 px pill centered on desktop; ≤1240 px uses 42 px buttons; ≤980 px
+  hides labels (icons 18 px, `aria-label`/`title` retained); ≤760 px keeps the
+  sticky 68 px header with 38 px icon buttons and hides Advanced's visible
+  label while retaining its accessible name; ≤600 px uses auto side columns so
+  the brand, navigation, and window controls never overlap. No new global
+  palette or accent color was introduced.

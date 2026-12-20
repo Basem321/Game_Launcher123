@@ -72,12 +72,26 @@ impl RelayProfile {
         Ok(())
     }
 
+    /// Non-loopback peers are activation-eligible now that remote relay
+    /// traffic requires an authenticated X25519 handshake. Unicast endpoints
+    /// with valid ports only; unspecified/multicast/broadcast are rejected.
     pub fn validate_activation(&self) -> Result<()> {
-        if self.paths.iter().all(|path| path.peer.ip().is_loopback()) {
-            Ok(())
-        } else {
-            Err(EngineError::remote_disabled())
+        if self.paths.is_empty() {
+            return Err(EngineError::invalid("relay profile has no paths"));
         }
+        for path in &self.paths {
+            let peer = path.peer;
+            if peer.port() == 0
+                || peer.ip().is_unspecified()
+                || peer.ip().is_multicast()
+                || matches!(peer.ip(), std::net::IpAddr::V4(v4) if v4.is_broadcast())
+            {
+                return Err(EngineError::invalid(
+                    "relay peer must be a specified unicast endpoint with a valid port",
+                ));
+            }
+        }
+        Ok(())
     }
 }
 

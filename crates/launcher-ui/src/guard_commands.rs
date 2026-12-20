@@ -62,6 +62,7 @@ fn exe_basename(raw: &str) -> Result<String, String> {
 pub async fn guard_start(exe_hint: String, profile: String) -> Result<Response, String> {
     ensure_guard_controls(guard_controls_enabled())?;
     let exe_hint = exe_basename(&exe_hint)?;
+    crate::lower_ping_consent::guard_refusal_for_exe(&exe_hint)?;
     run_blocking(move || send_to_agent(Request::GameStarted { exe_hint, profile })).await
 }
 

@@ -106,12 +106,10 @@ fn remote_custom_definition_is_allowed_but_activation_is_unavailable() {
     fs::write(&config, initial.to_json_pretty().unwrap()).unwrap();
     let validation = validate_profile_in(&config, &secrets, &custom_profile("relay-a")).unwrap();
     assert!(validation.valid, "{:?}", validation.errors);
-    assert!(!validation.activation_available);
-    assert!(validation
-        .activation_error
-        .as_deref()
-        .unwrap_or("")
-        .contains("RemoteModeDisabled"));
+    // Remote relay peers are activation-eligible through the authenticated
+    // handshake; only malformed endpoints are rejected.
+    assert!(validation.activation_available);
+    assert!(validation.activation_error.is_none());
     assert!(!validation.secret_configured);
     let _ = fs::remove_dir_all(&dir);
 }

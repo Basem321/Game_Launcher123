@@ -52,7 +52,20 @@ flowchart TD
   diagnostics (it does not route game traffic or guarantee lower ping). Guard
   and Network Path panels plus technical opt-ins live in a collapsed-by-default
   **Advanced** dialog (`ui/modules/advanced.js`), so the app stays usable
-  without it. Both ON and OFF go through the transactional
+  without it. The top bar's centered primary navigation has exactly two
+  user-facing destinations — **Library** and **Gaming Wrapped** — implemented
+  in `ui/modules/primary-navigation.js` with `.primary-nav`/`.primary-nav-link`
+  (separate from the Advanced dialog's `.nav-tab` tabs so technical sections
+  never share active state). Library returns to the hub via the existing
+  `returnToBaseWheel()` history unwind; Gaming Wrapped calls the existing
+  `openWrapped()` synthetic-wheel path (`get_play_history` /
+  `get_imported_playtime`) with in-flight dedupe and stale-request guards.
+  Active state is derived from `state.activeWheel` and resynchronized after
+  clicks, `W`, Backspace/Escape, and back/hub navigation; only the synthetic
+  `Gaming Wrapped` wheel activates Wrapped, while ordinary collections,
+  Random, and Timeline remain Library. The layout is a three-column topbar
+  grid that keeps the pill centered on desktop and compacts to icon-only
+  controls (labels retained as `aria-label`/`title`) at narrower widths. Both ON and OFF go through the transactional
   `set_lower_ping_enabled` command (`lower_ping_commands.rs`), which persists
   `LowerPingEnabled` in `settings.json`, opts into `network_path_engine` on ON
   (rolling back and verifying `LowerPingEnabled` if the second write fails),

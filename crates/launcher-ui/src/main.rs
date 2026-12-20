@@ -15,6 +15,12 @@ mod launcher_settings;
 mod legacy_theme;
 mod library_commands;
 mod lower_ping_commands;
+mod lower_ping_consent;
+mod lower_ping_remote_commands;
+mod lower_ping_remote_runtime;
+mod lower_ping_remote_store;
+mod lower_ping_results;
+mod lower_ping_steering;
 mod media_commands;
 #[path = "media_dpapi.rs"]
 mod media_dpapi;
@@ -122,6 +128,18 @@ fn main() {
             settings_commands::get_launcher_settings,
             settings_commands::set_launcher_settings,
             lower_ping_commands::set_lower_ping_enabled,
+            lower_ping_remote_commands::lower_ping_remote_status,
+            lower_ping_remote_commands::lower_ping_remote_import_link,
+            lower_ping_remote_commands::lower_ping_remote_confirm_peer,
+            lower_ping_remote_commands::lower_ping_remote_remove_peer,
+            lower_ping_remote_commands::lower_ping_remote_identity,
+            lower_ping_remote_commands::lower_ping_remote_test_connection,
+            lower_ping_remote_commands::lower_ping_remote_measure,
+            lower_ping_remote_commands::lower_ping_anti_cheat_status,
+            lower_ping_remote_commands::lower_ping_set_game_consent,
+            lower_ping_steering::lower_ping_steering_status,
+            lower_ping_steering::lower_ping_steering_start,
+            lower_ping_steering::lower_ping_steering_stop,
             settings_commands::get_ui_theme,
             settings_commands::get_accent_for_game,
             settings_commands::search_games,

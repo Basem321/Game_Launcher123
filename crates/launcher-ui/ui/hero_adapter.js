@@ -15,7 +15,13 @@
     null;
   const ALLOWED_COMMANDS = new Set([
     "get_features", "set_features", "get_launcher_settings",
-    "set_launcher_settings", "set_lower_ping_enabled", "get_ui_theme", "get_accent_for_game",
+    "set_launcher_settings", "set_lower_ping_enabled",
+    "lower_ping_remote_status", "lower_ping_remote_import_link",
+    "lower_ping_remote_confirm_peer", "lower_ping_remote_remove_peer",
+    "lower_ping_remote_identity", "lower_ping_remote_test_connection",
+    "lower_ping_remote_measure", "lower_ping_anti_cheat_status",
+    "lower_ping_set_game_consent", "lower_ping_steering_status",
+    "lower_ping_steering_start", "lower_ping_steering_stop", "get_ui_theme", "get_accent_for_game",
     "search_games", "get_theme_override", "export_settings",
     "import_settings", "poll_gamepad", "discover_games", "get_cached_games",
     "load_startup_wheel", "load_sub_wheel", "launch_game",

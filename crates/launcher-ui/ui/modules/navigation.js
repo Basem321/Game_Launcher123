@@ -8,6 +8,7 @@ import { openGamble as openGambleImpl, openTimeline as openTimelineImpl, openWra
 import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
 import { setButtonContent } from "./icons.js";
 import { bumpOrbitArrow } from "./orbit-arrow.js";
+import { isWrappedWheel, syncPrimaryNav } from "./primary-navigation.js";
 
 function wheelHandlers() {
   return {
@@ -180,7 +181,23 @@ export async function surpriseMe() {
 
 export function openGamble() { if (!spinContextLocked()) openGambleImpl(setPage); }
 export function openTimeline() { if (!spinContextLocked()) openTimelineImpl(setPage); }
-export function openWrapped() { return spinContextLocked() ? Promise.resolve() : openWrappedImpl(setPage); }
+let wrappedRequestSeq = 0;
+let wrappedInFlight = null;
+export function cancelPendingWrappedNavigation() { wrappedRequestSeq += 1; wrappedInFlight = null; }
+export function openWrapped() {
+  if (spinContextLocked() || isWrappedWheel()) return Promise.resolve();
+  if (wrappedInFlight) return wrappedInFlight;
+  const seq = ++wrappedRequestSeq;
+  const request = openWrappedImpl(setPage, { isCurrent: () => seq === wrappedRequestSeq })
+    .catch((error) => {
+      if (seq !== wrappedRequestSeq) return;
+      sfx("notification_error");
+      dom.descEl().textContent = `Could not load Gaming Wrapped: ${String(error)}`;
+    })
+    .finally(() => { if (wrappedInFlight === request) wrappedInFlight = null; syncPrimaryNav(); });
+  wrappedInFlight = request;
+  return request;
+}
 
 export async function rescanLibrary() {
   if (spinContextLocked()) return;
@@ -244,6 +261,7 @@ export async function openSubWheel(name) {
   setPage(0);
   dom.titleEl().textContent = state.activeWheel.name || name;
   sfx("navigation_open");
+  syncPrimaryNav();
 }
 
 export async function cycleCollection(delta) {
@@ -273,5 +291,6 @@ export function goBackWheel() {
   applyWheelStyle(state.activeWheel);
   setPage(0);
   dom.titleEl().textContent = state.activeWheel.name || "Games";
+  syncPrimaryNav();
   return true;
 }

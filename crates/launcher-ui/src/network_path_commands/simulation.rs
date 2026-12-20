@@ -42,6 +42,7 @@ pub(crate) fn start_reference_simulation_sync(
 /// Stops the local simulator without consulting `network_path_engine`.
 /// Shared by `network_path_simulator_stop` and the transactional OFF path.
 pub(crate) fn stop_reference_simulation_sync() -> Value {
+    crate::lower_ping_remote_runtime::stop_remote_activation_sync();
     let mut guarded = runtime();
     let was_active = guarded.simulator.as_ref().is_some_and(|sim| sim.active);
     if let Some(sim) = guarded.simulator.as_mut() {

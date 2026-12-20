@@ -4,6 +4,7 @@ import { refreshAutoCollections, sortedGames } from "./collections.js";
 import { requestMedia } from "./hero-media.js";
 import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
 import { createIcon, iconSvg, setIcon } from "./icons.js";
+import { openLowerPingGameDialog } from "./lower-ping-game-consent.js";
 
 /// BUG-107: preference values interpolated into HTML must be numeric
 /// (coerced + clamped) and escaped — never raw backend strings.
@@ -269,6 +270,7 @@ export function showItemMenu(game, x, y, callbacks) {
         callbacks.setPage(0);
       }
     }],
+    ["link", "Lower the Ping! for this game…", () => openLowerPingGameDialog(game)],
     ["settings", "Settings…", openSettingsModal],
   ];
   for (const [icon, label, action] of actions) {

@@ -97,7 +97,15 @@ fn security_and_tunnel_owners_are_excluded() {
 #[test]
 fn shipped_tunnel_list_parses_and_covers_common_owners() {
     let shipped: Vec<String> = serde_json::from_str(TUNNEL_PROCESSES_JSON).unwrap();
-    for owner in ["openvpn", "wireguard", "tailscale", "zerotier", "mullvad"] {
+    for owner in [
+        "openvpn",
+        "wireguard",
+        "tailscale",
+        "zerotier",
+        "mullvad",
+        "lower-ping-helper",
+        "radial-relay",
+    ] {
         assert!(
             shipped.iter().any(|name| name == owner),
             "missing {owner} from assets/data/tunnel_processes.json"
@@ -195,5 +203,17 @@ fn voice_and_call_apps_are_throttled_but_never_suspended() {
             assert!(permission.throttle, "{exe} must stay throttlable");
             assert!(!permission.suspend, "{exe} must never be suspended");
         }
+    }
+}
+
+#[test]
+fn radial_lower_ping_helper_and_relay_are_protected_from_adaptive_actions() {
+    let s = signals();
+    for exe in ["lower-ping-helper.exe", "radial-relay.exe"] {
+        assert_eq!(
+            evaluate(&sample(exe), &s),
+            Err(ExclusionReason::TunnelOwner),
+            "{exe} must be excluded from throttle/suspend"
+        );
     }
 }

@@ -24,5 +24,7 @@
   "nekoray",
   "nekobox",
   "tun2socks",
-  "wireproxy"
+  "wireproxy",
+  "lower-ping-helper",
+  "radial-relay"
 ]

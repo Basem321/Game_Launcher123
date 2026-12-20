@@ -70,6 +70,8 @@ const TUNNEL_OWNER_PREFIXES: &[&str] = &[
     "nekobox",
     "tun2socks",
     "wireproxy",
+    "lower-ping-helper",
+    "radial-relay",
 ];
 
 const BROWSER_STEMS: &[&str] = &[

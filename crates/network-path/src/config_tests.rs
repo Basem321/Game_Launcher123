@@ -15,7 +15,7 @@ fn defaults_are_disabled_and_conservative() {
 }
 
 #[test]
-fn remote_definition_is_allowed_but_activation_is_not() {
+fn remote_definition_activation_allows_unicast_and_rejects_invalid_peers() {
     let mut profile = RelayProfile {
         name: "test".into(),
         secret_ref: "key".into(),
@@ -28,12 +28,13 @@ fn remote_definition_is_allowed_but_activation_is_not() {
     };
     profile.max_duplication_paths = 1;
     profile.validate(&ResourceLimits::default()).unwrap();
-    assert_eq!(
-        profile.validate_activation().unwrap_err().code,
-        "RemoteModeDisabled"
-    );
+    profile.validate_activation().unwrap();
     profile.paths[0].peer = addr(9000);
     profile.validate_activation().unwrap();
+    profile.paths[0].peer = "224.0.0.1:9000".parse().unwrap();
+    assert!(profile.validate_activation().is_err());
+    profile.paths[0].peer = "0.0.0.0:9000".parse().unwrap();
+    assert!(profile.validate_activation().is_err());
 }
 
 #[test]

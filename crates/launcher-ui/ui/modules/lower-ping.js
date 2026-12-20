@@ -14,13 +14,22 @@
 import { invoke, sfx, state } from "./state.js";
 
 export const LOWER_PING_STATUS_OFF =
-  "Off — turn on to run a safe local network simulation and diagnostics when you launch a game";
+  "Off — turn on to enable experimental network diagnostics, authenticated relay probing, and optional IPv4 UDP steering when you launch a game";
 export const LOWER_PING_STATUS_ON =
-  "On — runs a safe local network simulation and diagnostics when you launch a game from Radial Launcher; it does not route game traffic or guarantee lower ping";
+  "On — runs safe local diagnostics and authenticated relay probing when you launch a game; it does not route game traffic or claim lower ping without owner-run measurements";
 export const LOWER_PING_STATUS_DEGRADED =
-  "On — but network_path_engine is Off, so the local simulation cannot start. Turn Lower the Ping! off and on again, or enable Network Path controls in Advanced.";
+  "On — but network_path_engine is Off, so diagnostics and probing cannot start. Turn Lower the Ping! off and on again, or enable Network Path controls in Advanced.";
+export const LOWER_PING_STATUS_NEEDS_RELAY =
+  "On — needs relay setup: open Advanced → Lower Ping! to import a radial-relay:// link and confirm its fingerprint";
+export const LOWER_PING_STATUS_READY =
+  "On — relay peer confirmed and ready; run Test connection or Measure in Advanced → Lower Ping! (no game traffic is steered until steering is explicitly enabled)";
+export const LOWER_PING_STATUS_ACTIVE =
+  "On — authenticated relay session active; game traffic is only steered while the separate IPv4 UDP helper is active, and it always fails open to direct routing";
+export const LOWER_PING_STATUS_BLOCKED =
+  "Blocked by anti-cheat policy for this game — enable Lower the Ping! for it only from the warning dialog in the game menu";
 
 let busy = false;
+let lastRemoteStatus = null;
 
 function showNotice(message) {
   const el = document.getElementById("lowerPingNotice");
@@ -36,23 +45,56 @@ function syncAdvancedToggles() {
   if (guard) guard.checked = state.prefs?.gameGuardEnabled === true;
 }
 
+function relayState(on, degraded) {
+  if (!on) return { state: "off", text: LOWER_PING_STATUS_OFF };
+  if (degraded) return { state: "degraded", text: LOWER_PING_STATUS_DEGRADED };
+  if (!state.features?.lower_ping_remote) return { state: "needs-relay", text: LOWER_PING_STATUS_NEEDS_RELAY };
+  const remote = lastRemoteStatus;
+  if (!remote || remote.remoteFeatureEnabled !== true) {
+    return { state: "needs-relay", text: LOWER_PING_STATUS_NEEDS_RELAY };
+  }
+  if (!remote.peer || !remote.peer.confirmed) {
+    return { state: "needs-relay", text: LOWER_PING_STATUS_NEEDS_RELAY };
+  }
+  if (remote.runtime?.active) {
+    const rtt = remote.runtime.last_probe_rtt_ms;
+    const suffix = rtt != null ? ` (last probe ${Number(rtt).toFixed(1)} ms)` : "";
+    return { state: "active", text: `${LOWER_PING_STATUS_ACTIVE}${suffix}` };
+  }
+  if (remote.runtime?.last_error) {
+    return { state: "degraded", text: `Degraded: ${remote.runtime.last_error}. Direct routing stays in use.` };
+  }
+  return { state: "ready", text: LOWER_PING_STATUS_READY };
+}
+
 export function renderLowerPing() {
   const on = state.prefs?.lowerPingEnabled === true;
   const degraded = on && state.features?.network_path_engine !== true;
+  const resolved = relayState(on, degraded);
   const row = document.getElementById("lowerPingRow");
   const toggle = document.getElementById("lowerPingToggle");
   const toggleText = document.getElementById("lowerPingToggleText");
   const status = document.getElementById("lowerPingStatus");
-  if (row) row.dataset.state = degraded ? "degraded" : on ? "on" : "off";
+  if (row) row.dataset.state = resolved.state;
   if (toggle) toggle.setAttribute("aria-checked", String(on));
   if (toggleText) toggleText.textContent = on ? "On" : "Off";
-  if (status) {
-    status.textContent = degraded
-      ? LOWER_PING_STATUS_DEGRADED
-      : on
-        ? LOWER_PING_STATUS_ON
-        : LOWER_PING_STATUS_OFF;
+  if (status) status.textContent = resolved.text;
+}
+
+export async function refreshLowerPingRemoteStatus() {
+  const on = state.prefs?.lowerPingEnabled === true;
+  const degraded = on && state.features?.network_path_engine !== true;
+  if (!on || degraded || !state.features?.lower_ping_remote) {
+    lastRemoteStatus = null;
+    renderLowerPing();
+    return;
   }
+  try {
+    lastRemoteStatus = await invoke("lower_ping_remote_status", {});
+  } catch {
+    lastRemoteStatus = null;
+  }
+  renderLowerPing();
 }
 
 async function ownedRouteCount() {
@@ -166,6 +208,7 @@ async function applyToggle(enabled) {
   renderLowerPing();
   sfx(enabled ? "toggle_on" : "toggle_off");
   await reportRoutes(enabled);
+  await refreshLowerPingRemoteStatus();
 }
 
 export async function toggleLowerPing() {
@@ -196,6 +239,7 @@ export function initLowerPing() {
   document.addEventListener("radial-prefs-loaded", () => {
     renderLowerPing();
     syncAdvancedToggles();
+    refreshLowerPingRemoteStatus().catch(() => {});
   });
   renderLowerPing();
   syncAdvancedToggles();

@@ -1,0 +1,12 @@
+[package]
+name = "radial-relay"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Standalone authenticated UDP relay for Radial Launcher Lower the Ping!"
+
+[dependencies]
+radial-network-path = { path = "../network-path" }
+serde = { version = "1.0", features = ["derive"] }
+toml = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }

@@ -118,14 +118,15 @@ body::after {
   right: 0;
   height: 82px;
   padding: 0 clamp(18px, 2vw, 32px);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: clamp(14px, 2.2vw, 36px);
   border-bottom: 1px solid rgba(255,255,255,.06);
   background: linear-gradient(180deg, rgba(8,9,15,.84), rgba(8,9,15,.36));
   backdrop-filter: blur(16px);
 }
-.brand { display: inline-flex; align-items: center; gap: 11px; flex: 0 0 auto; text-decoration: none; }
+.brand { display: inline-flex; align-items: center; gap: 11px; flex: 0 0 auto; justify-self: start; min-width: 0; text-decoration: none; }
 .brand-icon { width: 46px; height: 46px; border-radius: 11px; object-fit: contain; filter: drop-shadow(0 0 10px var(--accent-glow)); }
 .brand-word { display: flex; flex-direction: column; line-height: 1.08; font-size: 15px; font-weight: 800; letter-spacing: .14em; color: var(--text-primary); pointer-events: none; }
 .brand-line-bottom { color: var(--accent-bright); }
@@ -169,7 +170,52 @@ body::after {
   background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 76%, #631323), color-mix(in srgb, var(--accent) 38%, #24131d));
   box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--accent-bright) 62%, transparent);
 }
-.top-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+/* --- Primary navigation (Library / Gaming Wrapped) ---
+   Same pill language and active gradient as .nav-pills/.nav-tab, but a
+   distinct contract so Advanced tabs stay completely independent. */
+.primary-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid rgba(255,255,255,.11);
+  border-radius: 999px;
+  background: rgba(13,15,22,.78);
+  box-shadow: 0 10px 30px rgba(0,0,0,.22), inset 0 1px rgba(255,255,255,.04);
+}
+.primary-nav-link {
+  height: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 clamp(14px, 1.5vw, 24px);
+  border: 0;
+  border-radius: 999px;
+  color: #a2a4af;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  transition: color .18s ease, background .2s ease, box-shadow .2s ease, transform .12s ease;
+}
+.primary-nav-link .icon { --icon-size: 19px; opacity: .86; transition: opacity .18s ease; }
+.primary-nav-link:hover { color: #fff; }
+.primary-nav-link:not(.active):hover { background: rgba(255,255,255,.05); }
+.primary-nav-link:hover .icon, .primary-nav-link.active .icon { opacity: 1; }
+.primary-nav-link.active {
+  color: #fff;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 76%, #631323), color-mix(in srgb, var(--accent) 38%, #24131d));
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--accent-bright) 62%, transparent);
+}
+.primary-nav-link:active { transform: scale(.98); }
+.primary-nav-link:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
+.top-right { display: flex; align-items: center; gap: 10px; justify-self: end; }
 .guard-pill {
   min-height: 44px;
   display: inline-flex;
@@ -494,6 +540,8 @@ body::after {
   .nav-tab { min-height: 42px; padding: 0 12px; font-size: 13px; gap: 7px; }
   .nav-tab[data-tab="dryrun"] > span:not(.icon), .nav-tab[data-tab="telemetry"] > span:not(.icon) { display: none; }
   .nav-tab .icon { --icon-size: 16px; }
+  .primary-nav-link { height: 42px; min-height: 42px; padding: 0 14px; font-size: 13px; gap: 7px; }
+  .primary-nav-link .icon { --icon-size: 17px; }
   .guard-pill { min-height: 42px; padding: 0 12px; font-size: 12px; }
   .guard-pill #guardText { display: none; }
   .win-btn { width: 40px; height: 40px; }
@@ -513,6 +561,9 @@ body::after {
   .nav-tab { padding: 0 10px; font-size: 12px; }
   .nav-tab > span:not(.icon) { display: none; }
   .nav-tab .icon { --icon-size: 19px; }
+  .primary-nav-link { height: 40px; min-height: 40px; padding: 0 11px; }
+  .primary-nav-link .icon { --icon-size: 18px; }
+  .primary-nav-label { display: none; }
   .shell { grid-template-columns: minmax(340px, .9fr) minmax(400px, 1.1fr); gap: 16px; padding-right: 18px; padding-left: 18px; }
   .wheel-wrap { width: min(96%, 440px, 44vh); }
   .hint-bar { max-width: 96%; overflow: hidden; font-size: 11px; }
@@ -525,6 +576,12 @@ body::after {
   .brand { gap: 8px; }
   .brand-icon { width: 36px; height: 36px; }
   .brand-word { display: none; }
+  .primary-nav-link { height: 38px; min-height: 38px; padding: 0 10px; }
+  .primary-nav-link .icon { --icon-size: 18px; }
+  .topbar .advanced-btn { min-height: 36px; padding: 0 9px; }
+  .advanced-btn > span:not(.icon) { display: none; }
+  .top-right { gap: 6px; }
+  .window-divider { margin: 0; }
   .nav-pills { gap: 0; }
   .nav-tab { min-height: 38px; padding: 0 9px; }
   .nav-tab:nth-child(2) > span:not(.icon), .nav-tab:nth-child(3) > span:not(.icon), .nav-tab:nth-child(4) > span:not(.icon) { display: none; }
@@ -742,4 +799,16 @@ body.cards-mode .hint-bar, body.cards-mode #pageBtn, body.cards-mode .surprise-b
   .advanced-heading-actions .guard-pill { min-height: 38px; }
   .lower-ping-row { padding: 10px 12px; }
 }
+@media (max-width: 600px) {
+  /* Very narrow windows: let the side columns size to their controls so
+     brand, centered primary navigation, and window controls never overlap. */
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Lower the Ping! relay setup panel (Advanced) */
+.lp-block { margin: 12px 0; padding: 10px 12px; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; display: grid; gap: 8px; }
+.lp-block h4 { margin: 0; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.85; }
+.lp-key { display: block; word-break: break-all; padding: 6px 8px; border-radius: 6px; background: rgba(0,0,0,0.35); font-size: 0.78rem; }
+.lp-measure-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.lp-anticheat-warning { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 170, 60, 0.5); background: rgba(255, 170, 60, 0.08); }

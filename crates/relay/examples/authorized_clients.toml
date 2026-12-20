@@ -1,0 +1,7 @@
+# Example authorized_clients.toml.
+# Add real clients with:
+#   radial-relay add-client --data-dir /var/lib/radial-relay \
+#     --name owner-pc --public-key <BASE64URL_PUBLIC_KEY>
+# Only launcher *public* keys belong here. Never place a relay_key.txt or
+# client private key in an authorized_clients.toml file.
+clients = []

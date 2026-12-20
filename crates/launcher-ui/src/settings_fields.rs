@@ -29,7 +29,7 @@ const SETTINGS_FIELDS: [&str; 15] = [
     "displayMode",
 ];
 
-const FEATURE_FIELDS: [&str; 15] = [
+const FEATURE_FIELDS: [&str; 17] = [
     "use_tauri_launcher",
     "accent_per_game",
     "playtime_lastplayed",
@@ -43,6 +43,8 @@ const FEATURE_FIELDS: [&str; 15] = [
     "cinematic_mode",
     "settings_export_import",
     "network_path_engine",
+    "lower_ping_remote",
+    "lower_ping_steering",
     "guard_controls",
     "global_hotkey",
 ];

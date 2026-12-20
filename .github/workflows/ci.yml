@@ -80,10 +80,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy (pure crates)
         run: >
-          cargo clippy --release --all-targets -p radial-core -p radial-network-path
+          cargo clippy --release --all-targets -p radial-core -p radial-network-path -p radial-relay
           -- -D warnings
       - name: Tests (pure crates)
-        run: cargo test --release -p radial-core -p radial-network-path
+        run: cargo test --release -p radial-core -p radial-network-path -p radial-relay
       - name: JavaScript contract tests
         run: node --test tools/test-*.mjs
       - name: Secret scan (gitleaks)

@@ -9,6 +9,7 @@ pub mod multipath;
 pub mod probing;
 pub mod protocol;
 pub mod relay;
+pub mod remote;
 pub mod routes;
 pub mod simulation;
 pub mod telemetry;

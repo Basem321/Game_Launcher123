@@ -42,10 +42,12 @@ const capabilities = readFileSync(
 );
 const adapter = readUi("hero_adapter.js");
 
-const OFF_TEXT = "Off — turn on to run a safe local network simulation and diagnostics when you launch a game";
-const ON_TEXT = "On — runs a safe local network simulation and diagnostics when you launch a game from Radial Launcher; it does not route game traffic or guarantee lower ping";
-const DEGRADED_TEXT = "On — but network_path_engine is Off, so the local simulation cannot start. Turn Lower the Ping! off and on again, or enable Network Path controls in Advanced.";
-const NOTE_TEXT = "Experimental network feature. Currently runs a safe local simulation and diagnostics; it does not yet route game traffic or guarantee lower ping.";
+const OFF_TEXT = "Off — turn on to enable experimental network diagnostics, authenticated relay probing, and optional IPv4 UDP steering when you launch a game";
+const ON_TEXT = "On — runs safe local diagnostics and authenticated relay probing when you launch a game; it does not route game traffic or claim lower ping without owner-run measurements";
+const DEGRADED_TEXT = "On — but network_path_engine is Off, so diagnostics and probing cannot start. Turn Lower the Ping! off and on again, or enable Network Path controls in Advanced.";
+const NOTE_TEXT = "Experimental network feature. Runs diagnostics and optional authenticated relay probing/measurement; traffic steering is a separate opt-in IPv4 UDP helper that fails open to direct routing. No ping improvement is claimed without owner-run results in lower_ping_results.json. No kernel driver or packet interception; Advanced shows detailed boundaries.";
+const NEEDS_RELAY_TEXT = "On — needs relay setup: open Advanced → Lower Ping! to import a radial-relay:// link and confirm its fingerprint";
+const READY_TEXT = "On — relay peer confirmed and ready; run Test connection or Measure in Advanced → Lower Ping! (no game traffic is steered until steering is explicitly enabled)";
 
 // --- Minimal DOM + RadialBridge harness for executing lower-ping.js ---
 const elements = new Map();
@@ -258,10 +260,10 @@ test("startup copy is honest, persisted state drives the switch, and degraded st
   state.prefs = { ...state.prefs, lowerPingEnabled: true };
   state.features = { ...state.features, network_path_engine: true };
   for (const fn of docListeners.get("radial-prefs-loaded") || []) fn();
-  assert.equal(row.dataset.state, "on");
+  assert.equal(row.dataset.state, "needs-relay");
   assert.equal(toggle.getAttribute("aria-checked"), "true");
   assert.equal(toggleText.textContent, "On");
-  assert.equal(statusEl.textContent, ON_TEXT);
+  assert.equal(statusEl.textContent, NEEDS_RELAY_TEXT);
 
   // Contradictory persisted state (LowerPing On + engine Off) is shown as degraded.
   state.features = { ...state.features, network_path_engine: false };
@@ -272,7 +274,7 @@ test("startup copy is honest, persisted state drives the switch, and degraded st
 
   reset({ prefs: { lowerPingEnabled: true }, features: { network_path_engine: true } });
   assert.equal(toggle.getAttribute("aria-checked"), "true");
-  assert.equal(statusEl.textContent, ON_TEXT);
+  assert.equal(statusEl.textContent, NEEDS_RELAY_TEXT);
 });
 
 test("ON runs one backend transaction, updates state only on confirmation, and leaves routes untouched", async () => {
@@ -292,8 +294,8 @@ test("ON runs one backend transaction, updates state only on confirmation, and l
   assert.deepEqual(state.features, expectedFeatures);
   assert.equal(toggle.getAttribute("aria-checked"), "true");
   assert.equal(toggleText.textContent, "On");
-  assert.equal(statusEl.textContent, ON_TEXT);
-  assert.equal(row.dataset.state, "on");
+  assert.equal(statusEl.textContent, NEEDS_RELAY_TEXT);
+  assert.equal(row.dataset.state, "needs-relay");
   assert.equal(engineBox.checked, true);
   assert.equal(guardBox.checked, false);
   assert.equal(notice.hidden, false);
@@ -403,7 +405,7 @@ test("failed OFF keeps authoritative On state and reports the error", async () =
   assert.equal(state.prefs.gameGuardEnabled, true);
   assert.equal(state.features.network_path_engine, true);
   assert.equal(toggle.getAttribute("aria-checked"), "true");
-  assert.equal(statusEl.textContent, ON_TEXT);
+  assert.equal(statusEl.textContent, NEEDS_RELAY_TEXT);
   assert.match(notice.textContent, /write denied/);
   assert.match(notice.textContent, /saved state remains On/);
 });
@@ -443,6 +445,48 @@ test("unconfirmed backend response triggers authoritative reconciliation instead
   assert.match(notice.textContent, /unconfirmed state/);
 });
 
+test("relay readiness states are driven by backend status and never invent a ping claim", async () => {
+  reset({ prefs: { lowerPingEnabled: true }, features: { network_path_engine: true, lower_ping_remote: true } });
+  const peer = { host: "relay.example.com", port: 41820, confirmed: true, fingerprint: "abc" };
+  bridgeImpl = async (name, args) => {
+    if (name === "lower_ping_remote_status") {
+      return { remoteFeatureEnabled: true, peer: { ...peer, confirmed: false } };
+    }
+    return defaultBridge(name, args);
+  };
+  await lowerPing.refreshLowerPingRemoteStatus();
+  assert.equal(row.dataset.state, "needs-relay");
+  assert.equal(statusEl.textContent, lowerPing.LOWER_PING_STATUS_NEEDS_RELAY);
+
+  bridgeImpl = async (name, args) => {
+    if (name === "lower_ping_remote_status") return { remoteFeatureEnabled: true, peer, runtime: { active: false } };
+    return defaultBridge(name, args);
+  };
+  await lowerPing.refreshLowerPingRemoteStatus();
+  assert.equal(row.dataset.state, "ready");
+  assert.equal(statusEl.textContent, lowerPing.LOWER_PING_STATUS_READY);
+
+  bridgeImpl = async (name, args) => {
+    if (name === "lower_ping_remote_status") {
+      return { remoteFeatureEnabled: true, peer, runtime: { active: true, last_probe_rtt_ms: 12.34 } };
+    }
+    return defaultBridge(name, args);
+  };
+  await lowerPing.refreshLowerPingRemoteStatus();
+  assert.equal(row.dataset.state, "active");
+  assert.match(statusEl.textContent, /12\.3 ms/);
+  assert.match(statusEl.textContent, /fails open to direct routing/i);
+  assert.ok(!/reduced ping|guaranteed lower ping/i.test(statusEl.textContent));
+
+  const relayPanel = readUi("modules/lower-ping-relay-panel.js");
+  for (const needle of ["lower_ping_remote_import_link", "lower_ping_remote_confirm_peer", "lower_ping_remote_test_connection", "lower_ping_remote_measure", "lower_ping_remote_identity", "No ping improvement is claimed"]) {
+    assert.ok(relayPanel.includes(needle), `relay panel must include ${needle}`);
+  }
+  const consent = readUi("modules/lower-ping-game-consent.js");
+  assert.ok(consent.includes("lower_ping_anti_cheat_status") && consent.includes("lower_ping_set_game_consent"));
+  assert.ok(consent.includes("lpAckWarning") && consent.includes("acknowledgedProviders"));
+});
+
 // --- Static UI / accessibility / placement contracts ---
 
 test("exactly one prominent accessible Lower the Ping! switch lives in the main Launcher view", () => {
@@ -461,7 +505,7 @@ test("exactly one prominent accessible Lower the Ping! switch lives in the main 
   assert.ok(html.includes(`id="lowerPingStatus" aria-live="polite">${OFF_TEXT}</p>`));
   assert.ok(html.includes('id="lowerPingToggleText">Off</span>'));
   assert.ok(html.includes(NOTE_TEXT), "visible note must state simulation/diagnostics and no game traffic/guarantee");
-  assert.ok(html.includes("No drivers or packet interception; Advanced shows detailed boundaries."));
+  assert.ok(html.includes("No kernel driver or packet interception; Advanced shows detailed boundaries."));
   assert.ok(!html.includes("runs automatically when you launch a game</p>"), "status must not imply acceleration");
 
   const mainAt = html.indexOf('<main class="shell"');
@@ -528,9 +572,9 @@ test("technical Guard/Network controls are hidden in a collapsed-by-default Adva
   assert.ok(overlaySlice.includes("Stop simulation") || networkPanelSrc.includes("Stop simulation"));
   assert.ok(overlaySlice.includes("Restore all owned routes") || networkPanelSrc.includes("Restore all owned routes"));
   for (const phrase of [
-    "no packet interception", "WinDivert", "Wintun", "TAP", "Npcap", "WFP", "drivers",
-    "custom remote peers and live multipath are unavailable", "FEC is disabled",
-    "no DNS, firewall, default-route, adapter, or system-proxy change",
+    "no kernel driver", "WinDivert", "Wintun", "Npcap", "WFP",
+    "FEC is disabled",
+    "no DNS, firewall, default-route, adapter reset, or system-proxy change",
     "token-gated", "requires elevation",
   ]) {
     assert.ok(html.includes(phrase) || networkPanelSrc.includes(phrase), `boundaries must state: ${phrase}`);
@@ -568,7 +612,8 @@ test("technical Guard/Network controls are hidden in a collapsed-by-default Adva
     [...lowerPingSrc.matchAll(/invoke\(\s*"([^"]+)"/g)].map((match) => match[1]),
   )].sort();
   assert.deepEqual(invoked, [
-    "get_features", "get_launcher_settings", "network_path_status", "set_lower_ping_enabled",
+    "get_features", "get_launcher_settings", "lower_ping_remote_status", "network_path_status",
+    "set_lower_ping_enabled",
   ]);
   for (const forbidden of [
     "set_launcher_settings", "set_features", "network_path_simulator_stop",

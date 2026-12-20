@@ -20,6 +20,8 @@ $svcSrc     = Join-Path $SourceDir 'guard-service.exe'
 $cliSrc     = Join-Path $SourceDir 'guard-cli.exe'
 $agentSrc   = Join-Path $SourceDir 'guard-agent.exe'
 $uiSrc      = Join-Path $SourceDir 'launcher-ui.exe'
+$helperSrc  = Join-Path $SourceDir 'lower-ping-helper.exe'
+$wintunSrc  = Join-Path $SourceDir 'wintun.dll'
 $agentExe   = Join-Path $installDir 'guard-agent.exe'
 
 if (-not (Test-Path $svcSrc)) { throw "Missing $svcSrc (build with: cargo build --workspace --release)" }
@@ -158,8 +160,10 @@ try {
     if ($uiInstalled) {
         Copy-Item $uiSrc (Join-Path $stageDir 'launcher-ui.exe') -Force
     }
+    if (Test-Path $helperSrc) { Copy-Item $helperSrc (Join-Path $stageDir 'lower-ping-helper.exe') -Force }
+    if (Test-Path $wintunSrc) { Copy-Item $wintunSrc (Join-Path $stageDir 'wintun.dll') -Force }
     $script:moveStarted = $true
-    foreach ($bin in @('guard-service.exe', 'guard-cli.exe', 'guard-agent.exe', 'launcher-ui.exe')) {
+    foreach ($bin in @('guard-service.exe', 'guard-cli.exe', 'guard-agent.exe', 'launcher-ui.exe', 'lower-ping-helper.exe', 'wintun.dll')) {
         $staged = Join-Path $stageDir $bin
         if (Test-Path -LiteralPath $staged) {
             Move-Item -LiteralPath $staged -Destination (Join-Path $installDir $bin) -Force

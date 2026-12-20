@@ -10,11 +10,41 @@ if ($LASTEXITCODE -ne 0) { throw "Rust build failed ($LASTEXITCODE)" }
 
 $stageDir = Join-Path $root 'dist\stage'
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
-foreach ($exeName in 'launcher-ui.exe', 'guard-service.exe', 'guard-cli.exe', 'guard-agent.exe') {
+foreach ($exeName in 'launcher-ui.exe', 'guard-service.exe', 'guard-cli.exe', 'guard-agent.exe', 'lower-ping-helper.exe') {
     $srcExe = Join-Path $root "target\release\$exeName"
     if (-not (Test-Path $srcExe)) { throw "Missing Rust binary: $srcExe" }
     Copy-Item $srcExe (Join-Path $stageDir $exeName) -Force
     Write-Host "Staged: dist\stage\$exeName" -ForegroundColor DarkGray
+}
+
+# Pinned Wintun release (WireGuard LLC). The version and SHA-256 are fixed
+# from the official release archive; a mismatch fails the build.
+$wintunVersion = '0.14.1'
+$wintunUrl = "https://www.wintun.net/builds/wintun-$wintunVersion.zip"
+$wintunSha256 = '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51'
+$wintunDll = Join-Path $stageDir 'wintun.dll'
+if (-not (Test-Path $wintunDll)) {
+    $cacheDir = Join-Path $root 'dist\wintun-cache'
+    New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+    $zipPath = Join-Path $cacheDir "wintun-$wintunVersion.zip"
+    if (-not (Test-Path $zipPath)) {
+        Invoke-WebRequest -Uri $wintunUrl -OutFile $zipPath -UseBasicParsing
+    }
+    $actualHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -ne $wintunSha256) {
+        throw "Wintun archive SHA-256 mismatch: expected $wintunSha256, got $actualHash. Refusing to bundle an unverified DLL."
+    }
+    $extractDir = Join-Path $cacheDir 'extract'
+    if (Test-Path $extractDir) { Remove-Item $extractDir -Recurse -Force }
+    Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+    $dllSource = Join-Path $extractDir 'wintun\bin\amd64\wintun.dll'
+    if (-not (Test-Path $dllSource)) { throw "Wintun archive did not contain wintun\bin\amd64\wintun.dll" }
+    $signature = Get-AuthenticodeSignature -FilePath $dllSource
+    if ($signature.Status -ne 'Valid') {
+        throw "Bundled wintun.dll Authenticode signature is not valid ($($signature.Status))."
+    }
+    Copy-Item $dllSource $wintunDll -Force
+    Write-Host "Staged: dist\stage\wintun.dll (Wintun $wintunVersion, verified SHA-256 + Authenticode)" -ForegroundColor DarkGray
 }
 
 # App version comes from the launcher-ui package (single source of truth).

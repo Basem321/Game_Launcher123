@@ -2,6 +2,7 @@ import { currentPageGames, dom, invoke, sfx, state } from "./state.js";
 import { applyWheelStyle, randomAccent } from "./theme.js";
 import { mediaFor } from "./hero-media.js";
 import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
+import { syncPrimaryNav } from "./primary-navigation.js";
 
 export function enterSyntheticWheel(name, items, style = {}, setPageFn) {
   if (spinContextLocked() || !items.length) return;
@@ -19,6 +20,7 @@ export function enterSyntheticWheel(name, items, style = {}, setPageFn) {
   setPageFn(0);
   dom.titleEl().textContent = name;
   sfx("navigation_open");
+  syncPrimaryNav();
 }
 
 export function openGamble(setPageFn) {
@@ -65,12 +67,15 @@ export function openTimeline(setPageFn) {
   enterSyntheticWheel(`Timeline · ${game.Name}`, entries, {}, setPageFn);
 }
 
-export async function openWrapped(setPageFn) {
+export async function openWrapped(setPageFn, options = {}) {
   if (spinContextLocked()) return;
   const [history, playtime] = await Promise.all([
     invoke("get_play_history", {}),
     invoke("get_imported_playtime", {}),
   ]);
+  // A stale request (user returned to Library or started a newer request)
+  // must never cancel a current spin or replace the active wheel.
+  if (options.isCurrent && !options.isCurrent()) return;
   cancelSpinForContextChange("wrapped");
   state.playHistory = history || {};
   state.importedPlaytime = playtime || state.importedPlaytime;
