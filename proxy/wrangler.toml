@@ -1,0 +1,17 @@
+# Cloudflare Worker configuration for the optional Radial Launcher media proxy.
+# Deploy from the proxy/ directory with:  wrangler deploy
+# (or run .\deploy.ps1). API keys are stored ONLY as Worker secrets:
+#   wrangler secret put IGDB_CLIENT_ID
+#   wrangler secret put IGDB_CLIENT_SECRET
+#   wrangler secret put STEAMGRIDDB_API_KEY
+# Optional deployment token (launcher sends it as X-Radial-Token):
+#   wrangler secret put RADIAL_PROXY_TOKEN
+name = "radial-launcher-media"
+main = "worker.js"
+compatibility_date = "2024-01-01"
+workers_dev = true
+
+# Optional custom domain / route (requires a zone on the same Cloudflare account):
+# routes = [
+#   { pattern = "media.example.com", custom_domain = true }
+# ]

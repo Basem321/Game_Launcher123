@@ -21,6 +21,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  RADIAL_DISTRIBUTION: "1"
 
 jobs:
   windows-release:
@@ -96,6 +97,31 @@ jobs:
           $hash = (Get-FileHash dist\Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Setup.exe" | Set-Content -Encoding ascii dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
+      - name: Build and sign update manifest (optional)
+        shell: pwsh
+        env:
+          RADIAL_UPDATE_SIGNING_KEY: ${{ secrets.RADIAL_UPDATE_SIGNING_KEY }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if (-not $env:RADIAL_UPDATE_SIGNING_KEY) {
+            Write-Host "RADIAL_UPDATE_SIGNING_KEY secret is not configured; skipping signed update manifest."
+            exit 0
+          }
+          $manifest = 'dist\update_manifest.json'
+          $version = $env:RELEASE_TAG.TrimStart('v')
+          $sha = (Get-FileHash dist\Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $body = [ordered]@{
+            schema = 1
+            version = $version
+            tag = $env:RELEASE_TAG
+            installer_url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/Setup.exe"
+            sha256 = $sha
+            notes = "Radial Launcher $($env:RELEASE_TAG)"
+          }
+          $body | ConvertTo-Json -Depth 3 | Set-Content -Encoding utf8 $manifest
+          cargo run --release --locked -p release-sign -- sign $manifest
+          if ($LASTEXITCODE -ne 0) { throw "release-sign failed ($LASTEXITCODE)" }
+          Get-Content $manifest
       - name: Publish GitHub Release
         shell: pwsh
         env:
@@ -110,9 +136,11 @@ jobs:
           - Checksums: `SHA256SUMS.txt`.
           - Release notes and known limitations are documented in the repository docs.
           "@
+          $assets = @('dist\Setup.exe', 'dist\SHA256SUMS.txt')
+          if (Test-Path 'dist\update_manifest.json') { $assets += 'dist\update_manifest.json' }
           gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:RELEASE_TAG dist\Setup.exe dist\SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --clobber
+            & gh release upload $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --clobber
           } else {
-            gh release create $env:RELEASE_TAG dist\Setup.exe dist\SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "Radial Launcher $env:RELEASE_TAG" --notes $notes --verify-tag
+            & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --title "Radial Launcher $env:RELEASE_TAG" --notes $notes --verify-tag
           }

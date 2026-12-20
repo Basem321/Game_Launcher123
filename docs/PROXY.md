@@ -1,42 +1,86 @@
-# Radial Launcher — Media Proxy (اختياري، مرحلة لاحقة)
+# Media Proxy (optional Cloudflare Worker)
 
-## الهدف
-إنهاء الحاجة لمفاتيح API عند المستخدم النهائي. الـ Cloudflare Worker هو اللي يمسك
-مفاتيح IGDB وSteamGridDB (كـ Secrets) ويردّ على اللانشر بنتيجة جاهزة. اللانشر يقرأ
-**Base URL فقط** من Settings > "Media Proxy URL". الفاضي = معطّل.
+The proxy removes the need for end-user API keys. A small Cloudflare Worker
+holds the IGDB and SteamGridDB keys as Worker Secrets and answers the
+launcher with ready-to-use media metadata. The launcher only reads the
+**Base URL** from Settings → *Media Proxy URL* (empty = disabled).
 
-## العقد (Contract)
+See `proxy/README.md` for the full setup and security notes.
+
+## Contract
+
 ```
 GET {base}/resolve?name={rawName}&candidates={urlencoded json array}
-→ 200 { found, title, genre, description, logoUrl, coverUrl, posterUrl,
-        video: { url, type, alternatives: [] },
-        backgroundCandidates: [ { url, source, width, height, panoramic } ] }
+-> 200 { found, title, genre, description, logoUrl, coverUrl, posterUrl,
+         video: { url, type, alternatives: [] },
+         backgroundCandidates: [ { url, source, width, height, panoramic } ] }
 ```
-- `found: false` = مفيش نتيجة، واللانشر يكمل السلسلة عادي (IGDB المحلي، Wikipedia، Local fallback).
-- `video.type` مدعوم: `youtube` (id مش رابط كامل) — الـ alternatives بتجرب بالترتيب لو
-  الأول مش قابل للتضمين.
-- `backgroundCandidates` بترتيب الأولوية، واللانشر بيقيّم الأبعاد (16:9 قريب، عرض >= 1600
-  يفضّل، أقل من 1280 يترفض) قبل ما يختار.
 
-## التشغيل
+- `found: false` means no match; the launcher continues its normal chain
+  (local IGDB keys, Wikipedia, Steam, local artwork).
+- `video.type` supports `youtube` (the `url` is a video id, not a full URL);
+  `alternatives` are tried in order if the first one is not embeddable.
+- `backgroundCandidates` are ordered by preference; the launcher checks
+  dimensions (near 16:9, width ≥ 1600 preferred, below 1280 rejected) before
+  picking one.
+- `GET {base}/health` returns `{"ok":true}`.
+
+## Deploying
+
+```powershell
+npm install -g wrangler
+wrangler login
+$env:IGDB_CLIENT_ID = '<your key>'
+$env:IGDB_CLIENT_SECRET = '<your key>'
+$env:STEAMGRIDDB_API_KEY = '<your key>'
+# Optional: require X-Radial-Token from the launcher
+$env:RADIAL_PROXY_TOKEN = '<random token>'
+powershell -ExecutionPolicy Bypass -File .\proxy\deploy.ps1
+```
+
+`proxy/wrangler.toml` pins the Worker name (`radial-launcher-media`), entry
+point (`worker.js`), and compatibility date. Manual equivalent:
+
 ```bash
 cd proxy
-npm install -g wrangler   # أو npx wrangler
 wrangler deploy
 wrangler secret put IGDB_CLIENT_ID
 wrangler secret put IGDB_CLIENT_SECRET
 wrangler secret put STEAMGRIDDB_API_KEY
-```
-`wrangler.toml` أدنى حد:
-```toml
-name = "radial-launcher-media"
-main = "worker.js"
-compatibility_date = "2024-01-01"
+wrangler secret put RADIAL_PROXY_TOKEN   # optional
 ```
 
-## الحماية اللي بيوفرها الـ worker
-- **مفاتيح**: بس كـ Cloudflare Secrets — مش في كود منشور ولا في العميل.
-- **كاش 24 ساعة** لكل لعبة (Cache API keyed بالاسم) + كاش لتوكين IGDB قبل انتهائه.
-- **Rate limit لكل IP**: نافذة ثابتة 10 دقائق / 60 طلب (عدّل `RATE_LIMIT` في worker.js).
-- **401/403/429** بترجع من الـ worker بنفس التصنيف اللي اللانشر بيعرضه في Test keys
-  والـ media report.
+The deploy script reads secrets only from environment variables and pipes
+them to `wrangler secret put` on stdin; it never prints or writes them.
+
+## Pointing the launcher at it
+
+- Settings → **Media Proxy URL**: the deployed base URL
+  (`https://radial-launcher-media.<subdomain>.workers.dev`). If you set
+  `RADIAL_PROXY_TOKEN`, enter the same value in the launcher's Media Proxy
+  token field; the launcher sends it as `X-Radial-Token`.
+- Installer placeholder: `installer\install.ps1 -MediaProxyUrl '<url>'`
+  merges `MediaProxyUrl` into the target user's
+  `%APPDATA%\RadialLauncher\settings.json` for new installs. The default is
+  empty and the repository ships no live proxy URL; the value is a
+  documented placeholder you fill in after deploying your own Worker.
+
+## Protections provided by the Worker
+
+- **Keys:** stored only as Cloudflare Secrets — not in deployed code and not
+  in the client.
+- **Cache:** 24 h Cache API entry per game (keyed by normalized name plus
+  candidate set) and a private cache for the IGDB token until shortly before
+  it expires.
+- **Rate limit per IP:** fixed 10-minute window / 60 requests (`RATE_LIMIT`
+  and `RATE_WINDOW_MS` in `worker.js`). Cache API counters are per-PoP and
+  non-atomic; `RADIAL_PROXY_TOKEN` is the primary abuse control for a public
+  deployment.
+- **Errors:** 401/403/429 are returned with the same categories the launcher
+  shows in its key test and media report; they are never fatal to artwork
+  resolution.
+- **No wildcard CORS:** the launcher is a native HTTP client; browsers cannot
+  spend this deployment's quota.
+
+Deploying the Worker and storing keys is an owner action (see
+`docs/LIVE_CHECKLIST.md`).

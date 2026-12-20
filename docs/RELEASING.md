@@ -28,14 +28,22 @@ leaves only the staged binaries; CI installs Inno Setup and fails the job if
 
 1. Checks out the tagged commit and runs the same format, clippy, and
    release-test gates as CI.
-2. Installs Inno Setup 6 and runs `build.ps1`.
+2. Installs Inno Setup 6 and runs `build.ps1` with `RADIAL_DISTRIBUTION=1`,
+   which first runs `tools/check-distribution-secrets.ps1` and fails the
+   build if developer API keys are embedded in `crates/media/src/Secrets.rs`.
 3. Verifies every required artifact exists (`Setup.exe`, `launcher-ui.exe`,
    `guard-service.exe`, `guard-cli.exe`, `guard-agent.exe`).
 4. Optionally Authenticode-signs `Setup.exe` and the staged executables when
    repository secrets are configured (see below).
 5. Writes `dist\SHA256SUMS.txt` containing the lowercase SHA-256 of
-   `Setup.exe` and publishes `Setup.exe` plus `SHA256SUMS.txt` to the GitHub
-   Release for that tag.
+   `Setup.exe`.
+6. Optionally builds and signs `dist\update_manifest.json` with the
+   `release-sign` crate when the `RADIAL_UPDATE_SIGNING_KEY` secret is
+   configured; the manifest is attached to the release so the launcher's
+   check-only auto-update can verify it. Without the secret this step is
+   skipped with a log line and no manifest is published.
+7. Publishes `Setup.exe`, `SHA256SUMS.txt` (and the manifest when present) to
+   the GitHub Release for that tag.
 
 ## Optional Authenticode signing secrets
 

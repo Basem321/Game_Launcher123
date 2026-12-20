@@ -23,6 +23,7 @@ struct ManifestBody {
 struct ManifestFile {
     #[serde(flatten)]
     body: ManifestBody,
+    #[serde(default)]
     signature: String,
 }
 

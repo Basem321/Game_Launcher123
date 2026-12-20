@@ -50,6 +50,15 @@ publicly:
 - Builds made for public release should use empty `Secrets.rs`
   placeholders, exactly like `Secrets.example.rs`.
 
+## Distribution build check
+
+Set `RADIAL_DISTRIBUTION=1` (the release workflow sets it) before running
+`build.ps1`. The build then runs `tools/check-distribution-secrets.ps1`,
+which inspects `crates/media/src/Secrets.rs` and fails the build if any
+compile-time key constant is non-empty. The check reports only the constant
+*names*; it never prints or logs key values. Local development builds
+without `RADIAL_DISTRIBUTION=1` are unaffected.
+
 ## Rotation hygiene
 
 - Treat any key that ever appeared in a commit, build artifact, screenshot,
