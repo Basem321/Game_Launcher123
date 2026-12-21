@@ -167,8 +167,11 @@ Installed binaries matched `target\release` byte-for-byte
   anti-cheat-protected game with explicit per-game consent.
 - Clean-VM installer run with `-HardenService`, optional free local Ed25519
   update key generation, and media health on a real library.
-- Deploying the media Worker and running `proxy/smoke.mjs` against it (no live
-  numbers are recorded in `docs/PROXY.md` yet; deployment was not authenticated
-  in the build environment).
+- Deploying the media Worker was completed by the owner on 2026-12-21
+  (`https://radial-media.kmr402050.workers.dev`); `proxy/smoke.mjs` resolved
+  31/63 titles fully before the unpaced burst hit the per-IP `429` limit, with
+  3 transient `503`s and 3 warm-pass network errors. Numbers are in
+  `docs/PROXY.md` → Measured results and `proxy/smoke.json`; a paced full run
+  and the key rotation are still owner work.
 
 See `docs/LIVE_CHECKLIST.md` for the exact owner steps and approvals.

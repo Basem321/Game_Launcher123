@@ -1,0 +1,1022 @@
+{
+  "url": "https://radial-media.kmr402050.workers.dev",
+  "startedAt": "2026-12-21T14:31:05.852Z",
+  "health": {
+    "status": 200,
+    "body": {
+      "schema": 1,
+      "status": "ok",
+      "service": "radial-media",
+      "configured": {
+        "igdb": true,
+        "steamgriddb": true
+      },
+      "endpoints": [
+        "/v1/health",
+        "/v1/match",
+        "/v1/game/{id}",
+        "/v1/sgdb/match",
+        "/v1/sgdb/art/{id}"
+      ]
+    }
+  },
+  "cold": {
+    "games": 63,
+    "metadata": 31,
+    "portrait": 31,
+    "wide": 31,
+    "portraitFromIgdb": 31,
+    "wideFromIgdb": 31,
+    "requests": {
+      "total": 190,
+      "statuses": {
+        "200": 123,
+        "429": 64,
+        "503": 3
+      },
+      "cache": {
+        "HIT": 0,
+        "MISS": 126,
+        "STALE": 0,
+        "NONE": 64
+      },
+      "avgMs": 767,
+      "p95Ms": 2049,
+      "maxMs": 4302
+    }
+  },
+  "warm": {
+    "games": 63,
+    "metadata": 28,
+    "portrait": 31,
+    "wide": 31,
+    "portraitFromIgdb": 28,
+    "wideFromIgdb": 28,
+    "requests": {
+      "total": 190,
+      "statuses": {
+        "0": 3,
+        "200": 118,
+        "429": 66,
+        "503": 3
+      },
+      "cache": {
+        "HIT": 6,
+        "MISS": 115,
+        "STALE": 0,
+        "NONE": 69
+      },
+      "avgMs": 830,
+      "p95Ms": 3389,
+      "maxMs": 4797
+    }
+  },
+  "perGame": [
+    {
+      "title": "Portal 2",
+      "steam": "620",
+      "igdbId": "72",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        503
+      ]
+    },
+    {
+      "title": "Half-Life 2",
+      "steam": "220",
+      "igdbId": "233",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Stardew Valley",
+      "steam": "413150",
+      "igdbId": "17000",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Hollow Knight",
+      "steam": "367520",
+      "igdbId": "14593",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Celeste",
+      "steam": "504230",
+      "igdbId": "26226",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Hades",
+      "steam": "1145360",
+      "igdbId": "113112",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Terraria",
+      "steam": "105600",
+      "igdbId": "1879",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Undertale",
+      "steam": "391540",
+      "igdbId": "12517",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Factorio",
+      "steam": "427520",
+      "igdbId": "7046",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Cuphead",
+      "steam": "268910",
+      "igdbId": "9061",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "DOOM Eternal",
+      "steam": "782330",
+      "igdbId": "103298",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "The Witcher 3: Wild Hunt",
+      "steam": "292030",
+      "igdbId": "1942",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Cyberpunk 2077",
+      "steam": "1091500",
+      "igdbId": "1877",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Elden Ring",
+      "steam": "1245620",
+      "igdbId": "119133",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        503
+      ]
+    },
+    {
+      "title": "Baldur's Gate 3",
+      "steam": "1086940",
+      "igdbId": "119171",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Red Dead Redemption 2",
+      "steam": "1174180",
+      "igdbId": "25076",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Grand Theft Auto V",
+      "steam": "271590",
+      "igdbId": "1020",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "The Sims 4",
+      "steam": "1222670",
+      "igdbId": "3212",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Among Us",
+      "steam": "945360",
+      "igdbId": "111469",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Rocket League",
+      "steam": "252950",
+      "igdbId": "11198",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Valheim",
+      "steam": "892970",
+      "igdbId": "104967",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "RimWorld",
+      "steam": "294100",
+      "igdbId": "9789",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Slay the Spire",
+      "steam": "646570",
+      "igdbId": "40477",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        503
+      ]
+    },
+    {
+      "title": "Dead Cells",
+      "steam": "588650",
+      "igdbId": "26855",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Ori and the Blind Forest",
+      "steam": "387290",
+      "igdbId": "19456",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Dishonored",
+      "steam": "205100",
+      "igdbId": "533",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "BioShock Infinite",
+      "steam": "8870",
+      "igdbId": "538",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Portal",
+      "steam": "400",
+      "igdbId": "71",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Left 4 Dead 2",
+      "steam": "550",
+      "igdbId": "124",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Team Fortress 2",
+      "steam": "440",
+      "igdbId": "891",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Apex Legends",
+      "steam": "1172470",
+      "igdbId": "114795",
+      "metadata": true,
+      "portrait": true,
+      "wide": true,
+      "portraitSource": "igdb",
+      "wideSource": "igdb",
+      "statuses": [
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "title": "Counter-Strike 2",
+      "steam": "730",
+      "igdbId": "242408",
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        200,
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Warframe",
+      "steam": "230410",
+      "igdbId": "2903",
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        200,
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Path of Exile",
+      "steam": "238960",
+      "igdbId": "1911",
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        200,
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Monster Hunter: World",
+      "steam": "582010",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Dark Souls III",
+      "steam": "374320",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Sekiro: Shadows Die Twice",
+      "steam": "814380",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Resident Evil 4",
+      "steam": "2050650",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "God of War",
+      "steam": "1593500",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Marvel's Spider-Man Remastered",
+      "steam": "1817070",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Horizon Zero Dawn",
+      "steam": "1151640",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Death Stranding",
+      "steam": "1190460",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Control",
+      "steam": "870780",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Disco Elysium",
+      "steam": "632470",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Outer Wilds",
+      "steam": "753640",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Subnautica",
+      "steam": "264710",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "No Man's Sky",
+      "steam": "275850",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Cities: Skylines",
+      "steam": "255710",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Sid Meier's Civilization VI",
+      "steam": "289070",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "XCOM 2",
+      "steam": "268500",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Darkest Dungeon",
+      "steam": "262060",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Enter the Gungeon",
+      "steam": "311690",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Katana ZERO",
+      "steam": "460950",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Hotline Miami",
+      "steam": "219150",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Super Meat Boy",
+      "steam": "40800",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Limbo",
+      "steam": "48000",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Inside",
+      "steam": "304430",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Journey",
+      "steam": "638230",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "GRIS",
+      "steam": "683320",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Untitled Goose Game",
+      "steam": "837470",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "A Short Hike",
+      "steam": "1055540",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Vampire Survivors",
+      "steam": "1794680",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    },
+    {
+      "title": "Balatro",
+      "steam": "2379780",
+      "igdbId": null,
+      "metadata": false,
+      "portrait": false,
+      "wide": false,
+      "portraitSource": "none",
+      "wideSource": "none",
+      "statuses": [
+        429,
+        429
+      ]
+    }
+  ]
+}

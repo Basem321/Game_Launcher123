@@ -226,7 +226,10 @@ artwork without shipping keys.
   Worker problem; "Use online media service" toggle (default on) with a
   one-line disclosure; empty Worker URL silently disables the online source;
   attribution shown in Settings and the hero view.
-- **Deploy state:** not deployed in the build environment (`wrangler whoami`
-  reported not authenticated; no API token). Exact owner commands and the
-  live-smoke procedure are in `proxy/DEPLOY.md` and `docs/PROXY.md`
-  (Measured results stays empty until the owner runs `proxy/smoke.mjs`).
+- **Deploy state:** deployed and live-verified on 2026-12-21 at
+  `https://radial-media.kmr402050.workers.dev` (D1 `radial-media-cache` +
+  migration applied remotely, KV `TOKEN_KV`, three secrets set via
+  `wrangler secret put`; ids in `proxy/wrangler.toml`). Smoke results and the
+  429 burst finding are recorded in `docs/PROXY.md` → Measured results and
+  `proxy/smoke.json`; the URL is baked into the release build. Still owner work:
+  rotate the three keys and optionally raise `RATE_LIMIT_PER_IP`.

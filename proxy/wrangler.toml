@@ -32,12 +32,12 @@ MAINTENANCE = "0"
 [[d1_databases]]
 binding = "DB"
 database_name = "radial-media-cache"
-database_id = "REPLACE_ME_D1_DATABASE_ID"
+database_id = "93868ba3-8b77-4e80-811b-7c7c1aa407dc"
 migrations_dir = "migrations"
 
 [[kv_namespaces]]
 binding = "TOKEN_KV"
-id = "REPLACE_ME_KV_NAMESPACE_ID"
+id = "63f842c13a12451193899ac5711696ea"
 
 [[durable_objects.bindings]]
 name = "IGDB_GATE"

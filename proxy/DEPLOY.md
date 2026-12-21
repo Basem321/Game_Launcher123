@@ -4,10 +4,21 @@ The Worker (`proxy/`) holds the three provider secrets and is the only place
 they exist. The launcher ships with no secret: it only knows the public
 Worker URL.
 
-> **Status in the build environment (2026-12-21):** not deployed. `npx wrangler
-> whoami` reported `You are not authenticated`, and `CLOUDFLARE_API_TOKEN` was
-> not set. Every step below is the exact sequence the owner runs once; no key
-> value is ever written to a file or printed.
+> **Status (2026-12-21): deployed and live-verified by the owner.**
+> Worker URL: `https://radial-media.kmr402050.workers.dev` (public, not a
+> secret). D1 `radial-media-cache` (`database_id`
+> `93868ba3-8b77-4e80-811b-7c7c1aa407dc`, migration `0001_init.sql` applied
+> remotely) and KV `TOKEN_KV` (id `63f842c13a12451193899ac5711696ea`) are
+> already written into `proxy/wrangler.toml`. All three secrets are uploaded
+> via `wrangler secret put`; their values are REDACTED and never written to a
+> file. `/v1/health` returns `200 OK` with `igdb: true` and
+> `steamgriddb: true`; the smoke run is recorded in
+> [`docs/PROXY.md`](../docs/PROXY.md) → Measured results and
+> `proxy/smoke.json`. The URL is baked into the release build.
+>
+> **Still to do:** rotate all three keys (they were shared in plain text with
+> the build session — see step 10), and optionally raise `RATE_LIMIT_PER_IP`
+> if large first-time libraries should resolve in one burst (see step 11).
 
 ## Prerequisites
 
@@ -151,6 +162,24 @@ Rotate all three keys after any plain-text sharing:
 3. Re-run step 4 with the new values (stdin only, history disabled).
 4. Optionally clear the cached Twitch token:
    `npx wrangler kv key delete --binding TOKEN_KV twitch_app_token_v1`.
+
+## 11. Rate-limit tuning (optional)
+
+`RATE_LIMIT_PER_IP = "120"` per minute is enough for normal browsing (visible
+tiles only), but a first-run library of ~30+ uncached games resolving at once
+can trip `429` because each game makes up to 4 Worker requests. To allow larger
+bursts, raise the limits in `proxy/wrangler.toml` and redeploy:
+
+```powershell
+# proxy/wrangler.toml [vars]
+# RATE_LIMIT_PER_IP = "600"
+# RATE_LIMIT_PER_INSTALL = "1200"
+npx wrangler deploy
+node proxy/smoke.mjs https://radial-media.kmr402050.workers.dev --out proxy/smoke.json
+```
+
+The global IGDB/SGDB gates and `DAILY_UPSTREAM_BUDGET` still bound upstream
+traffic; cache hits remain cheap.
 
 ## Free-plan limits (checked against Cloudflare docs on 2026-12-21)
 

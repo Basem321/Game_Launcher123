@@ -255,23 +255,58 @@ the launcher treats it as transient and falls back to keyless sources.
 
 ## Measured results
 
-**Not measured yet — the Worker is not deployed.** In this build environment
-`npx wrangler whoami` reported `You are not authenticated` and
-`CLOUDFLARE_API_TOKEN` was unset, so no live Worker exists and no
-`RADIAL_MEDIA_PROXY_URL` is baked into the release build. No numbers are
-claimed.
+**Deployed and live-verified on 2026-12-21** (owner-run; raw report committed at
+[`proxy/smoke.json`](../proxy/smoke.json)).
 
-Owner steps to produce measurements (exact commands in
-[`proxy/DEPLOY.md`](../proxy/DEPLOY.md)):
+| Item | Value |
+|---|---|
+| Public Worker URL | `https://radial-media.kmr402050.workers.dev` |
+| D1 durable cache | `radial-media-cache` (id `93868ba3-8b77-4e80-811b-7c7c1aa407dc`), migration `0001_init.sql` applied remotely |
+| KV namespace | `TOKEN_KV` (id `63f842c13a12451193899ac5711696ea`), Twitch token only |
+| Secrets | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `STEAMGRIDDB_API_KEY` uploaded with `wrangler secret put` via stdin (values REDACTED, never in the repo) |
+| `/v1/health` | `200 OK`, `configured: { igdb: true, steamgriddb: true }` |
+| Release build | `build.ps1 -MediaProxyUrl https://radial-media.kmr402050.workers.dev`; URL string present once in `dist/stage/launcher-ui.exe`; `--media-health` reports `onlineMediaEnabled`, `onlineMediaConfigured`, `igdbViaOnlineService`, `steamGridDbViaOnlineService` all `true` with no runtime env override |
 
-1. `npx wrangler login` (or set `CLOUDFLARE_API_TOKEN`), create D1 + KV, apply
-   migrations, set the three secrets via stdin, `npx wrangler deploy`.
-2. `node proxy/smoke.mjs <worker-url> --out smoke.json` — runs 60 neutral
-   titles/AppIDs in a cold pass and a warm pass and prints JSON with status,
-   latency, cache hit/miss, and counts of games with metadata, portrait art
-   and wide art.
-3. Paste the summary table here with the date, and bake the URL with
-   `build.ps1 -MediaProxyUrl <worker-url>`.
+### Smoke run (`node proxy/smoke.mjs <url> --out proxy/smoke.json`)
+
+Started `2026-12-21T14:31:05Z`; 63 neutral titles with Steam AppIDs; cold pass
+followed immediately by a warm pass.
+
+| Pass | Games | Metadata | Portrait | Wide | Portrait/Wide from IGDB | Requests | Statuses | Cache | avg / p95 / max ms |
+|---|---|---|---|---|---|---|---|---|---|
+| Cold | 63 | 31 | 31 | 31 | 31 / 31 | 190 | 123×200, 64×429, 3×503 | 0 HIT, 126 MISS, 64 NONE | 767 / 2049 / 4302 |
+| Warm | 63 | 28 | 31 | 31 | 28 / 28 | 190 | 118×200, 66×429, 3×503, 3×status-0 | 6 HIT, 115 MISS, 69 NONE | 830 / 3389 / 4797 |
+
+What the numbers mean (honest reading):
+
+- The first 31 of 63 titles in the list resolved end-to-end: IGDB metadata,
+  portrait cover and wide art, plus the SGDB lookup.
+- The remaining 32 titles returned `429 rate_limited` because the smoke script
+  fires 4 Worker requests per game (IGDB match + game, SGDB match + art) with
+  no pacing, so one edge IP exhausts `RATE_LIMIT_PER_IP = 120` per minute after
+  roughly 30 games. This is the per-IP abuse limit doing its job on an unpaced
+  burst, not an upstream failure; a paced run or a higher limit has **not** been
+  measured yet.
+- 3 requests returned transient `503` (concurrent IGDB gate queue) in the cold
+  pass and 3 requests failed at the network layer (`status 0`) in the warm
+  pass. The launcher treats both as transient and falls back to keyless
+  sources; the 10-minute circuit breaker bounds repeated failures.
+- Warm-pass cache hits were only 6 because most warm requests arrived inside the
+  same 60-second rate window and were rejected before the cache lookup.
+- Measured against this one live Worker from one machine; not a multi-user
+  benchmark.
+
+### Owner follow-ups
+
+- **Rotate the three provider keys** (they were shared in plain text with the
+  build session; treat them as compromised) and re-run `proxy/DEPLOY.md` step 4,
+  then optionally delete the cached token
+  (`npx wrangler kv key delete --binding TOKEN_KV twitch_app_token_v1`).
+- If a full library should resolve in one burst without hitting `429`, raise
+  `RATE_LIMIT_PER_IP` (e.g. `"600"`) and `RATE_LIMIT_PER_INSTALL` (e.g.
+  `"1200"`) in `proxy/wrangler.toml` and run `npx wrangler deploy`; the global
+  IGDB/SGDB gates and the daily upstream budget still bound upstream traffic.
+  Re-run `proxy/smoke.mjs` afterwards and replace the table above.
 
 ## Honest limits
 
