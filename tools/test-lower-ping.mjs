@@ -30,11 +30,11 @@ const libraryLaunch = readSrc("library_launch.rs");
 const guardProbe = readSrc("guard_probe.rs");
 const count = (haystack, needle) => haystack.split(needle).length - 1;
 
-const OFF_TEXT = "Off — turn on for Local Anti-Spike Mode: a local switch only. No driver, relay, route, or traffic-steering changes; it does not reduce base ISP or server ping.";
-const NEEDS_GUARD_TEXT = "On — needs Guard: the RadialGuard service is not running, so Local Anti-Spike Mode is not active yet. Nothing is rerouted or intercepted.";
-const ACTIVE_TEXT = "On — Active (Local Anti-Spike): Guard is running and may reduce local spikes from background processes on this PC. No base ISP or server ping improvement is claimed.";
-const DEGRADED_TEXT = "On — but Local Anti-Spike status cannot be verified (network_path_engine is Off or status is unreadable). Turn Lower the Ping! off and on again, or enable Network Path diagnostics in Advanced.";
-const BLOCKED_TEXT = "Blocked by anti-cheat policy for this game — enable Lower the Ping! for it only from the warning dialog in the game menu.";
+const OFF_TEXT = "Off — Local Anti-Spike Mode (local switch only; no base ISP or server ping claim).";
+const NEEDS_GUARD_TEXT = "On — Needs Guard (RadialGuard service not running).";
+const ACTIVE_TEXT = "On — Active (Local Anti-Spike) · Guard running; local spikes only.";
+const DEGRADED_TEXT = "On — Degraded (status cannot be verified; toggle off/on).";
+const BLOCKED_TEXT = "Blocked by anti-cheat policy for this game.";
 
 // --- Minimal DOM + RadialBridge harness for executing lower-ping.js ---
 const elements = new Map();

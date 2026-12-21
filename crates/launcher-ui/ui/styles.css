@@ -404,19 +404,22 @@ body::after {
   scrollbar-color: rgba(207, 211, 226, .26) transparent;
   scrollbar-width: thin;
 }
-/* Launcher details tab: fixed layout, never scrolls. Heights are
-   tightened in this scope so the full card (title, artwork,
-   summary, actions) fits the capped card height without clipping. */
-.game-card.details-locked { overflow-y: hidden; scrollbar-width: none; }
+/* Launcher details tab: compact fixed layout. The artwork keeps a real video
+   area (never collapses), the description gets room for four lines, and
+   buttons/lower-ping stay compact; only very short windows scroll. */
+.game-card.details-locked { overflow-y: auto; scrollbar-width: none; }
 .game-card.details-locked::-webkit-scrollbar { display: none; }
-.game-card.details-locked .artwork-box { max-height: min(205px, 24vh); }
-.game-card.details-locked .game-title { margin-bottom: 12px; }
-.game-card.details-locked .game-summary-row { min-height: 52px; margin-bottom: 14px; }
-/* Flex column: the artwork absorbs any vertical shortage instead of
-   the card content overflowing (clipped) or scrolling. */
 .game-card.details-locked { display: flex; flex-direction: column; }
 .game-card.details-locked .launcher-panel { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
-.game-card.details-locked .artwork-box { flex: 0 1 auto; min-height: 0; }
+.game-card.details-locked .game-title { margin-bottom: 10px; font-size: clamp(28px, 2.5vw, 42px); }
+.game-card.details-locked .artwork-box { flex: 0 0 auto; height: clamp(140px, 23vh, 220px); min-height: 130px; max-height: none; aspect-ratio: auto; margin-bottom: 14px; }
+.game-card.details-locked .game-summary-row { min-height: 0; margin-bottom: 12px; gap: 8px; }
+.game-card.details-locked .game-desc { max-height: 92px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 15px; line-height: 1.5; }
+.game-card.details-locked .actions { gap: 12px; }
+.game-card.details-locked .play-btn { min-height: 48px; min-width: 168px; padding: 0 26px; font-size: 15px; }
+.game-card.details-locked .play-btn .icon { --icon-size: 18px; }
+.game-card.details-locked .info-btn { min-width: 150px; min-height: 48px; padding: 0 18px; font-size: 14px; }
+.game-card.details-locked .fix-btn { min-height: 48px; padding: 0 16px; font-size: 13px; }
 .game-card.details-locked .game-title,
 .game-card.details-locked .game-summary-row,
 .game-card.details-locked .actions,
@@ -600,6 +603,8 @@ body::after {
   .utility-btn, .page-btn { min-height: 38px; }
   .game-card { min-height: auto; max-height: none; padding: 21px; border-radius: 21px; }
   .artwork-box { height: auto; aspect-ratio: 16 / 9; }
+  .game-card.details-locked .artwork-box { height: auto; min-height: 0; aspect-ratio: 16 / 9; }
+  .game-card.details-locked .game-desc { max-height: none; }
   .game-title { max-width: calc(100% - 58px); font-size: 30px; }
   .game-card-brand { top: 0; right: 0; width: 60px; height: 60px; }
   .game-summary-row { align-items: flex-start; flex-direction: column; gap: 8px; }
@@ -760,9 +765,9 @@ body.cards-mode .hint-bar, body.cards-mode #pageBtn, body.cards-mode .surprise-b
 
 /* --- Lower the Ping! master switch (main Launcher view) --- */
 .lower-ping-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap;
-  margin-top: 14px; padding: 11px 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  margin-top: 10px; padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 14px;
   background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 10%, rgba(15,17,25,.82)), rgba(13,15,22,.78));
   transition: border-color .2s, box-shadow .2s;
 }
@@ -770,33 +775,31 @@ body.cards-mode .hint-bar, body.cards-mode #pageBtn, body.cards-mode .surprise-b
   border-color: color-mix(in srgb, var(--accent-bright) 58%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), 0 8px 24px color-mix(in srgb, var(--accent) 16%, transparent);
 }
-.lower-ping-copy { min-width: 0; flex: 1 1 260px; display: flex; flex-direction: column; gap: 3px; }
-.lower-ping-heading { color: #fff; font-size: 15px; font-weight: 780; letter-spacing: -.01em; }
-.lower-ping-status { color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.lower-ping-copy { min-width: 0; flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; }
+.lower-ping-heading { color: #fff; font-size: 13.5px; font-weight: 780; letter-spacing: -.01em; }
+.lower-ping-status { color: var(--text-muted); font-size: 11.5px; line-height: 1.35; }
 .lower-ping-row[data-state="on"] .lower-ping-status { color: #e9ecf3; }
 .lower-ping-row[data-state="degraded"] { border-color: #f3a73b; }
 .lower-ping-row[data-state="degraded"] .lower-ping-status { color: #f3a73b; }
 .lower-ping-row[data-state="needs-guard"] { border-color: #f3a73b; }
 .lower-ping-row[data-state="needs-guard"] .lower-ping-status { color: #f3a73b; }
-.lower-ping-note { color: var(--text-faint); font-size: 10.5px; line-height: 1.45; }
-.lower-ping-diag { color: var(--text-muted); font-size: 10.5px; line-height: 1.45; }
-.lower-ping-diag[hidden] { display: none; }
-.lower-ping-notice { margin-top: 2px; color: #f3a73b; font-size: 11px; line-height: 1.45; }
+.lower-ping-note { color: var(--text-faint); font-size: 10px; line-height: 1.35; }
+.lower-ping-notice { margin-top: 2px; color: #f3a73b; font-size: 11px; line-height: 1.35; }
 .lower-ping-notice[hidden] { display: none; }
 .lower-ping-toggle {
-  flex: 0 0 auto; min-height: 44px; display: inline-flex; align-items: center; gap: 9px;
-  padding: 5px 12px 5px 6px; border: 1px solid var(--border-subtle); border-radius: 999px;
-  color: #dfe2ea; background: rgba(13,15,22,.75); cursor: pointer; font-size: 12px; font-weight: 700;
+  flex: 0 0 auto; min-height: 38px; display: inline-flex; align-items: center; gap: 8px;
+  padding: 4px 10px 4px 5px; border: 1px solid var(--border-subtle); border-radius: 999px;
+  color: #dfe2ea; background: rgba(13,15,22,.75); cursor: pointer; font-size: 11.5px; font-weight: 700;
   transition: border-color .2s, background .2s;
 }
 .lower-ping-toggle:hover { border-color: var(--accent-border); }
 .lower-ping-toggle[aria-checked="true"] { border-color: var(--accent-border); color: #fff; background: rgba(30,18,25,.82); }
 .lower-ping-toggle:disabled { opacity: .65; cursor: wait; }
 .lower-ping-toggle:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 3px; }
-.lower-ping-track { width: 46px; height: 26px; display: inline-flex; align-items: center; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.12); transition: background .2s; }
+.lower-ping-track { width: 42px; height: 24px; display: inline-flex; align-items: center; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.12); transition: background .2s; }
 .lower-ping-toggle[aria-checked="true"] .lower-ping-track { background: linear-gradient(110deg, var(--accent-bright), var(--accent)); }
-.lower-ping-thumb { width: 20px; height: 20px; border-radius: 50%; background: #f7f8fb; box-shadow: 0 2px 6px rgba(0,0,0,.4); transition: transform .2s cubic-bezier(.22,1,.36,1); }
-.lower-ping-toggle[aria-checked="true"] .lower-ping-thumb { transform: translateX(20px); }
+.lower-ping-thumb { width: 18px; height: 18px; border-radius: 50%; background: #f7f8fb; box-shadow: 0 2px 6px rgba(0,0,0,.4); transition: transform .2s cubic-bezier(.22,1,.36,1); }
+.lower-ping-toggle[aria-checked="true"] .lower-ping-thumb { transform: translateX(18px); }
 @media (max-width: 760px) {
   .advanced-overlay { padding: 12px; }
   .advanced-sheet { max-height: 94vh; padding: 18px; }

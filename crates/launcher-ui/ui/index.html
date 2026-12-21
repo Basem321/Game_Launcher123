@@ -157,12 +157,11 @@
           <button class="sec-btn info-btn" id="infoBtn"><span class="icon" data-icon="info" aria-hidden="true"></span> More Info</button>
           <button class="sec-btn fix-btn" id="fixBtn" title="Fix artwork or game match"><span class="icon" data-icon="edit" aria-hidden="true"></span> Fix Match</button>
         </div>
-        <div class="lower-ping-row" id="lowerPingRow" data-state="off">
+        <div class="lower-ping-row" id="lowerPingRow" data-state="off" title="Local Anti-Spike Mode coordinates with RadialGuard to reduce local spikes from background apps. No base ISP or server ping improvement is claimed.">
           <div class="lower-ping-copy">
             <div class="lower-ping-heading" id="lowerPingLabel">Lower the Ping!</div>
-            <p class="lower-ping-status" id="lowerPingStatus" aria-live="polite">Off — turn on for Local Anti-Spike Mode: a local switch only. No driver, relay, route, or traffic-steering changes; it does not reduce base ISP or server ping.</p>
-            <p class="lower-ping-note" id="lowerPingNote">Local Anti-Spike Mode: a local switch only. No kernel driver, packet interception, remote relay, VPS, route change, or traffic simulation is used, and no base ISP or server ping improvement is claimed. Guard (when running) may reduce local spikes caused by background processes on the same PC.</p>
-            <p class="lower-ping-diag" id="lowerPingDiag" hidden></p>
+            <p class="lower-ping-status" id="lowerPingStatus" aria-live="polite">Off — Local Anti-Spike Mode (local switch only; no base ISP or server ping claim).</p>
+            <p class="lower-ping-note" id="lowerPingNote">Local Anti-Spike Mode: no base ISP or server ping improvement is claimed; no driver, relay, route, or traffic change.</p>
             <p class="lower-ping-notice" id="lowerPingNotice" aria-live="polite" hidden></p>
           </div>
           <button type="button" class="lower-ping-toggle" id="lowerPingToggle" role="switch" aria-checked="false" aria-labelledby="lowerPingLabel" aria-describedby="lowerPingStatus lowerPingNote">
