@@ -44,6 +44,17 @@ function featureCheck(key, label) {
   return `<label class="settings-row">${label}<input type="checkbox" data-feature="${key}" ${state.features[key] ? "checked" : ""}></label>`;
 }
 
+function mediaServiceStatusText() {
+  const status = state.mediaServiceStatus || {};
+  if (!status.workerConfigured) {
+    return "Online media service: not configured in this build; keyless sources are used.";
+  }
+  const host = escapeHtml(status.workerHost || "configured endpoint");
+  const stateLabel = status.onlineEnabled ? "on" : "off";
+  const paused = status.circuitOpen ? " · temporarily paused after repeated failures" : "";
+  return `Online media service: ${host} (${stateLabel})${paused}.`;
+}
+
 export function openSettingsModal() {
   sfx("popup_open");
   state.modalMode = "settings";
@@ -70,19 +81,14 @@ export function openSettingsModal() {
     <label class="settings-row">Spin animation <input type="checkbox" id="optSpin" ${state.prefs.spinEnabled ? "checked" : ""}></label>
     <label class="settings-row">Dynamic accent colors <input type="checkbox" id="optAccent" ${state.prefs.accentColors !== false ? "checked" : ""}></label>
     <label class="settings-row">Artwork on wheel slices <input type="checkbox" id="optArtwork" ${state.prefs.slideArtwork !== false ? "checked" : ""}></label>
-    <div class="settings-section">Artwork &amp; Metadata — No API Key Needed</div>
-    <p class="settings-note">Basic discovery and artwork work with no keys at all: local game detection, Steam CDN artwork for verified Steam games, Wikipedia fallback, executable icons, cached images, and deterministic built-in placeholders. The providers below are optional enrichment only — the launcher is fully usable without them, including offline.</p>
-    <div class="settings-section">Optional Providers (API keys)</div>
-    <p class="settings-note">Saved keys stay encrypted with Windows DPAPI and are only ever sent from the Rust backend. Leave blank to keep saved values. IGDB: ${state.mediaCredentialStatus.igdbCredentialsConfigured ? "configured" : "not configured"}; SteamGridDB: ${state.mediaCredentialStatus.steamGridDbKeyConfigured ? "configured" : "not configured"}.</p>
-    <label class="settings-row">IGDB Client ID <input type="text" id="optIgdbId" autocomplete="off"></label>
-    <label class="settings-row">New IGDB Client Secret <input type="password" id="optIgdbSecret" autocomplete="new-password"></label>
-    <label class="settings-row">New SteamGridDB API Key <input type="password" id="optSgdbKey" autocomplete="new-password"></label>
-    <label class="settings-row">Clear saved IGDB credentials <input type="checkbox" id="clearIgdb"></label>
-    <label class="settings-row">Clear saved SteamGridDB key <input type="checkbox" id="clearSgdb"></label>
-    <button class="sec-btn" type="button" data-test-connections>Test IGDB and SteamGridDB keys</button>
-    <p class="settings-note" id="providerTestStatus" aria-live="polite"></p>
-    <p class="settings-note">How to get free keys: create a Twitch developer application at dev.twitch.tv/console/apps (redirect http://localhost, category Game Integration) for the IGDB Client ID and secret; get a SteamGridDB key from your SteamGridDB profile settings.</p>
-    <p class="settings-note">When configured, game data can be enriched by IGDB and artwork by SteamGridDB; otherwise the keyless sources above are used.</p>
+    <div class="settings-section">Artwork &amp; Metadata</div>
+    <p class="settings-note">No API keys are needed. Game titles (and Steam App IDs when known) are sent to the public media service to fetch artwork and info; when the service is off or unavailable, keyless sources are used: Steam store data and artwork, Wikipedia, local icons, cached images, and built-in placeholders.</p>
+    <label class="settings-row">Use online media service <input type="checkbox" id="optOnlineMedia" ${state.prefs.onlineMediaEnabled !== false ? "checked" : ""}></label>
+    <p class="settings-note" id="onlineMediaDisclosure">When on, game titles are sent to the media service to fetch artwork and info. Off means keyless sources only.</p>
+    <p class="settings-note" id="mediaServiceStatus">${mediaServiceStatusText()}</p>
+    <div class="settings-row"><button class="sec-btn" type="button" data-reset-install-id>Reset install ID</button><span class="settings-note" id="installIdStatus" aria-live="polite"></span></div>
+    <div class="settings-section">About &amp; Attribution</div>
+    <p class="settings-note">Game metadata and artwork come from <a href="https://www.igdb.com" target="_blank" rel="noopener noreferrer">IGDB</a> through the online media service. Additional artwork comes from <a href="https://www.steamgriddb.com" target="_blank" rel="noopener noreferrer">SteamGridDB</a> where used. Steam and Wikipedia are keyless fallbacks. IGDB data is provided by IGDB.com; SteamGridDB artwork is provided by SteamGridDB.com.</p>
     <div class="settings-section">Optional Rust Features</div>
     ${featureCheck("images_per_slice", "Artwork on wheel slices")}
     ${featureCheck("themes_json", "Load themes.json overrides")}
@@ -110,7 +116,7 @@ export function openFixMatchModal(game) {
     <div id="fixResults" style="display:flex;flex-direction:column;gap:5px;max-height:180px;overflow:auto;"></div>
     <label>Display name<input id="fixTitle" type="text" value="${escapeHtml(game.Name)}"></label>
     <label>Selected match ID<input id="fixMatchId" type="text" inputmode="numeric" value="${escapeHtml(game.SteamAppId || "")}" placeholder="Choose a search result or enter an ID"></label>
-    <p style="color:var(--text-muted)">Steam App ID 480 is blocked. IGDB and SteamGridDB searches need saved credentials. Matches are saved in the shared override file.</p>`;
+    <p style="color:var(--text-muted)">Steam App ID 480 is blocked. IGDB and SteamGridDB searches use the online media service. Matches are saved in the shared override file.</p>`;
   dom.modalOverlay().style.display = "grid";
   focusModalFirst();
   // Match the established dialog behavior: run the initial Steam search as soon as it opens.
@@ -145,6 +151,7 @@ export async function saveModal(callbacks) {
         gameGuardEnabled: !!state.prefs.gameGuardEnabled,
         lowerPingEnabled: !!state.prefs.lowerPingEnabled,
         displayMode: state.prefs.displayMode || localStorage.getItem("radial-display-mode") || "wheel",
+        onlineMediaEnabled: document.getElementById("optOnlineMedia").checked,
       };
       const nextFeatures = { ...state.features };
       document.querySelectorAll("[data-feature]").forEach((input) => {
@@ -152,17 +159,6 @@ export async function saveModal(callbacks) {
       });
       const changedPrefs = Object.keys(nextPrefs).filter((key) => nextPrefs[key] !== state.prefs?.[key]);
       const changedFeatures = Object.keys(nextFeatures).filter((key) => nextFeatures[key] !== state.features?.[key]);
-      const credentialInput = {
-        igdbClientId: document.getElementById("optIgdbId").value.trim(),
-        igdbClientSecret: document.getElementById("optIgdbSecret").value.trim(),
-        steamGridDbApiKey: document.getElementById("optSgdbKey").value.trim(),
-        clearIgdb: document.getElementById("clearIgdb").checked,
-        clearSgdb: document.getElementById("clearSgdb").checked,
-      };
-      if (Object.values(credentialInput).some((value) => value)) {
-        await invoke("set_media_credentials", credentialInput);
-        state.mediaCredentialStatus = await invoke("get_media_credential_status", {});
-      }
       const savedPrefs = await invoke("set_launcher_settings", { settings: nextPrefs, changed: changedPrefs });
       const savedFeatures = await invoke("set_features", { features: nextFeatures, changed: changedFeatures });
       const mergedPrefs = { ...state.prefs };
@@ -175,6 +171,9 @@ export async function saveModal(callbacks) {
       }
       state.prefs = mergedPrefs;
       state.features = mergedFeatures;
+      if (changedPrefs.includes("onlineMediaEnabled")) {
+        state.mediaServiceStatus = await invoke("get_media_service_status", {}).catch(() => state.mediaServiceStatus);
+      }
       // BUG-114: stop the 120ms gamepad wakeups entirely when disabled
       // instead of polling-and-early-returning forever.
       if (!state.features.xinput && state.gamepadTimer) {

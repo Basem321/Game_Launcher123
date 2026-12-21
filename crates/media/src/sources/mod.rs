@@ -4,6 +4,8 @@ pub mod local;
 pub mod sgdb;
 pub mod steam;
 pub mod wikipedia;
+pub(crate) mod worker;
+pub mod worker_search;
 
 use crate::failure_cache::MediaFailureKind;
 use crate::models::MediaResult;

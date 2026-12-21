@@ -250,6 +250,15 @@ fn fetch_app_details(
         String::from("Steam")
     };
     media.steam_lookup_result = format!("matched appId {app_id}");
+    let cdn = endpoints.steam_cdn_base.trim_end_matches('/');
+    media.portrait_candidates.push(GameMediaImageCandidate {
+        url: format!("{cdn}/steam/apps/{app_id}/library_600x900.jpg"),
+        source: String::from("Steam"),
+        is_panoramic_fallback: false,
+        width: 600,
+        height: 900,
+        score: 9.0,
+    });
     media.background_candidates.push(GameMediaImageCandidate {
         url: hero_candidate_url,
         source: String::from("Steam"),
@@ -258,5 +267,27 @@ fn fetch_app_details(
         height: 620,
         score: 10.0,
     });
+    if let Some(shots) = data.get("screenshots").and_then(Value::as_array) {
+        for shot in shots.iter().take(3) {
+            let Some(url) = shot.get("path_full").and_then(Value::as_str) else {
+                continue;
+            };
+            let url = url.trim();
+            let allowed = url.starts_with("https://")
+                && (url.contains(".steamstatic.com/") || url.contains(".akamaized.net/"))
+                && !url.chars().any(|c| c.is_whitespace() || c.is_control());
+            if !allowed || media.background_candidates.iter().any(|c| c.url == url) {
+                continue;
+            }
+            media.background_candidates.push(GameMediaImageCandidate {
+                url: url.to_owned(),
+                source: String::from("Steam"),
+                is_panoramic_fallback: false,
+                width: 1920,
+                height: 1080,
+                score: 7.5,
+            });
+        }
+    }
     SourceOutcome::Found(media)
 }

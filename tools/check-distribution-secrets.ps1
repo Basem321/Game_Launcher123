@@ -30,7 +30,7 @@ if ($nonEmpty.Count -gt 0) {
     [Console]::Error.WriteLine(
         "Distribution build refused: compile-time API keys are non-empty in crates\media\src\Secrets.rs (" +
         ($nonEmpty -join ', ') +
-        "). Remove them from Secrets.rs and keep per-user keys in DPAPI settings instead."
+        "). Remove them from Secrets.rs; provider keys live only in the online media Worker (wrangler secret put)."
     )
     exit 1
 }

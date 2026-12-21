@@ -1,9 +1,11 @@
-use super::{load_media_credentials, MediaSearchHit, SteamSearchHit};
+use super::{MediaSearchHit, SteamSearchHit};
+use crate::media_online::load_online_config;
 use radial_core::naming::{NameCandidateGenerator, NameCleaner};
 use radial_media::models::{HttpTransport, UreqTransport};
-use radial_media::sources::igdb::IgdbClientState;
 use radial_media::sources::url_encode;
+use radial_media::sources::worker_search::{search_igdb, search_sgdb};
 use radial_media::time::SystemClock;
+use radial_media::worker_client::CircuitBreaker;
 
 pub(super) fn search_steam_matches_sync(query: String) -> Result<Vec<SteamSearchHit>, String> {
     let clean = NameCandidateGenerator::generate(Some(&query), 1)
@@ -71,118 +73,46 @@ pub(super) fn search_media_matches_sync(
                 })
                 .collect()
         }),
-        "igdb" => search_igdb_matches(&clean),
-        "steamgriddb" | "sgdb" => search_sgdb_matches(&clean),
+        "igdb" => {
+            let online = load_online_config();
+            let transport = UreqTransport;
+            let clock = SystemClock;
+            let circuit = CircuitBreaker::global();
+            let sleep_fn = |millis: i64| {
+                if millis > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(millis as u64));
+                }
+            };
+            search_igdb(&online, &transport, &clock, &sleep_fn, &circuit, &clean).map(|hits| {
+                hits.into_iter()
+                    .map(|hit| MediaSearchHit {
+                        id: hit.id,
+                        name: hit.name,
+                        capsule_url: String::new(),
+                    })
+                    .collect()
+            })
+        }
+        "steamgriddb" | "sgdb" => {
+            let online = load_online_config();
+            let transport = UreqTransport;
+            let clock = SystemClock;
+            let circuit = CircuitBreaker::global();
+            let sleep_fn = |millis: i64| {
+                if millis > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(millis as u64));
+                }
+            };
+            search_sgdb(&online, &transport, &clock, &sleep_fn, &circuit, &clean).map(|hits| {
+                hits.into_iter()
+                    .map(|hit| MediaSearchHit {
+                        id: hit.id,
+                        name: hit.name,
+                        capsule_url: String::new(),
+                    })
+                    .collect()
+            })
+        }
         _ => Err("Unknown media match provider".to_owned()),
     }
-}
-
-pub(super) fn search_igdb_matches(query: &str) -> Result<Vec<MediaSearchHit>, String> {
-    let credentials = load_media_credentials();
-    if credentials.igdb_client_id.trim().is_empty()
-        || credentials.igdb_client_secret.trim().is_empty()
-    {
-        return Err("IGDB credentials are not configured".to_owned());
-    }
-
-    // BUG-102: escape backslashes too (a trailing \" previously broke
-    // out of the Apicalypse quoted string) — reuse the crate escaper.
-    let escaped = radial_media::sources::igdb::escape_igdb_query(query);
-    let body = format!("search \"{escaped}\";\nfields name;\nlimit 10;");
-    let clock = SystemClock;
-    let transport = UreqTransport;
-    let mut state = IgdbClientState::default();
-    let token = state
-        .ensure_token(
-            &credentials.igdb_client_id,
-            &credentials.igdb_client_secret,
-            &clock,
-            &transport,
-        )
-        .map_err(|(_, message)| message)?;
-    let delay = |millis: i64| {
-        if millis > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(millis as u64));
-        }
-    };
-    let response = state
-        .post_with_rate_limit(
-            "https://api.igdb.com/v4/games",
-            &body,
-            &credentials.igdb_client_id,
-            &token,
-            &clock,
-            &delay,
-            &transport,
-        )
-        .map_err(|(_, message)| message)?;
-    if response.status >= 400 {
-        return Err(format!("IGDB search returned HTTP {}", response.status));
-    }
-    let root: serde_json::Value =
-        serde_json::from_str(&response.body).map_err(|error| error.to_string())?;
-    Ok(root
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|item| {
-            let id = item.get("id").and_then(|value| {
-                value
-                    .as_u64()
-                    .map(|id| id.to_string())
-                    .or_else(|| value.as_str().map(str::to_owned))
-            })?;
-            let name = item.get("name")?.as_str()?.to_owned();
-            (!id.is_empty() && !name.trim().is_empty()).then_some(MediaSearchHit {
-                id,
-                name,
-                capsule_url: String::new(),
-            })
-        })
-        .collect())
-}
-
-pub(super) fn search_sgdb_matches(query: &str) -> Result<Vec<MediaSearchHit>, String> {
-    let key = load_media_credentials().steam_grid_db_api_key;
-    if key.trim().is_empty() {
-        return Err("SteamGridDB credentials are not configured".to_owned());
-    }
-    let url = format!(
-        "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
-        url_encode(query)
-    );
-    let authorization = format!("Bearer {}", key.trim());
-    let response = UreqTransport
-        .get(&url, &[("Authorization", authorization.as_str())])
-        .map_err(|error| error.to_string())?;
-    if response.status >= 400 {
-        return Err(format!(
-            "SteamGridDB search returned HTTP {}",
-            response.status
-        ));
-    }
-    let root: serde_json::Value =
-        serde_json::from_str(&response.body).map_err(|error| error.to_string())?;
-    let Some(items) = root.get("data").and_then(serde_json::Value::as_array) else {
-        return Ok(Vec::new());
-    };
-    Ok(items
-        .iter()
-        .filter_map(|item| {
-            let id = item.get("id").and_then(|value| {
-                value
-                    .as_u64()
-                    .map(|id| id.to_string())
-                    .or_else(|| value.as_str().map(str::to_owned))
-            })?;
-            let name = item.get("name")?.as_str()?.to_owned();
-            (id.parse::<u64>().is_ok_and(|id| id > 0) && !name.trim().is_empty()).then_some(
-                MediaSearchHit {
-                    id,
-                    name,
-                    capsule_url: String::new(),
-                },
-            )
-        })
-        .collect())
 }

@@ -59,10 +59,21 @@ pub(crate) fn set_launcher_settings_sync(
 ) -> Result<LauncherSettings, String> {
     let _guard = crate::settings_tx::lock_settings_transaction()?;
     let dir = data_dir();
-    match changed {
-        Some(fields) => settings.save_fields(&dir, &fields),
-        None => settings.save_all(&dir),
+    let online_changed = changed
+        .as_ref()
+        .is_none_or(|fields| fields.iter().any(|f| f == "onlineMediaEnabled"));
+    let saved = match changed {
+        Some(fields) => settings.save_fields(&dir, &fields)?,
+        None => settings.save_all(&dir)?,
+    };
+    if online_changed {
+        // Turning the online media service off/on changes which artwork
+        // sources are available: clear negative artwork records atomically
+        // so games retry immediately instead of waiting out the 24h TTL.
+        let _config_guard = crate::artwork_commands::lock_artwork_config();
+        crate::artwork_commands::clear_artwork_fail_records_locked(&dir.join("artwork"));
     }
+    Ok(saved)
 }
 
 #[tauri::command]

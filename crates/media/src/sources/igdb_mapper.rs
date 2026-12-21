@@ -54,13 +54,33 @@ pub(super) fn map_igdb_game(
                     // BUG-074: image ids are interpolated into a URL —
                     // only IGDB id characters are accepted.
                     if is_valid_igdb_image_id(img_id) {
-                        urls.push(format!(
-                            "{image_base}/igdb/image/upload/t_1080p/{img_id}.jpg"
+                        let width = item
+                            .get("width")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(1920)
+                            .clamp(0, 100_000) as i32;
+                        let height = item
+                            .get("height")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(1080)
+                            .clamp(0, 100_000) as i32;
+                        urls.push((
+                            format!("{image_base}/igdb/image/upload/t_1080p/{img_id}.jpg"),
+                            width,
+                            height,
                         ));
                     }
                 }
             }
         }
+    }
+    if let Some(url) = entry
+        .get("url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|u| u.len() <= 300 && u.starts_with("https://www.igdb.com/"))
+    {
+        media.igdb_url = url.to_owned();
     }
     if let Some(cover_id) = entry
         .get("cover")
@@ -69,24 +89,34 @@ pub(super) fn map_igdb_game(
         .filter(|id| is_valid_igdb_image_id(id))
     {
         media.cover_url = format!("{image_base}/igdb/image/upload/t_cover_big/{cover_id}.jpg");
+        media.portrait_candidates.push(GameMediaImageCandidate {
+            url: format!("{image_base}/igdb/image/upload/t_cover_big_2x/{cover_id}.jpg"),
+            source: String::from("IGDB"),
+            is_panoramic_fallback: false,
+            width: 528,
+            height: 748,
+            score: 8.5,
+        });
         if urls.is_empty() {
-            urls.push(format!(
-                "{image_base}/igdb/image/upload/t_1080p/{cover_id}.jpg"
+            urls.push((
+                format!("{image_base}/igdb/image/upload/t_1080p/{cover_id}.jpg"),
+                528,
+                748,
             ));
         }
     }
-    if let Some(first_url) = urls.first() {
+    if let Some((first_url, _, _)) = urls.first() {
         media.hero_url = first_url.clone();
         media.poster_url = first_url.clone();
         media.image_source = String::from("IGDB");
     }
-    for url in urls {
+    for (url, width, height) in urls {
         media.background_candidates.push(GameMediaImageCandidate {
             url,
             source: String::from("IGDB"),
             is_panoramic_fallback: false,
-            width: 1920,
-            height: 1080,
+            width,
+            height,
             score: 8.0,
         });
     }

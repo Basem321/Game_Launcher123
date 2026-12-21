@@ -22,10 +22,17 @@ pub struct LauncherSettings {
     /// Library display mode: "wheel" (default) or "cards".
     #[serde(default = "default_display_mode")]
     pub display_mode: String,
+    /// "Use online media service" toggle (default on). Off = keyless only.
+    #[serde(default = "default_online_media")]
+    pub online_media_enabled: bool,
 }
 
 fn default_display_mode() -> String {
     "wheel".to_owned()
+}
+
+fn default_online_media() -> bool {
+    true
 }
 
 /// Normalize a stored/user display mode; anything unknown is "wheel".
@@ -55,6 +62,7 @@ impl Default for LauncherSettings {
             game_guard_enabled: false,
             lower_ping_enabled: false,
             display_mode: default_display_mode(),
+            online_media_enabled: default_online_media(),
         }
     }
 }
@@ -107,6 +115,11 @@ impl LauncherSettings {
         read_bool(obj, "SlideArtwork", &mut settings.slide_artwork);
         read_bool(obj, "GameGuardEnabled", &mut settings.game_guard_enabled);
         read_bool(obj, "LowerPingEnabled", &mut settings.lower_ping_enabled);
+        read_bool(
+            obj,
+            "OnlineMediaEnabled",
+            &mut settings.online_media_enabled,
+        );
         // Legacy keys from removed features (e.g. old proxy/media fields) are ignored.
         if let Some(mode) = obj.get("DisplayMode").and_then(Value::as_str) {
             settings.display_mode = normalize_display_mode(mode);

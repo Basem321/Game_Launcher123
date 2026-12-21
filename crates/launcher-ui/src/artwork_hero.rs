@@ -8,13 +8,12 @@
 
 use crate::artwork_ladder::{parse_store_media, pick_first_wide, steam_cdn_url, steam_wide_ladder};
 use crate::artwork_queue::{is_backing_off, next_retry_at_ms, RetryKind};
+
+#[path = "artwork_hero_fetch.rs"]
+mod fetch;
 use serde_json::{json, Value};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-const STORE_URL: &str = "https://store.steampowered.com/api/appdetails";
-const MAX_STORE_BYTES: u64 = 1024 * 1024;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -85,10 +84,28 @@ fn clear_retry(dir: &Path, stem: &str) {
 
 /// Core resolution with injected store/image fetchers (tests use mocks;
 /// production passes the real HTTPS fetchers below).
+#[cfg(test)]
 pub(crate) fn resolve_hero_artwork_with(
     dir: &Path,
     stem: &str,
     app_id: &str,
+    fetch_store: &dyn Fn(&str) -> Option<String>,
+    fetch_image: &mut dyn FnMut(&str) -> crate::artwork_ladder::FetchResult,
+    now_ms: u64,
+) -> Result<String, String> {
+    resolve_hero_artwork_with_candidates(dir, stem, app_id, &[], fetch_store, fetch_image, now_ms)
+}
+
+/// Same as `resolve_hero_artwork_with` but tries resolver-provided wide
+/// candidates (IGDB / SteamGridDB / Steam, already ranked by resolution)
+/// before the keyless Steam ladder. Every candidate is downloaded and
+/// validated (magic bytes, dimensions, wide aspect, size cap) before use.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_hero_artwork_with_candidates(
+    dir: &Path,
+    stem: &str,
+    app_id: &str,
+    extra_candidates: &[(&'static str, String)],
     fetch_store: &dyn Fn(&str) -> Option<String>,
     fetch_image: &mut dyn FnMut(&str) -> crate::artwork_ladder::FetchResult,
     now_ms: u64,
@@ -106,15 +123,31 @@ pub(crate) fn resolve_hero_artwork_with(
             ));
         }
     }
-    if steam_cdn_url(app_id, "header.jpg").is_none() {
-        return Err("no verified Steam AppID for wide hero artwork".into());
+    let has_steam_id = steam_cdn_url(app_id, "header.jpg").is_some();
+    if !has_steam_id && extra_candidates.is_empty() {
+        return Err("no verified wide artwork candidate".into());
     }
-    let store = fetch_store(app_id)
-        .map(|raw| parse_store_media(&raw))
-        .unwrap_or_default();
-    let ladder = steam_wide_ladder(app_id, &store);
+    let store = if has_steam_id {
+        fetch_store(app_id)
+            .map(|raw| parse_store_media(&raw))
+            .unwrap_or_default()
+    } else {
+        Default::default()
+    };
+    let mut ladder: Vec<(&'static str, String)> = Vec::new();
+    for (source, url) in extra_candidates {
+        let url = url.trim();
+        if !url.is_empty() && !ladder.iter().any(|(_, existing)| existing == url) {
+            ladder.push((*source, url.to_owned()));
+        }
+    }
+    for (source, url) in steam_wide_ladder(app_id, &store) {
+        if !ladder.iter().any(|(_, existing)| existing == &url) {
+            ladder.push((source, url));
+        }
+    }
     if ladder.is_empty() {
-        return Err("no verified Steam AppID for wide hero artwork".into());
+        return Err("no verified wide artwork candidate".into());
     }
     match pick_first_wide(&ladder, fetch_image) {
         Ok((source, url, bytes, dims)) => {
@@ -153,74 +186,51 @@ pub(crate) fn resolve_hero_artwork_with(
     }
 }
 
-fn fetch_store_real(app_id: &str) -> Option<String> {
-    let numeric = app_id
-        .trim()
-        .parse::<u64>()
-        .ok()
-        .filter(|n| *n > 0 && *n != 480)?;
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    let agent = AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .timeout_connect(std::time::Duration::from_secs(4))
-            .timeout(std::time::Duration::from_secs(8))
-            .build()
-    });
-    let url = format!("{STORE_URL}?appids={numeric}&filters=screenshots,basic&l=english&cc=US");
-    let response = agent
-        .get(&url)
-        .set("User-Agent", "RadialLauncher")
-        .call()
-        .ok()?;
-    if response.status() != 200 {
-        return None;
-    }
-    let mut raw = String::new();
-    response
-        .into_reader()
-        .take(MAX_STORE_BYTES)
-        .read_to_string(&mut raw)
-        .ok()?;
-    Some(raw)
-}
-
-fn throttle_hero_fetch() {
-    static LIMITER: std::sync::OnceLock<std::sync::Mutex<crate::artwork_queue::RateLimiter>> =
-        std::sync::OnceLock::new();
-    let limiter =
-        LIMITER.get_or_init(|| std::sync::Mutex::new(crate::artwork_queue::RateLimiter::new(200)));
-    let wait_ms = limiter
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .reserve(now_ms());
-    if wait_ms > 0 {
-        std::thread::sleep(std::time::Duration::from_millis(wait_ms.min(2000)));
+fn source_label(source: &str) -> &'static str {
+    match source.trim().to_ascii_lowercase().as_str() {
+        "igdb" => "IGDB",
+        "steamgriddb" => "SteamGridDB",
+        "steam" => "Steam",
+        _ => "Resolver",
     }
 }
 
 fn resolve_sync(unique_id: String, name: String, steam_app_id: String) -> Option<String> {
     let identity = if unique_id.trim().is_empty() {
-        name
+        name.clone()
     } else {
-        unique_id
+        unique_id.clone()
     };
-    if identity.trim().is_empty() || steam_app_id.trim().is_empty() {
+    if identity.trim().is_empty() {
         return None;
     }
     let dir = crate::artwork_commands::artwork_dir();
     std::fs::create_dir_all(&dir).ok()?;
     let stem = crate::artwork_commands::cache_stem(&identity);
+    let media = crate::media_commands::resolve_card_media_sync(&unique_id, &name, &steam_app_id);
+    let extra: Vec<(&'static str, String)> = media
+        .background_candidates
+        .iter()
+        .take(6)
+        .map(|candidate| (source_label(&candidate.source), candidate.url.clone()))
+        .collect();
+    let effective_app_id = if media.app_id.trim().is_empty() {
+        steam_app_id.as_str()
+    } else {
+        media.app_id.trim()
+    };
     let mut fetch_image = |url: &str| {
-        throttle_hero_fetch();
+        fetch::throttle_hero_fetch();
         let mapped =
             |failure: crate::artwork_commands::RemoteFailure| (failure.kind, failure.retry_after);
         crate::artwork_commands::safe_download_image_classified(url).map_err(mapped)
     };
-    resolve_hero_artwork_with(
+    resolve_hero_artwork_with_candidates(
         &dir,
         &stem,
-        &steam_app_id,
-        &fetch_store_real,
+        effective_app_id,
+        &extra,
+        &fetch::fetch_store_real,
         &mut fetch_image,
         now_ms(),
     )

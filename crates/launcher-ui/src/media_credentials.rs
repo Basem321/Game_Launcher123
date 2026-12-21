@@ -26,27 +26,10 @@ fn resolve_stored_secret(
     }
 }
 
-/// `(igdb_failed, steamgriddb_failed)` for credential-status surfacing
-/// (BUG-089): stored DPAPI blobs that cannot be decrypted under the
-/// current Windows user (e.g. settings.json moved to another account).
-pub(super) fn dpapi_unprotect_failures() -> (bool, bool) {
-    let path = data_dir().join("settings.json");
-    let Some(object) = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|value| value.as_object().cloned())
-    else {
-        return (false, false);
-    };
-    (
-        resolve_stored_secret(&object, "IgdbClientSecretEncrypted", "IgdbClientSecret").1,
-        resolve_stored_secret(&object, "SteamGridDbApiKeyEncrypted", "SteamGridDbApiKey").1,
-    )
-}
-
 /// Removes cleared credentials from the legacy plaintext `keys.json`
 /// so a user clear cannot be undone by the legacy fallback (BUG-089).
 /// Key matching mirrors `parse_legacy_keys` (case-insensitive, nested).
+#[cfg(test)]
 pub(super) fn clear_legacy_keys(clear_igdb: bool, clear_sgdb: bool) -> Result<(), String> {
     let path = data_dir().join("keys.json");
     if !path.exists() {
@@ -63,6 +46,7 @@ pub(super) fn clear_legacy_keys(clear_igdb: bool, clear_sgdb: bool) -> Result<()
     Ok(())
 }
 
+#[cfg(test)]
 fn strip_legacy_keys(value: &mut serde_json::Value, clear_igdb: bool, clear_sgdb: bool) {
     fn strip(value: &mut serde_json::Value, names: &[&str]) {
         match value {
@@ -125,8 +109,7 @@ pub(crate) fn load_media_credentials() -> radial_media::models::MediaCredentials
     }
     // BUG-089: an encrypted value that fails DPAPI unprotection is an
     // explicit failure â€” never silently fall back to a stale plaintext
-    // field or legacy keys.json for that credential. The failure is
-    // surfaced via `dpapi_unprotect_failures()` in credential status.
+    // field or legacy keys.json for that credential.
     let (secret, igdb_failed) =
         resolve_stored_secret(&object, "IgdbClientSecretEncrypted", "IgdbClientSecret");
     if let Some(secret) = secret {

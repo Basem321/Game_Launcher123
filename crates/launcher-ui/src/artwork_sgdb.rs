@@ -1,35 +1,10 @@
-//! SteamGridDB API v2 client for card artwork (extracted from
-//! artwork_commands.rs to respect the 300-line file limit).
-//! Identity gate: strict normalized-title equality only —
-//! edition/remaster variants and ambiguous duplicates never match.
-
-use super::agent;
-use std::io::Read;
-
-fn response_json(resp: ureq::Response) -> Option<serde_json::Value> {
-    let mut text = String::new();
-    resp.into_reader()
-        .take(2 * 1024 * 1024)
-        .read_to_string(&mut text)
-        .ok()?;
-    serde_json::from_str(&text).ok()
-}
-
-fn url_encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(byte));
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}
+//! Pure SteamGridDB artwork helpers (grid ranking + strict title identity).
+//! Network access moved to the online media service; these pure functions
+//! keep the existing ranking/identity contract unit-tested.
 
 /// Pick the best SteamGridDB grid: portrait near 2:3 first, then the
 /// largest area; score (community rating) only breaks near-ties.
+#[cfg(test)]
 pub(crate) fn select_grid_url(candidates: &[(String, i64, i64, f64)]) -> Option<String> {
     let portrait_ratio = |w: i64, h: i64| -> f64 {
         if w <= 0 || h <= 0 || h <= w {
@@ -70,6 +45,7 @@ pub(crate) fn strict_title_key(title: &str) -> String {
 /// The single SteamGridDB id whose name strictly matches `title`.
 /// Zero matches (unknown/similar-but-different) or several distinct
 /// ids (ambiguous) both yield None â€” wrong artwork is never risked.
+#[cfg(test)]
 pub(crate) fn unique_strict_match_id(results: &[(String, u64)], title: &str) -> Option<u64> {
     let key = strict_title_key(title);
     if key.is_empty() {
@@ -86,65 +62,4 @@ pub(crate) fn unique_strict_match_id(results: &[(String, u64)], title: &str) -> 
         }
     }
     found
-}
-
-pub(super) fn sgdb_grid_url_for_id(game_id: u64, api_key: &str) -> Option<String> {
-    let auth = format!("Bearer {}", api_key.trim());
-    let grids_url = format!("https://www.steamgriddb.com/api/v2/grids/game/{game_id}");
-    let resp = agent()
-        .get(&grids_url)
-        .set("Authorization", &auth)
-        .call()
-        .ok()?;
-    if resp.status() != 200 {
-        return None;
-    }
-    let body = response_json(resp)?;
-    let data = body.get("data")?.as_array()?;
-    let candidates: Vec<(String, i64, i64, f64)> = data
-        .iter()
-        .filter_map(|item| {
-            Some((
-                item.get("url")?.as_str()?.to_owned(),
-                item.get("width")?.as_i64()?,
-                item.get("height")?.as_i64()?,
-                item.get("score")
-                    .and_then(serde_json::Value::as_f64)
-                    .unwrap_or(0.0),
-            ))
-        })
-        .collect();
-    select_grid_url(&candidates)
-}
-
-pub(super) fn sgdb_grid_url(title: &str, api_key: &str) -> Option<String> {
-    let auth = format!("Bearer {}", api_key.trim());
-    let search_url = format!(
-        "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
-        url_encode(title)
-    );
-    let resp = agent()
-        .get(&search_url)
-        .set("Authorization", &auth)
-        .call()
-        .ok()?;
-    if resp.status() != 200 {
-        return None;
-    }
-    let body = response_json(resp)?;
-    let results = body.get("data")?.as_array()?;
-    // Identity gate: only one unambiguous strict-title match earns
-    // a grids request. Similar-but-different titles (including
-    // edition/remaster variants) and ambiguous duplicates fail.
-    let candidates: Vec<(String, u64)> = results
-        .iter()
-        .filter_map(|item| {
-            Some((
-                item.get("name")?.as_str()?.to_owned(),
-                item.get("id")?.as_u64()?,
-            ))
-        })
-        .collect();
-    let game_id = unique_strict_match_id(&candidates, title)?;
-    sgdb_grid_url_for_id(game_id, api_key)
 }

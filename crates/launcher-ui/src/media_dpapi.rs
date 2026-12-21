@@ -15,18 +15,23 @@ struct DataBlob {
 
 #[link(name = "Crypt32")]
 extern "system" {
-    fn CryptProtectData(
+    fn CryptUnprotectData(
         input: *const DataBlob,
-        description: *const u16,
+        description: *mut *mut u16,
         entropy: *const DataBlob,
         reserved: *mut c_void,
         prompt: *mut c_void,
         flags: u32,
         output: *mut DataBlob,
     ) -> i32;
-    fn CryptUnprotectData(
+}
+
+#[cfg(test)]
+#[link(name = "Crypt32")]
+extern "system" {
+    fn CryptProtectData(
         input: *const DataBlob,
-        description: *mut *mut u16,
+        description: *const u16,
         entropy: *const DataBlob,
         reserved: *mut c_void,
         prompt: *mut c_void,
@@ -40,6 +45,7 @@ extern "system" {
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
 }
 
+#[cfg(test)]
 pub(crate) fn protect_dpapi(plain: &str) -> Option<String> {
     let bytes = plain.as_bytes();
     let input = DataBlob {

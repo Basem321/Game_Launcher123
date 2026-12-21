@@ -30,6 +30,7 @@ mod media_commands;
 #[path = "media_dpapi.rs"]
 mod media_dpapi;
 mod media_health;
+mod media_online;
 mod network_path_commands;
 mod p8_features;
 mod playtime;
@@ -166,9 +167,8 @@ fn main() {
             artwork_local::get_local_source_art,
             icon_commands::get_game_icon,
             media_commands::get_cached_media,
-            media_commands::get_media_credential_status,
-            media_commands::test_media_connections,
-            media_commands::set_media_credentials,
+            media_online::get_media_service_status,
+            media_online::reset_media_install_id,
             media_commands::search_steam_matches,
             media_commands::search_media_matches,
             media_commands::resolve_game_media,

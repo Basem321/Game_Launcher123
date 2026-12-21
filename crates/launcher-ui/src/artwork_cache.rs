@@ -173,6 +173,7 @@ pub(crate) fn invalidate(dir: &Path, stem: &str) {
 /// Persist the association atomically. The original file name is
 /// stored verbatim (single component only) so lookups never scan
 /// extensions.
+#[cfg(test)]
 pub(crate) fn write_sidecar(
     dir: &Path,
     stem: &str,
@@ -180,6 +181,22 @@ pub(crate) fn write_sidecar(
     source: &str,
     url: &str,
     original_file: &str,
+) -> Option<()> {
+    write_sidecar_sized(dir, stem, match_key, source, url, original_file, 0, 0)
+}
+
+/// Same association plus the validated image dimensions (width/height in
+/// pixels) so the cache records the verified URL and size.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_sidecar_sized(
+    dir: &Path,
+    stem: &str,
+    match_key: &str,
+    source: &str,
+    url: &str,
+    original_file: &str,
+    width: u32,
+    height: u32,
 ) -> Option<()> {
     if match_key.trim().is_empty() || !safe_file_name(original_file) {
         return None;
@@ -193,7 +210,7 @@ pub(crate) fn write_sidecar(
     } else {
         "portrait"
     };
-    let meta = serde_json::json!({
+    let mut meta = serde_json::json!({
         "version": 2,
         "matchKey": match_key.trim(),
         "originalFile": original_file,
@@ -203,6 +220,10 @@ pub(crate) fn write_sidecar(
         "manual": false,
         "fetchedAtUnix": fetched_at,
     });
+    if width > 0 && height > 0 {
+        meta["width"] = serde_json::json!(width);
+        meta["height"] = serde_json::json!(height);
+    }
     write_atomic(&sidecar_path(dir, stem), meta.to_string().as_bytes())
 }
 

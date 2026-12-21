@@ -1,11 +1,12 @@
 pub(super) use super::media_override::persist_override;
 use crate::launcher_settings::data_dir;
-use crate::media_dpapi::protect_dpapi;
 use radial_media::cache::MediaPaths;
 use radial_media::models::UreqTransport;
 use radial_media::resolver::MediaResolver;
 use radial_media::time::SystemClock;
+use radial_media::worker_client::CircuitBreaker;
 
+#[cfg(test)]
 pub(super) fn set_media_credentials_sync(
     igdb_client_id: String,
     igdb_client_secret: String,
@@ -13,6 +14,7 @@ pub(super) fn set_media_credentials_sync(
     clear_igdb: bool,
     clear_sgdb: bool,
 ) -> Result<(), String> {
+    use crate::media_dpapi::protect_dpapi;
     let path = data_dir().join("settings.json");
     // Shared settings transaction boundary first (same lock order as
     // every other settings.json writer), then the artwork configuration
@@ -110,8 +112,6 @@ pub(super) fn set_media_credentials_sync(
     }
     Ok(())
 }
-
-#[tauri::command]
 
 pub(super) fn save_game_override_sync(
     unique_id: String,
@@ -216,6 +216,8 @@ pub(super) fn create_media_resolver<'a>(
     transport: &'a UreqTransport,
 ) -> MediaResolver<'a> {
     let credentials = super::media_credentials::load_media_credentials();
+    let online = crate::media_online::load_online_config();
+    let developer_keys = crate::media_online::developer_keys_enabled();
     MediaResolver::load(
         MediaPaths::from_dir(data_dir()),
         credentials,
@@ -223,6 +225,8 @@ pub(super) fn create_media_resolver<'a>(
         transport,
         &media_sleep,
     )
+    .with_online(online, CircuitBreaker::global())
+    .with_developer_keys(developer_keys)
 }
 
 pub(super) fn media_sleep(millis: i64) {

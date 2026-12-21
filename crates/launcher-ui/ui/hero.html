@@ -414,7 +414,21 @@
         transition: none !important;
       }
     }
-  </style>
+  
+    .hero-attribution {
+      display: none;
+      margin-top: 6px;
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: #a49cb5;
+      letter-spacing: 0.2px;
+    }
+
+    .hero-attribution a {
+      color: #d7cfe4;
+      text-decoration: underline;
+    }
+</style>
   <script src="assets/icons.js"></script>
   <script src="hls.min.js"></script>
 </head>
@@ -475,6 +489,7 @@
     </div>
 
     <div class="hero-desc" id="heroDesc"></div>
+    <div class="hero-attribution" id="heroAttribution" aria-live="polite"></div>
   </div>
 
   <script>
@@ -1160,6 +1175,37 @@
         const description = (data.desc || '').trim();
         heroDesc.textContent = description;
         heroDesc.style.display = description ? '-webkit-box' : 'none';
+
+        // Visible attribution wherever IGDB / SteamGridDB data appears.
+        const attribution = document.getElementById('heroAttribution');
+        if (attribution) {
+          const parts = [];
+          let igdbUrl = 'https://www.igdb.com';
+          try {
+            const parsed = new URL(String(data.igdbUrl || 'https://www.igdb.com'));
+            if (parsed.protocol === 'https:' && (parsed.hostname === 'www.igdb.com' || parsed.hostname === 'igdb.com')) {
+              igdbUrl = parsed.toString();
+            }
+          } catch (error) {
+            // keep the default IGDB attribution link
+          }
+          const igdbUsed = Boolean(data.igdbGameId) || String(data.source || '').toUpperCase() === 'IGDB';
+          if (igdbUsed) {
+            parts.push('Metadata &amp; art from <a href="' + igdbUrl.replace(/"/g, '&quot;') + '" target="_blank" rel="noopener noreferrer">IGDB</a>');
+          }
+          const sgdbUsed = String(data.imageSource || '').toLowerCase() === 'steamgriddb'
+            || (Boolean(data.sgdbGameId) && !igdbUsed);
+          if (sgdbUsed) {
+            parts.push('Artwork from <a href="https://www.steamgriddb.com" target="_blank" rel="noopener noreferrer">SteamGridDB</a>');
+          }
+          if (parts.length) {
+            attribution.innerHTML = parts.join(' &middot; ');
+            attribution.style.display = 'block';
+          } else {
+            attribution.textContent = '';
+            attribution.style.display = 'none';
+          }
+        }
 
         currentVideoIds = Array.isArray(data.videoIds) ? data.videoIds.filter(v => v && String(v).trim()) : [];
         currentVideoIndex = 0;
