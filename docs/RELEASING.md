@@ -1,7 +1,9 @@
 # Releasing Radial Launcher
 
 Releases are produced by `.github/workflows/release.yml` on version tags
-(`v*`) or by manually dispatching the workflow with an existing tag.
+(`v*`) or by manually dispatching the workflow with an existing tag. Releases
+are **free local builds**: there is no paid code-signing certificate, no VPS,
+no hosted proxy, and no paid service.
 
 ## Versioning
 
@@ -18,11 +20,12 @@ Releases are produced by `.github/workflows/release.yml` on version tags
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-`build.ps1` builds the workspace in release mode with `--locked`, stages
-binaries in `dist\stage\`, and compiles `dist\Setup.exe` when Inno Setup 6
-(`ISCC.exe`) is installed. If Inno Setup is missing the script warns and
-leaves only the staged binaries; CI installs Inno Setup and fails the job if
-`dist\Setup.exe` is absent.
+`build.ps1` builds the workspace in release mode with `--locked`, stages the
+four executables (`launcher-ui.exe`, `guard-service.exe`, `guard-cli.exe`,
+`guard-agent.exe`) in `dist\stage\`, and compiles `dist\Setup.exe` when Inno
+Setup 6 (`ISCC.exe`) is installed. If Inno Setup is missing the script warns
+and leaves only the staged binaries; CI installs Inno Setup and fails the job
+if `dist\Setup.exe` is absent. No DLL or helper binary is downloaded or staged.
 
 ## What the release workflow does
 
@@ -33,44 +36,27 @@ leaves only the staged binaries; CI installs Inno Setup and fails the job if
    build if developer API keys are embedded in `crates/media/src/Secrets.rs`.
 3. Verifies every required artifact exists (`Setup.exe`, `launcher-ui.exe`,
    `guard-service.exe`, `guard-cli.exe`, `guard-agent.exe`).
-4. Optionally Authenticode-signs `Setup.exe` and the staged executables when
-   repository secrets are configured (see below).
-5. Writes `dist\SHA256SUMS.txt` containing the lowercase SHA-256 of
-   `Setup.exe`.
-6. Optionally builds and signs `dist\update_manifest.json` with the
+4. Writes `dist\SHA256SUMS.txt` containing the lowercase SHA-256 of
+   `Setup.exe`. The installer is intentionally unsigned (no paid certificate).
+5. Optionally builds and signs `dist\update_manifest.json` with the free local
    `release-sign` crate when the `RADIAL_UPDATE_SIGNING_KEY` secret is
    configured; the manifest is attached to the release so the launcher's
    check-only auto-update can verify it. Without the secret this step is
    skipped with a log line and no manifest is published.
-7. Publishes `Setup.exe`, `SHA256SUMS.txt` (and the manifest when present) to
+6. Publishes `Setup.exe`, `SHA256SUMS.txt` (and the manifest when present) to
    the GitHub Release for that tag.
 
-## Optional Authenticode signing secrets
-
-Signing is optional; unsigned local builds remain usable. To enable signing,
-configure these repository secrets/variables:
-
-- `SIGNING_PFX_BASE64` — base64-encoded `.pfx` code-signing certificate.
-- `SIGNING_PFX_PASSWORD` — password for the `.pfx`.
-- `SIGNING_TIMESTAMP_URL` (variable, optional) — RFC 3161 timestamp URL;
-  defaults to `http://timestamp.digicert.com`.
-
-The `.pfx` is decoded only into the runner temp directory and deleted in a
-`finally` block. The workflow never prints certificate material or the
-password. If `SIGNING_PFX_BASE64` is absent, signing is skipped and the
-release notes state that the installer is unsigned.
-
-Code-signing certificates are an owner-provided asset; generating or
-purchasing one is outside repository automation.
-
-## Update signing key
+## Optional free Ed25519 update signing
 
 Auto-update metadata (see `docs/AUTO_UPDATE_DESIGN.md` and
 `docs/LIVE_CHECKLIST.md`) is verified with an Ed25519 public key pinned in
 `assets/data/update_pubkey.txt`. That file ships with a `REPLACE_ME`
-placeholder and auto-update refuses to run until the owner generates a
-keypair, commits the public half, and stores the private half outside the
-repository. The release workflow does not create or rotate that key.
+placeholder and auto-update refuses to run until the owner generates a keypair
+locally with the free `crates/release-sign` tool, commits the public half, and
+stores the private half as the `RADIAL_UPDATE_SIGNING_KEY` repository secret.
+The private key is read only from that environment variable, is never printed
+or written by the tool, and the release workflow does not create or rotate it.
+There is no paid certificate or external signing service involved.
 
 ## Supply-chain gates
 

@@ -13,7 +13,6 @@ radial-discovery = { path = "../discovery" }
 radial-ipc = { path = "../ipc" }
 radial-media = { path = "../media" }
 radial-network-path = { path = "../network-path" }
-radial-steering = { path = "../steering" }
 base64 = "0.22.1"
 dirs = "7"
 rodio = { version = "0.19", default-features = false, features = ["wav"] }

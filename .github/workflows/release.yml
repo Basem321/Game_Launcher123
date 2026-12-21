@@ -64,33 +64,6 @@ jobs:
             if (-not (Test-Path $path)) { throw "Missing release artifact: $path" }
           }
           Get-Item dist\Setup.exe | Select-Object FullName, Length
-      - name: Optional Authenticode signing
-        if: ${{ env.SIGNING_PFX_BASE64 != '' }}
-        shell: pwsh
-        env:
-          SIGNING_PFX_BASE64: ${{ secrets.SIGNING_PFX_BASE64 }}
-          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
-          SIGNING_TIMESTAMP_URL: ${{ vars.SIGNING_TIMESTAMP_URL }}
-        run: |
-          $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
-          if (-not $signtool) {
-            $candidates = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
-              Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending
-            if ($candidates) { $signtool = $candidates[0].FullName }
-          }
-          if (-not $signtool) { throw "Signtool requested via SIGNING_PFX_BASE64 but signtool.exe was not found" }
-          if (-not $env:SIGNING_PFX_PASSWORD) { throw "SIGNING_PFX_PASSWORD secret is required for signing" }
-          $pfx = Join-Path $env:RUNNER_TEMP 'release-signing.pfx'
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_PFX_BASE64))
-          $ts = if ($env:SIGNING_TIMESTAMP_URL) { $env:SIGNING_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
-          try {
-            foreach ($file in @('dist\Setup.exe', 'dist\stage\launcher-ui.exe', 'dist\stage\guard-service.exe', 'dist\stage\guard-cli.exe', 'dist\stage\guard-agent.exe')) {
-              & $signtool sign /fd SHA256 /f $pfx /p $env:SIGNING_PFX_PASSWORD /tr $ts /td SHA256 $file
-              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $file ($LASTEXITCODE)" }
-            }
-          } finally {
-            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
-          }
       - name: Compute checksums
         shell: pwsh
         run: |
@@ -132,7 +105,7 @@ jobs:
           $notes = @"
           Radial Launcher release $env:RELEASE_TAG
 
-          - Installer: `Setup.exe` (unsigned unless repository signing secrets are configured).
+          - Installer: `Setup.exe` (unsigned free build; no paid code-signing certificate).
           - Checksums: `SHA256SUMS.txt`.
           - Release notes and known limitations are documented in the repository docs.
           "@

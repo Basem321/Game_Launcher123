@@ -40,7 +40,7 @@ fn health_summary_counts_assets_and_retries_without_secret_values() {
     assert_eq!(health["heroCached"], 1);
     assert_eq!(health["heroBackoffActive"], 1);
     assert_eq!(health["heroRetries"][0]["kind"], "rate_limited");
-    assert_eq!(health["providers"]["mediaProxyConfigured"], false);
+
     assert!(health["providers"]["igdbConfigured"].is_boolean());
     assert!(health["providers"]["steamGridDbConfigured"].is_boolean());
     assert_eq!(

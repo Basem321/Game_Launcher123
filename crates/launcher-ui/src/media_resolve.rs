@@ -1,5 +1,5 @@
 pub(super) use super::media_override::persist_override;
-use crate::launcher_settings::{data_dir, LauncherSettings};
+use crate::launcher_settings::data_dir;
 use crate::media_dpapi::protect_dpapi;
 use radial_media::cache::MediaPaths;
 use radial_media::models::UreqTransport;
@@ -215,9 +215,7 @@ pub(super) fn create_media_resolver<'a>(
     clock: &'a SystemClock,
     transport: &'a UreqTransport,
 ) -> MediaResolver<'a> {
-    let settings = LauncherSettings::load(&data_dir());
-    let mut credentials = super::media_credentials::load_media_credentials();
-    credentials.media_proxy_url = normalize_proxy_url(&settings.media_proxy_url);
+    let credentials = super::media_credentials::load_media_credentials();
     MediaResolver::load(
         MediaPaths::from_dir(data_dir()),
         credentials,
@@ -236,12 +234,3 @@ pub(super) fn media_sleep(millis: i64) {
 #[cfg(test)]
 #[path = "media_resolve_tests.rs"]
 mod tests;
-
-pub(super) fn normalize_proxy_url(raw: &str) -> String {
-    let value = raw.trim();
-    if value.is_empty() || value.ends_with('/') {
-        value.to_owned()
-    } else {
-        format!("{value}/")
-    }
-}

@@ -25,14 +25,6 @@ struct ModelsFixture {
     item_schema: Vec<String>,
     #[serde(rename = "groupSchema")]
     group_schema: Vec<String>,
-    #[serde(rename = "mediaProxyCases")]
-    media_proxy_cases: Vec<MediaProxyCase>,
-}
-
-#[derive(Deserialize)]
-struct MediaProxyCase {
-    url: String,
-    expected: bool,
 }
 
 #[test]
@@ -98,11 +90,4 @@ fn model_fixture_matches_json_shape() {
         settings["SteamGridDbApiKeyEncrypted"],
         serde_json::json!("")
     );
-
-    for case in fixture.media_proxy_cases {
-        let mut settings = fixture.settings.clone();
-        settings.media_proxy_url = case.url;
-        let value = serde_json::to_value(settings).unwrap();
-        assert_eq!(value["HasMediaProxy"], serde_json::json!(case.expected));
-    }
 }

@@ -9,10 +9,10 @@ enclosing function (nearest preceding `fn` in the same file; `<top>` when none).
 This is an inventory for review, not a safety proof: every new FFI block still
 needs documented preconditions and failure behavior in code review.
 
-- Rust files scanned: 425
-- Files containing `unsafe`: 61
-- Total `unsafe` occurrences: 404
-- By kind: block 381, fn 22, impl 1, trait 0, extern-block 0
+- Rust files scanned: 319
+- Files containing `unsafe`: 55
+- Total `unsafe` occurrences: 334
+- By kind: block 322, fn 12, impl 0, trait 0, extern-block 0
 
 | File | Function | Kind | Count | Lines |
 |---|---|---|---:|---|
@@ -90,12 +90,12 @@ needs documented preconditions and failure behavior in code review.
 | `crates/guard-service/src/paths/security.rs` | `sid_to_string` | block | 3 | 182, 185, 186 |
 | `crates/guard-service/src/pipe_server.rs` | `handle_client` | block | 1 | 91 |
 | `crates/guard-service/src/pipe_server.rs` | `client_is_elevated` | block | 5 | 228, 231, 232, 240, 249 |
-| `crates/guard-service/src/telemetry/probes.rs` | `network_environment` | block | 3 | 54, 75, 89 |
-| `crates/guard-service/src/telemetry/probes.rs` | `sockaddr_ipv4` | block | 3 | 113, 116, 119 |
-| `crates/guard-service/src/telemetry/probes.rs` | `pstr_to_string` | block | 1 | 126 |
-| `crates/guard-service/src/telemetry/probes.rs` | `pwstr_to_string` | block | 1 | 135 |
-| `crates/guard-service/src/telemetry/probes.rs` | `icmp_ping_ms` | block | 1 | 151 |
-| `crates/guard-service/src/telemetry/probes.rs` | `drop` | block | 3 | 155, 168, 183 |
+| `crates/guard-service/src/telemetry/probes.rs` | `network_environment` | block | 3 | 53, 74, 88 |
+| `crates/guard-service/src/telemetry/probes.rs` | `sockaddr_ipv4` | block | 3 | 112, 115, 118 |
+| `crates/guard-service/src/telemetry/probes.rs` | `pstr_to_string` | block | 1 | 125 |
+| `crates/guard-service/src/telemetry/probes.rs` | `pwstr_to_string` | block | 1 | 134 |
+| `crates/guard-service/src/telemetry/probes.rs` | `icmp_ping_ms` | block | 1 | 150 |
+| `crates/guard-service/src/telemetry/probes.rs` | `drop` | block | 3 | 154, 167, 182 |
 | `crates/guard-service/src/telemetry/process_probe.rs` | `identity` | block | 1 | 31 |
 | `crates/guard-service/src/telemetry/process_probe.rs` | `drop` | block | 6 | 37, 79, 88, 106, 113, 132 |
 | `crates/guard-service/src/telemetry/process_probe.rs` | `session_id` | block | 1 | 54 |
@@ -132,7 +132,7 @@ needs documented preconditions and failure behavior in code review.
 | `crates/launcher-ui/src/agent_bridge.rs` | `write` | block | 2 | 250, 253 |
 | `crates/launcher-ui/src/agent_bridge.rs` | `try_acquire` | block | 3 | 276, 277, 278 |
 | `crates/launcher-ui/src/agent_bridge_tests.rs` | `stalled_agent_pipe_times_out_within_budget` | block | 3 | 57, 73, 79 |
-| `crates/launcher-ui/src/guard_probe.rs` | `guard_service_running` | block | 1 | 47 |
+| `crates/launcher-ui/src/guard_probe.rs` | `guard_service_running` | block | 1 | 32 |
 | `crates/launcher-ui/src/icon_commands.rs` | `encode_icon` | block | 1 | 108 |
 | `crates/launcher-ui/src/icon_commands.rs` | `drop` | block | 9 | 112, 128, 154, 158, 169, 208, 211, 222, 235 |
 | `crates/launcher-ui/src/json_store.rs` | `acquire` | block | 1 | 67 |
@@ -140,9 +140,7 @@ needs documented preconditions and failure behavior in code review.
 | `crates/launcher-ui/src/json_store.rs` | `move_replace` | block | 1 | 156 |
 | `crates/launcher-ui/src/library_history.rs` | `local_year_month` | block | 1 | 43 |
 | `crates/launcher-ui/src/library_launch.rs` | `launch_game_sync` | block | 1 | 43 |
-| `crates/launcher-ui/src/lower_ping_steering.rs` | `spawn_helper` | block | 1 | 153 |
-| `crates/launcher-ui/src/lower_ping_steering_watch.rs` | `process_running_by_name` | block | 2 | 93, 101 |
-| `crates/launcher-ui/src/main.rs` | `show_already_running_message` | block | 1 | 69 |
+| `crates/launcher-ui/src/main.rs` | `show_already_running_message` | block | 1 | 63 |
 | `crates/launcher-ui/src/media_dpapi.rs` | `protect_dpapi` | block | 3 | 54, 69, 70 |
 | `crates/launcher-ui/src/media_dpapi.rs` | `unprotect_dpapi` | block | 3 | 92, 108, 109 |
 | `crates/launcher-ui/src/p8_features.rs` | `poll_xinput_buttons` | block | 1 | 130 |
@@ -152,11 +150,11 @@ needs documented preconditions and failure behavior in code review.
 | `crates/launcher-ui/src/self_test.rs` | `webview2_present` | block | 2 | 18, 28 |
 | `crates/launcher-ui/src/settings_tx.rs` | `acquire` | block | 3 | 133, 141, 149 |
 | `crates/launcher-ui/src/settings_tx.rs` | `drop` | block | 1 | 175 |
-| `crates/launcher-ui/src/shell_cli.rs` | `drop` | block | 1 | 178 |
-| `crates/launcher-ui/src/shell_cli.rs` | `uninstall_shell_keys` | block | 1 | 199 |
-| `crates/launcher-ui/src/shell_cli.rs` | `create_key` | block | 1 | 212 |
-| `crates/launcher-ui/src/shell_cli.rs` | `set_value` | block | 2 | 239, 240 |
-| `crates/launcher-ui/src/shell_cli.rs` | `message_box` | block | 1 | 251 |
+| `crates/launcher-ui/src/shell_cli.rs` | `drop` | block | 1 | 136 |
+| `crates/launcher-ui/src/shell_cli.rs` | `uninstall_shell_keys` | block | 1 | 157 |
+| `crates/launcher-ui/src/shell_cli.rs` | `create_key` | block | 1 | 170 |
+| `crates/launcher-ui/src/shell_cli.rs` | `set_value` | block | 2 | 197, 198 |
+| `crates/launcher-ui/src/shell_cli.rs` | `message_box` | block | 1 | 209 |
 | `crates/launcher-ui/src/tray_hotkey.rs` | `init` | block | 1 | 51 |
 | `crates/launcher-ui/src/tray_hotkey.rs` | `spawn_exit_with_clean_guard` | block | 1 | 176 |
 | `crates/launcher-ui/src/tray_hotkey.rs` | `wnd_proc` | fn | 1 | 182 |
@@ -168,27 +166,3 @@ needs documented preconditions and failure behavior in code review.
 | `crates/network-path/src/adapters/windows.rs` | `convert` | fn | 1 | 66 |
 | `crates/network-path/src/adapters/windows.rs` | `read_wide` | fn | 1 | 125 |
 | `crates/network-path/src/adapters/windows.rs` | `sockaddr_ip` | fn | 1 | 140 |
-| `crates/network-path/src/routes/windows.rs` | `list_routes` | block | 2 | 48, 56 |
-| `crates/network-path/src/routes/windows.rs` | `collect_routes` | block | 3 | 66, 67, 72 |
-| `crates/network-path/src/routes/windows.rs` | `create_host_route` | block | 1 | 101 |
-| `crates/network-path/src/routes/windows.rs` | `delete_host_route` | block | 1 | 116 |
-| `crates/network-path/src/routes/windows.rs` | `find_owned_row` | block | 2 | 127, 135 |
-| `crates/network-path/src/routes/windows.rs` | `scan_owned` | block | 3 | 144, 145, 147 |
-| `crates/network-path/src/routes/windows.rs` | `row_for_spec` | block | 1 | 160 |
-| `crates/network-path/src/routes/windows.rs` | `sockaddr_ip` | block | 3 | 228, 230, 234 |
-| `crates/network-path/src/routes/windows.rs` | `is_elevated` | block | 4 | 243, 246, 248, 258 |
-| `crates/steering/src/helper_support.rs` | `create_pipe` | block | 4 | 41, 56, 68, 72 |
-| `crates/steering/src/helper_support.rs` | `serve_pipe` | block | 6 | 88, 90, 92, 98, 102, 129 |
-| `crates/steering/src/helper_support.rs` | `request` | block | 2 | 142, 161 |
-| `crates/steering/src/helper_support.rs` | `process_alive` | block | 2 | 257, 265 |
-| `crates/steering/src/wintun.rs` | `<top>` | fn | 10 | 26, 27, 28, 29, 30, 31, 32, 33, 34, 35 |
-| `crates/steering/src/wintun.rs` | `open` | block | 8 | 63, 72, 80, 85, 88, 92, 94, 98 |
-| `crates/steering/src/wintun.rs` | `read_event` | impl | 1 | 121 |
-| `crates/steering/src/wintun.rs` | `read_packet` | block | 4 | 126, 128, 129, 132 |
-| `crates/steering/src/wintun.rs` | `write_packet` | block | 2 | 142, 146 |
-| `crates/steering/src/wintun.rs` | `drop` | block | 1 | 160 |
-| `crates/steering/src/wintun.rs` | `load_library` | block | 1 | 170 |
-| `crates/steering/src/wintun.rs` | `symbol` | block | 2 | 177, 179 |
-| `crates/steering/src/wintun.rs` | `luid_to_index` | block | 1 | 195 |
-| `crates/steering/src/wintun.rs` | `set_ipv4` | block | 2 | 212, 228 |
-| `crates/steering/src/wintun_verify.rs` | `verify_authenticode` | block | 1 | 84 |

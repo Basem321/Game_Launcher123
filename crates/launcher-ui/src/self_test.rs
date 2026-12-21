@@ -44,8 +44,6 @@ pub fn self_test_json() -> Value {
     let features = FeaturesConfig::load_from(&FeaturesConfig::default_path());
     let settings = LauncherSettings::load(&data_dir);
     let library_exists = data_dir.join("library.json").is_file();
-    let helper_present = crate::lower_ping_steering::helper_path().is_file();
-    let wintun_present = crate::lower_ping_steering::wintun_dll_path().is_file();
     let registry_count = radial_core::guard::AntiCheatRegistry::shipped()
         .providers
         .len();
@@ -61,14 +59,10 @@ pub fn self_test_json() -> Value {
         "lowerPingEnabled": settings.lower_ping_enabled,
         "features": {
             "networkPathEngine": features.network_path_engine,
-            "lowerPingRemote": features.lower_ping_remote,
-            "lowerPingSteering": features.lower_ping_steering,
             "autoUpdateCheck": crate::auto_update::load_settings(&data_dir).auto_update_check,
         },
         "commands": crate::command_manifest::APP_COMMANDS.len(),
         "webview2Present": webview2_present(),
-        "steeringHelperPresent": helper_present,
-        "wintunDllPresent": wintun_present,
         "antiCheatProviders": registry_count,
         "note": "Read-only self-test; no message box, no library.json rewrite, no secrets.",
     })

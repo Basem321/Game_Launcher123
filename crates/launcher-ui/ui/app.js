@@ -12,7 +12,6 @@ import {
 import { initCards } from "./modules/cards.js";
 import { initLowerPing } from "./modules/lower-ping.js";
 import { initAdvanced } from "./modules/advanced.js";
-import { initLowerPingRelayPanel } from "./modules/lower-ping-relay-panel.js";
 import { initPrimaryNavigation } from "./modules/primary-navigation.js";
 const wheelHandlers = {
   setPage,
@@ -291,7 +290,7 @@ async function initialize() {
   }
 }
 
-initCards(wheelHandlers); initLowerPing(); initAdvanced(); initLowerPingRelayPanel();
+initCards(wheelHandlers); initLowerPing(); initAdvanced();
 initPrimaryNavigation({
   onLibrary: () => { cancelPendingWrappedNavigation(); returnToBaseWheel(); },
   onWrapped: openWrapped,

@@ -1,8 +1,8 @@
-//! Read-only probe of the optional RadialGuard Windows service. Lower the
-//! Ping! steering needs the Guard service's Kernel-Network ETW feed to learn
-//! game UDP endpoints, so the UI must say "Needs Guard" instead of "Active"
-//! when the service is not running. This module never starts, stops, or
-//! reconfigures the service and opens no process handles.
+//! Read-only probe of the optional RadialGuard Windows service. Local
+//! Anti-Spike Mode can only be Active while Guard is running, so the UI
+//! honestly reports "Needs Guard" when the service is not running. This
+//! module never starts, stops, or reconfigures the service, uses no ETW,
+//! packet interception, or traffic steering, and opens no process handles.
 
 /// Windows `SERVICE_RUNNING` state code.
 pub const SERVICE_STATE_RUNNING: u32 = 4;
@@ -10,21 +10,6 @@ pub const SERVICE_STATE_RUNNING: u32 = 4;
 /// Pure mapping used by tests: only `SERVICE_RUNNING` counts as running.
 pub fn is_running_state(state: u32) -> bool {
     state == SERVICE_STATE_RUNNING
-}
-
-/// UI-facing steering state derived from the helper and Guard probe.
-/// Steering is never reported as `active` unless Guard is running, because
-/// Guard is the designed source of game UDP endpoints.
-pub fn steering_state(active: bool, guard_running: bool, feature_enabled: bool) -> &'static str {
-    if !feature_enabled {
-        "off"
-    } else if !guard_running {
-        "needs-guard"
-    } else if active {
-        "active"
-    } else {
-        "ready"
-    }
 }
 
 #[cfg(windows)]
@@ -84,14 +69,5 @@ mod tests {
         for state in [0, 1, 2, 3, 5, 6, 7] {
             assert!(!is_running_state(state));
         }
-    }
-
-    #[test]
-    fn steering_never_reports_active_without_guard() {
-        assert_eq!(steering_state(true, false, true), "needs-guard");
-        assert_eq!(steering_state(false, false, true), "needs-guard");
-        assert_eq!(steering_state(true, true, true), "active");
-        assert_eq!(steering_state(false, true, true), "ready");
-        assert_eq!(steering_state(true, true, false), "off");
     }
 }

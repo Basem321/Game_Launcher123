@@ -1,6 +1,6 @@
 //! Early-exit CLI flags mirroring the established CLI surface:
 //! `--install`/`--uninstall` (HKCU Explorer keys), `--help`, `--version`,
-//! `--generate`, `--self-test`, `--media-health`, and `--lower-ping-ab`.
+//! `--generate`, `--self-test`, and `--media-health`.
 use std::path::Path;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::HWND;
@@ -109,48 +109,6 @@ pub fn handle_early_flags(args: &[String]) -> Option<i32> {
                     "Radial Launcher",
                     true,
                 );
-                Some(1)
-            }
-        };
-    }
-    if let Some(index) = args
-        .iter()
-        .position(|a| a.eq_ignore_ascii_case("--lower-ping-ab"))
-    {
-        let Some(target) = args.get(index + 1) else {
-            println!("{{\"ok\":false,\"error\":\"missing target host:port\"}}");
-            return Some(2);
-        };
-        let (host, port) = match target.rsplit_once(':') {
-            Some((host, port)) => match port.parse::<u16>() {
-                Ok(port) if !host.trim().is_empty() && port != 0 => (host.trim().to_owned(), port),
-                _ => {
-                    println!(
-                        "{{\"ok\":false,\"error\":\"target must be host:port with port 1-65535\"}}"
-                    );
-                    return Some(2);
-                }
-            },
-            None => {
-                println!("{{\"ok\":false,\"error\":\"target must be host:port\"}}");
-                return Some(2);
-            }
-        };
-        let samples = args
-            .iter()
-            .position(|a| a.eq_ignore_ascii_case("--samples"))
-            .and_then(|i| args.get(i + 1))
-            .and_then(|v| v.parse::<usize>().ok());
-        return match crate::lower_ping_remote_commands::measure_sync(host, port, samples) {
-            Ok(value) => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into())
-                );
-                Some(0)
-            }
-            Err(error) => {
-                println!("{}", serde_json::json!({"ok": false, "error": error}));
                 Some(1)
             }
         };

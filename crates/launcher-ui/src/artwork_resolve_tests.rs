@@ -54,17 +54,8 @@ fn remote_url_validation_rejects_unsafe_destinations() {
         "https://cdn.steamgriddb.com/grid/1.png",
     ];
     for url in accepted {
-        assert!(
-            validate_remote_image_url(url, None).is_some(),
-            "accept {url}"
-        );
+        assert!(validate_remote_image_url(url).is_some(), "accept {url}");
     }
-    // User-configured proxy host is allowed when HTTPS.
-    assert!(validate_remote_image_url(
-        "https://media.example.com/img/1.jpg",
-        Some("media.example.com")
-    )
-    .is_some());
 
     let rejected = [
         "http://cdn.akamai.steamstatic.com/x.jpg", // not HTTPS
@@ -82,14 +73,11 @@ fn remote_url_validation_rejects_unsafe_destinations() {
         "not a url",
     ];
     for url in rejected {
-        assert!(
-            validate_remote_image_url(url, None).is_none(),
-            "reject {url}"
-        );
+        assert!(validate_remote_image_url(url).is_none(), "reject {url}");
     }
-    // Proxy allowance does not rescue private-IP literals.
     assert!(
-        validate_remote_image_url("https://192.168.1.20/x.jpg", Some("192.168.1.20")).is_none()
+        validate_remote_image_url("https://media.example.com/img/1.jpg").is_none(),
+        "only allowlisted provider CDN hosts are accepted"
     );
 }
 

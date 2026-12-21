@@ -13,7 +13,7 @@ function renderDialog(game, status) {
     .map((p) => `<li><strong>${escapeHtml(p.name)}</strong>: ${escapeHtml(p.warning)}</li>`)
     .join("");
   body.innerHTML = `
-    <p class="settings-note">Experimental. Lower the Ping! sends game UDP traffic through your configured relay only when steering is explicitly active; it never launches or opens the game process.</p>
+    <p class="settings-note">Local Anti-Spike Mode. Lower the Ping! is a local switch only: it never launches, opens, or intercepts the game process and never sends game traffic to a remote server. No base ISP or server ping improvement is claimed.</p>
     <p><strong>${escapeHtml(game.Name || "Game")}</strong> — executable: <code>${escapeHtml(status.exe_stem || "unknown")}</code></p>
     ${status.consent_required
       ? `<div class="lp-anticheat-warning"><p>This game has a registered anti-cheat provider. Automatic engagement is blocked; enabling is your explicit per-game choice.</p><ul>${warnings}</ul>

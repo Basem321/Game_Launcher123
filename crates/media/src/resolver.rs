@@ -9,7 +9,6 @@ use crate::models::{
 use crate::sources::endpoints::ProviderEndpoints;
 use crate::sources::igdb::{resolve_igdb_with_endpoints, IgdbClientState};
 use crate::sources::local::build_local_fallback;
-use crate::sources::proxy::resolve_proxy;
 use crate::sources::sgdb::resolve_sgdb_with_endpoints;
 use crate::sources::steam::resolve_steam_with_endpoints;
 use crate::sources::wikipedia::resolve_wikipedia_with_endpoints;
@@ -134,24 +133,7 @@ impl<'a> MediaResolver<'a> {
             )
         });
 
-        // 2. Media Proxy (optional, before IGDB per contract)
-        if !merged.has_image() || !merged.has_video() {
-            let (proxy_url, proxy_token) = (
-                self.creds.media_proxy_url.clone(),
-                self.creds.media_proxy_token.clone(),
-            );
-            self.run_source(unique_id, effective_name, "Proxy", &mut merged, |_, _| {
-                resolve_proxy(
-                    effective_name,
-                    &proxy_url,
-                    &proxy_token,
-                    &candidates,
-                    transport,
-                )
-            });
-        }
-
-        // 3. IGDB
+        // 2. IGDB
         if !merged.has_image() || !merged.has_video() {
             let (igdb_ov, creds, clock, sleep_fn) = (
                 ov.as_ref().map(|o| o.igdb_game_id.clone()),
@@ -176,7 +158,7 @@ impl<'a> MediaResolver<'a> {
             self.igdb_state = igdb_state;
         }
 
-        // 4. SteamGridDB
+        // 3. SteamGridDB
         if !merged.has_image() {
             let (sgdb_ov, key) = (
                 ov.as_ref().map(|o| o.steam_grid_db_game_id.clone()),
@@ -200,7 +182,7 @@ impl<'a> MediaResolver<'a> {
             );
         }
 
-        // 5. Wikipedia
+        // 4. Wikipedia
         if !merged.has_image() {
             self.run_source(
                 unique_id,
@@ -218,7 +200,7 @@ impl<'a> MediaResolver<'a> {
             );
         }
 
-        // 6. Local fallback
+        // 5. Local fallback
         if !merged.has_image() {
             let fb = build_local_fallback(effective_name);
             merge_into(&mut merged, fb);

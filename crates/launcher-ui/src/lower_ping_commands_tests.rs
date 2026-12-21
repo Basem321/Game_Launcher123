@@ -11,8 +11,6 @@ struct FaultStore {
     features_writes: usize,
     features_fail: Option<String>,
     features_ignore: bool,
-    stop_calls: usize,
-    stop_fail: Option<String>,
 }
 
 impl LowerPingStore for FaultStore {
@@ -50,14 +48,6 @@ impl LowerPingStore for FaultStore {
         }
         Ok(())
     }
-
-    fn stop_simulation(&mut self) -> Result<(), String> {
-        self.stop_calls += 1;
-        match &self.stop_fail {
-            Some(error) => Err(error.clone()),
-            None => Ok(()),
-        }
-    }
 }
 
 fn prefs(lower_ping: bool, game_guard: bool) -> LauncherSettings {
@@ -65,7 +55,6 @@ fn prefs(lower_ping: bool, game_guard: bool) -> LauncherSettings {
         lower_ping_enabled: lower_ping,
         game_guard_enabled: game_guard,
         sound_volume: 0.42,
-        media_proxy_url: "https://proxy.invalid".to_owned(),
         display_mode: "cards".to_owned(),
         ..Default::default()
     }
@@ -96,10 +85,7 @@ fn both_updates_succeed_and_return_authoritative_preserved_state() {
     assert!(state.lower_ping_enabled && state.network_path_engine);
     assert_eq!(state.settings, prefs(true, true));
     assert_eq!(state.features, flags(true));
-    assert_eq!(
-        (s.settings_writes, s.features_writes, s.stop_calls),
-        (1, 1, 0)
-    );
+    assert_eq!((s.settings_writes, s.features_writes), (1, 1));
     let json = serde_json::to_value(&state).unwrap();
     assert_eq!(json["lowerPingEnabled"], true);
     assert_eq!(json["networkPathEngine"], true);
@@ -108,16 +94,13 @@ fn both_updates_succeed_and_return_authoritative_preserved_state() {
 }
 
 #[test]
-fn off_persists_false_without_touching_features_guard_or_routes() {
+fn off_persists_false_without_touching_features_or_guard() {
     let mut s = store(prefs(true, true), flags(false));
     let state = update_lower_ping_in(&mut s, false).unwrap();
     assert!(!state.lower_ping_enabled && !state.network_path_engine);
     assert_eq!(state.settings, prefs(false, true));
     assert_eq!(state.features, flags(false));
-    assert_eq!(
-        (s.settings_writes, s.features_writes, s.stop_calls),
-        (1, 0, 1)
-    );
+    assert_eq!((s.settings_writes, s.features_writes), (1, 0));
 }
 
 #[test]
@@ -129,10 +112,7 @@ fn first_update_failure_writes_no_features_and_keeps_previous_state() {
     assert!(error.contains("No feature changes were written"), "{error}");
     assert_eq!(s.settings, prefs(false, false));
     assert_eq!(s.features, flags(false));
-    assert_eq!(
-        (s.settings_writes, s.features_writes, s.stop_calls),
-        (1, 0, 0)
-    );
+    assert_eq!((s.settings_writes, s.features_writes), (1, 0));
 }
 
 #[test]
@@ -154,24 +134,18 @@ fn ambiguous_first_write_failure_rolls_back_only_lower_ping_and_writes_no_featur
     assert!(!s.settings.lower_ping_enabled);
     assert_eq!(s.settings, prefs(false, false));
     assert_eq!(s.features, flags(false));
-    assert_eq!(
-        (s.settings_writes, s.features_writes, s.stop_calls),
-        (2, 0, 0)
-    );
+    assert_eq!((s.settings_writes, s.features_writes), (2, 0));
 }
 
 #[test]
-fn off_save_failure_keeps_previous_state_and_does_not_stop() {
+fn off_save_failure_keeps_previous_state_and_does_not_touch_features() {
     let mut s = store(prefs(true, false), flags(true));
     s.settings_fail_on = Some(1);
     let error = update_lower_ping_in(&mut s, false).unwrap_err();
     assert!(error.contains("Could not save LowerPingEnabled"), "{error}");
     assert!(s.settings.lower_ping_enabled);
     assert_eq!(s.features, flags(true));
-    assert_eq!(
-        (s.settings_writes, s.features_writes, s.stop_calls),
-        (1, 0, 0)
-    );
+    assert_eq!((s.settings_writes, s.features_writes), (1, 0));
 }
 
 #[test]
@@ -188,10 +162,7 @@ fn second_update_failure_rolls_back_first_write_and_reports_it() {
     assert!(error.contains("previous saved value (Off)"), "{error}");
     assert_eq!(s.settings, prefs(false, true));
     assert_eq!(s.features, flags(false));
-    assert_eq!(
-        (s.settings_writes, s.features_writes, s.stop_calls),
-        (2, 1, 0)
-    );
+    assert_eq!((s.settings_writes, s.features_writes), (2, 1));
 }
 
 #[test]
@@ -252,29 +223,7 @@ fn unverified_feature_write_rolls_back_settings_and_reports_skip_of_confidence()
         !s.settings.lower_ping_enabled,
         "first write restored after unverified second"
     );
-    assert_eq!(
-        (s.settings_writes, s.features_writes, s.stop_calls),
-        (2, 1, 0)
-    );
-}
-
-#[test]
-fn off_stop_failure_reports_saved_off_without_rolling_back_persistence() {
-    let mut s = store(prefs(true, true), flags(true));
-    s.stop_fail = Some("pipe unavailable".to_owned());
-    let error = update_lower_ping_in(&mut s, false).unwrap_err();
-    assert!(error.contains("was saved Off"), "{error}");
-    assert!(
-        error.contains("stopping the loopback simulation failed: pipe unavailable"),
-        "{error}"
-    );
-    assert!(error.contains("Stop simulation"), "{error}");
-    assert!(!s.settings.lower_ping_enabled);
-    assert_eq!(s.features, flags(true));
-    assert_eq!(
-        (s.settings_writes, s.features_writes, s.stop_calls),
-        (1, 0, 1)
-    );
+    assert_eq!((s.settings_writes, s.features_writes), (2, 1));
 }
 
 #[test]
@@ -292,8 +241,5 @@ fn repeated_on_off_requests_never_create_contradictory_state() {
             "Guard remains untouched"
         );
     }
-    assert_eq!(
-        (s.settings_writes, s.features_writes, s.stop_calls),
-        (5, 3, 2)
-    );
+    assert_eq!((s.settings_writes, s.features_writes), (5, 3));
 }

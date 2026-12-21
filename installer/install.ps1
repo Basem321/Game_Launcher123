@@ -10,13 +10,7 @@
 param(
     [string]$SourceDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'target\release'),
     [string]$UserSid,
-    [switch]$HardenService,
-    # Optional: preconfigure the Media Proxy base URL for the target user.
-    # Leave empty (default) to keep the launcher's Settings value. After
-    # deploying proxy/ (Cloudflare Worker), pass the deployed base URL, e.g.
-    #   -MediaProxyUrl 'https://radial-launcher-media.<subdomain>.workers.dev'
-    # This is a documented placeholder only: the repository ships no live proxy.
-    [string]$MediaProxyUrl = ''
+    [switch]$HardenService
 )
 $ErrorActionPreference = 'Stop'
 
@@ -27,8 +21,6 @@ $svcSrc     = Join-Path $SourceDir 'guard-service.exe'
 $cliSrc     = Join-Path $SourceDir 'guard-cli.exe'
 $agentSrc   = Join-Path $SourceDir 'guard-agent.exe'
 $uiSrc      = Join-Path $SourceDir 'launcher-ui.exe'
-$helperSrc  = Join-Path $SourceDir 'lower-ping-helper.exe'
-$wintunSrc  = Join-Path $SourceDir 'wintun.dll'
 $agentExe   = Join-Path $installDir 'guard-agent.exe'
 
 if (-not (Test-Path $svcSrc)) { throw "Missing $svcSrc (build with: cargo build --workspace --release)" }
@@ -167,10 +159,8 @@ try {
     if ($uiInstalled) {
         Copy-Item $uiSrc (Join-Path $stageDir 'launcher-ui.exe') -Force
     }
-    if (Test-Path $helperSrc) { Copy-Item $helperSrc (Join-Path $stageDir 'lower-ping-helper.exe') -Force }
-    if (Test-Path $wintunSrc) { Copy-Item $wintunSrc (Join-Path $stageDir 'wintun.dll') -Force }
     $script:moveStarted = $true
-    foreach ($bin in @('guard-service.exe', 'guard-cli.exe', 'guard-agent.exe', 'launcher-ui.exe', 'lower-ping-helper.exe', 'wintun.dll')) {
+    foreach ($bin in @('guard-service.exe', 'guard-cli.exe', 'guard-agent.exe', 'launcher-ui.exe')) {
         $staged = Join-Path $stageDir $bin
         if (Test-Path -LiteralPath $staged) {
             Move-Item -LiteralPath $staged -Destination (Join-Path $installDir $bin) -Force
@@ -255,46 +245,6 @@ $cfgObj = @{
 $cfgJson = $cfgObj | ConvertTo-Json -Depth 3
 [System.IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), $cfgJson, [System.Text.UTF8Encoding]::new($false))
 
-# Optional Media Proxy URL placeholder: when the owner passes -MediaProxyUrl,
-# merge MediaProxyUrl into the target user's settings.json without touching
-# other fields. Empty (default) = no change. Never runs for the elevated
-# installer's own profile; resolves the user's profile from their SID.
-if (-not [string]::IsNullOrWhiteSpace($MediaProxyUrl)) {
-    $proxyUrl = $MediaProxyUrl.Trim()
-    if (-not ($proxyUrl -match '^https?://[^\s]+$')) {
-        throw "Invalid -MediaProxyUrl '$MediaProxyUrl': expected an http(s) URL without spaces."
-    }
-    $profilePath = $null
-    $profileKey = "Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$userSid"
-    if (Test-Path -LiteralPath $profileKey) {
-        $profilePath = (Get-ItemProperty -LiteralPath $profileKey -Name ProfileImagePath -ErrorAction SilentlyContinue).ProfileImagePath
-    }
-    if (-not $profilePath -or -not (Test-Path -LiteralPath $profilePath)) {
-        Write-Warning "Could not resolve the profile directory for $userSid; MediaProxyUrl was not written. Set it in the launcher's Settings instead."
-    } else {
-        $userDataDir = Join-Path $profilePath 'AppData\Roaming\RadialLauncher'
-        $settingsFile = Join-Path $userDataDir 'settings.json'
-        New-Item -ItemType Directory -Force -Path $userDataDir | Out-Null
-        $settingsObj = @{}
-        if (Test-Path -LiteralPath $settingsFile) {
-            try {
-                $parsed = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
-                if ($parsed) {
-                    foreach ($prop in $parsed.PSObject.Properties) { $settingsObj[$prop.Name] = $prop.Value }
-                }
-            } catch {
-                Write-Warning "Existing settings.json could not be parsed; MediaProxyUrl was not written. Set it in the launcher's Settings instead."
-                $settingsObj = $null
-            }
-        }
-        if ($null -ne $settingsObj) {
-            $settingsObj['MediaProxyUrl'] = $proxyUrl
-            $settingsJson = $settingsObj | ConvertTo-Json -Depth 8
-            [System.IO.File]::WriteAllText($settingsFile, $settingsJson, [System.Text.UTF8Encoding]::new($false))
-            Write-Host "MediaProxyUrl preconfigured for $userSid in $settingsFile"
-        }
-    }
-}
 New-Item -Path $runKey -Force | Out-Null
 $agentCommand = '"' + $agentExe + '"'
 New-ItemProperty -Path $runKey -Name 'RadialGuardAgent' -Value $agentCommand -PropertyType String -Force | Out-Null

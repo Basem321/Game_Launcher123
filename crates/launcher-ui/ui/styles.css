@@ -779,6 +779,8 @@ body.cards-mode .hint-bar, body.cards-mode #pageBtn, body.cards-mode .surprise-b
 .lower-ping-row[data-state="needs-guard"] { border-color: #f3a73b; }
 .lower-ping-row[data-state="needs-guard"] .lower-ping-status { color: #f3a73b; }
 .lower-ping-note { color: var(--text-faint); font-size: 10.5px; line-height: 1.45; }
+.lower-ping-diag { color: var(--text-muted); font-size: 10.5px; line-height: 1.45; }
+.lower-ping-diag[hidden] { display: none; }
 .lower-ping-notice { margin-top: 2px; color: #f3a73b; font-size: 11px; line-height: 1.45; }
 .lower-ping-notice[hidden] { display: none; }
 .lower-ping-toggle {
@@ -807,13 +809,6 @@ body.cards-mode .hint-bar, body.cards-mode #pageBtn, body.cards-mode .surprise-b
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-
-/* Lower the Ping! relay setup panel (Advanced) */
-.lp-block { margin: 12px 0; padding: 10px 12px; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; display: grid; gap: 8px; }
-.lp-block h4 { margin: 0; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.85; }
-.lp-key { display: block; word-break: break-all; padding: 6px 8px; border-radius: 6px; background: rgba(0,0,0,0.35); font-size: 0.78rem; }
-.lp-measure-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
-.lp-anticheat-warning { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 170, 60, 0.5); background: rgba(255, 170, 60, 0.08); }
 
 /* Designed hero backdrop (keyless fallback when no validated wide image exists) */
 .game-backdrop.is-designed { filter: none; background-position: center; background-size: cover; }

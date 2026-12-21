@@ -7,10 +7,10 @@
 //! Security: local candidates must canonicalize under trusted
 //! roots (app data dir, Documents/Game Groups/Art). Remote
 //! candidates are downloaded only over HTTPS from allowlisted
-//! provider CDN hosts (plus the user-configured media-proxy
-//! host), with manual redirect re-validation, no credentials in
-//! URLs, size caps, and magic-byte validation. Sidecars store
-//! query/fragment-stripped URLs — never secret-bearing URLs.
+//! provider CDN hosts, with manual redirect re-validation, no
+//! credentials in URLs, size caps, and magic-byte validation.
+//! Sidecars store query/fragment-stripped URLs — never
+//! secret-bearing URLs.
 
 use std::path::{Path, PathBuf};
 

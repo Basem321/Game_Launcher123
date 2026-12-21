@@ -37,7 +37,7 @@ Write-Host "  Data dir            : $($data.dataDir)"
 Write-Host "  Library games       : $($data.libraryGames)"
 Write-Host "  Card originals      : $($data.artworkOriginals) (sidecars $($data.artworkSidecars), fail records $($data.cardFailRecords))"
 Write-Host "  Wide hero cached    : $($data.heroCached) (active backoff retries: $($data.heroBackoffActive))"
-Write-Host "  Providers configured: IGDB=$($data.providers.igdbConfigured) SteamGridDB=$($data.providers.steamGridDbConfigured) MediaProxy=$($data.providers.mediaProxyConfigured)"
+Write-Host "  Providers configured: IGDB=$($data.providers.igdbConfigured) SteamGridDB=$($data.providers.steamGridDbConfigured)"
 if ($data.heroRetries.Count -gt 0) {
     Write-Host "  Pending hero retries:"
     foreach ($retry in $data.heroRetries) {

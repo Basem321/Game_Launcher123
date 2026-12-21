@@ -10,7 +10,6 @@
   "nordvpn",
   "expressvpn",
   "hamachi",
-  "wintun",
   "tap-windows",
   "v2ray",
   "xray",
@@ -24,7 +23,5 @@
   "nekoray",
   "nekobox",
   "tun2socks",
-  "wireproxy",
-  "lower-ping-helper",
-  "radial-relay"
+  "wireproxy"
 ]

@@ -19,7 +19,6 @@ pub struct LauncherSettings {
     pub slide_artwork: bool,
     pub game_guard_enabled: bool,
     pub lower_ping_enabled: bool,
-    pub media_proxy_url: String,
     /// Library display mode: "wheel" (default) or "cards".
     #[serde(default = "default_display_mode")]
     pub display_mode: String,
@@ -55,7 +54,6 @@ impl Default for LauncherSettings {
             slide_artwork: true,
             game_guard_enabled: false,
             lower_ping_enabled: false,
-            media_proxy_url: String::new(),
             display_mode: default_display_mode(),
         }
     }
@@ -109,9 +107,7 @@ impl LauncherSettings {
         read_bool(obj, "SlideArtwork", &mut settings.slide_artwork);
         read_bool(obj, "GameGuardEnabled", &mut settings.game_guard_enabled);
         read_bool(obj, "LowerPingEnabled", &mut settings.lower_ping_enabled);
-        if let Some(url) = obj.get("MediaProxyUrl").and_then(Value::as_str) {
-            settings.media_proxy_url = url.to_owned();
-        }
+        // Legacy keys from removed features (e.g. old proxy/media fields) are ignored.
         if let Some(mode) = obj.get("DisplayMode").and_then(Value::as_str) {
             settings.display_mode = normalize_display_mode(mode);
         }

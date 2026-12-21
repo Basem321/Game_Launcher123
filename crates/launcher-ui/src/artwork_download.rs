@@ -2,7 +2,7 @@
 //! allowlist, manual redirect re-validation, size/magic caps.
 //!
 //! EVERY remote artwork image (resolver candidates, Steam capsule,
-//! Steam header, SteamGridDB grids, proxies) must pass through
+//! Steam header, SteamGridDB grids) must pass through
 //! `safe_download_image`. API metadata calls (SGDB search/grids)
 //! keep their bearer header, but image URLs never carry credentials
 //! and are fetched without an Authorization header.
@@ -43,9 +43,9 @@ pub(crate) fn is_remote_candidate(value: &str) -> bool {
 
 /// Validate a remote artwork URL for download: HTTPS only, no
 /// embedded credentials, host not localhost/private/link-local
-/// (literal IPs), and host allowlisted (provider CDNs or the
-/// configured proxy host). Pure — unit-tested without network.
-pub(crate) fn validate_remote_image_url(raw: &str, proxy_host: Option<&str>) -> Option<url::Url> {
+/// (literal IPs), and host allowlisted. Pure — unit-tested without
+/// network.
+pub(crate) fn validate_remote_image_url(raw: &str) -> Option<url::Url> {
     let parsed = url::Url::parse(raw.trim()).ok()?;
     if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
         return None;
@@ -78,17 +78,8 @@ pub(crate) fn validate_remote_image_url(raw: &str, proxy_host: Option<&str>) -> 
     }
     let allowed = ALLOWED_REMOTE_SUFFIXES
         .iter()
-        .any(|suffix| host == *suffix || host.ends_with(&format!(".{suffix}")))
-        || proxy_host.is_some_and(|proxy| host == proxy.to_ascii_lowercase());
+        .any(|suffix| host == *suffix || host.ends_with(&format!(".{suffix}")));
     allowed.then_some(parsed)
-}
-
-fn configured_proxy_host() -> Option<String> {
-    let settings =
-        crate::launcher_settings::LauncherSettings::load(&crate::launcher_settings::data_dir());
-    url::Url::parse(settings.media_proxy_url.trim())
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_owned))
 }
 
 /// One HTTP response as seen by the redirect validator. Only an
@@ -163,11 +154,10 @@ fn rejected_content_type(value: Option<&str>) -> bool {
 /// rule below is proven deterministically without network access.
 pub(crate) fn download_validated_image(
     raw_url: &str,
-    proxy_host: Option<&str>,
     max_bytes: u64,
     fetch: &dyn Fn(&str, u64) -> Option<RemoteResponse>,
 ) -> Option<Vec<u8>> {
-    let mut current = validate_remote_image_url(raw_url, proxy_host)?;
+    let mut current = validate_remote_image_url(raw_url)?;
     for _ in 0..=MAX_REDIRECT_HOPS {
         let response = fetch(current.as_str(), max_bytes)?;
         match response.status {
@@ -186,7 +176,7 @@ pub(crate) fn download_validated_image(
                 // Every hop is re-validated: a public allowlisted URL
                 // cannot redirect to HTTP, a literal private IP, or
                 // another host outside the allowlist.
-                current = validate_remote_image_url(next.as_str(), proxy_host)?;
+                current = validate_remote_image_url(next.as_str())?;
             }
             _ => return None,
         }
@@ -198,12 +188,7 @@ pub(crate) fn download_validated_image(
 /// (each hop re-validated), strict size cap, content-type and
 /// magic-byte checks. No credentials are ever attached.
 pub(crate) fn safe_download_image(raw_url: &str) -> Option<Vec<u8>> {
-    download_validated_image(
-        raw_url,
-        configured_proxy_host().as_deref(),
-        super::super::MAX_IMAGE_BYTES,
-        &fetch_ureq,
-    )
+    download_validated_image(raw_url, super::super::MAX_IMAGE_BYTES, &fetch_ureq)
 }
 
 /// Status-aware failure for the hero/backdrop ladder: distinguishes 404,
@@ -224,12 +209,10 @@ fn failure(kind: RetryKind) -> RemoteFailure {
 
 pub(crate) fn download_validated_image_classified(
     raw_url: &str,
-    proxy_host: Option<&str>,
     max_bytes: u64,
     fetch: &ClassifiedFetch,
 ) -> Result<Vec<u8>, RemoteFailure> {
-    let mut current =
-        validate_remote_image_url(raw_url, proxy_host).ok_or(failure(RetryKind::Network))?;
+    let mut current = validate_remote_image_url(raw_url).ok_or(failure(RetryKind::Network))?;
     for _ in 0..=MAX_REDIRECT_HOPS {
         let Some((response, retry_after)) = fetch(current.as_str(), max_bytes) else {
             return Err(failure(RetryKind::Network));
@@ -249,8 +232,8 @@ pub(crate) fn download_validated_image_classified(
                 let next = current
                     .join(&location)
                     .map_err(|_| failure(RetryKind::Network))?;
-                current = validate_remote_image_url(next.as_str(), proxy_host)
-                    .ok_or(failure(RetryKind::Network))?;
+                current =
+                    validate_remote_image_url(next.as_str()).ok_or(failure(RetryKind::Network))?;
             }
             status => {
                 return Err(RemoteFailure {
@@ -266,7 +249,6 @@ pub(crate) fn download_validated_image_classified(
 pub(crate) fn safe_download_image_classified(raw_url: &str) -> Result<Vec<u8>, RemoteFailure> {
     download_validated_image_classified(
         raw_url,
-        configured_proxy_host().as_deref(),
         super::super::MAX_IMAGE_BYTES,
         &fetch_ureq_with_headers,
     )

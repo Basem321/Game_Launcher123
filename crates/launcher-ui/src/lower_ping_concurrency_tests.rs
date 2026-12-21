@@ -94,10 +94,6 @@ impl LowerPingStore for HookStore {
             .set_feature(|features| features.network_path_engine = enabled);
         Ok(())
     }
-
-    fn stop_simulation(&mut self) -> Result<(), String> {
-        Ok(())
-    }
 }
 
 #[test]

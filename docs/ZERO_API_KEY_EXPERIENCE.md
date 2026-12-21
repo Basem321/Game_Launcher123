@@ -168,13 +168,6 @@ autocomplete; IGDB token + games query). An invalid/revoked key
 only disables that provider (with a clear status message); cached
 artwork and all other sources keep working.
 
-## Media proxy (optional, unchanged)
-
-`proxy/worker.js` remains available for distributors who want to
-keep provider keys server-side (see `docs/PROXY.md`). It is never
-required: with no proxy URL configured the keyless chain above
-runs exactly the same.
-
 ## Limitations (honest)
 
 - Official cover art can only be guaranteed where a verified

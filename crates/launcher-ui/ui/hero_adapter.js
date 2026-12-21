@@ -16,12 +16,8 @@
   const ALLOWED_COMMANDS = new Set([
     "get_features", "set_features", "get_launcher_settings",
     "set_launcher_settings", "set_lower_ping_enabled",
-    "lower_ping_remote_status", "lower_ping_remote_import_link",
-    "lower_ping_remote_confirm_peer", "lower_ping_remote_remove_peer",
-    "lower_ping_remote_identity", "lower_ping_remote_test_connection",
-    "lower_ping_remote_measure", "lower_ping_anti_cheat_status",
-    "lower_ping_set_game_consent", "lower_ping_steering_status",
-    "lower_ping_steering_start", "lower_ping_steering_stop",
+    "lower_ping_local_status", "lower_ping_anti_cheat_status",
+    "lower_ping_set_game_consent",
     "auto_update_status", "auto_update_check_now", "auto_update_stage_update",
     "auto_update_rollback", "get_ui_theme", "get_accent_for_game",
     "search_games", "get_theme_override", "export_settings",
@@ -39,7 +35,7 @@
     "guard_dry_run", "guard_metrics", "guard_stop", "guard_start",
     "guard_restore_offender", "guard_protect_app", "get_guard_profile",
     "set_guard_profile", "start_voice_recognition", "stop_voice_recognition",
-    "network_path_status", "network_path_capabilities", "network_path_validate_profile", "network_path_save_profile", "network_path_set_secret", "network_path_list_adapters", "network_path_test_peer", "network_path_route_preview", "network_path_route_apply", "network_path_route_restore", "network_path_simulator_start", "network_path_simulator_stop", "network_path_diagnostics",
+    "network_path_status", "network_path_list_adapters", "network_path_diagnostics",
   ]);
 
   let pendingHeroPayload = null;

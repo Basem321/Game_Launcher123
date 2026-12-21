@@ -106,7 +106,6 @@ pub fn is_tunnel_like(if_type: u32, name: &str, description: &str) -> bool {
         "wireguard",
         "tailscale",
         "zerotier",
-        "wintun",
         "tap-windows",
         "openvpn",
         "warp",
@@ -123,6 +122,39 @@ pub fn sanitize_text(value: &str, max_chars: usize) -> String {
         .filter(|ch| !ch.is_control())
         .take(max_chars)
         .collect()
+}
+
+/// Pure read-only spike warnings derived from an adapter snapshot.
+/// No probes are sent and no adapter state is changed.
+pub fn local_warnings(adapters: &[AdapterInfo]) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let up: Vec<&AdapterInfo> = adapters.iter().filter(|a| a.oper_up).collect();
+    if up.is_empty() {
+        warnings.push("No operational network adapter was found.".to_owned());
+    }
+    if up.iter().any(|a| a.if_type == 71) {
+        warnings.push(
+            "Wi-Fi is active: wireless links often add jitter and ping spikes; wired Ethernet is recommended."
+                .to_owned(),
+        );
+    }
+    if up.iter().any(|a| a.tunnel_like) {
+        warnings.push(
+            "A VPN or tunnel adapter is active: tunnel overhead can add latency and jitter."
+                .to_owned(),
+        );
+    }
+    if up.len() > 1 {
+        warnings.push(
+            "Multiple adapters are active: background traffic on another adapter can still cause local spikes."
+                .to_owned(),
+        );
+    }
+    warnings.push(
+        "Background downloads, updates, or streaming on this PC can cause local ping spikes; RadialGuard can reduce them while it is running."
+            .to_owned(),
+    );
+    warnings
 }
 
 #[cfg(test)]
@@ -170,6 +202,19 @@ mod tests {
         let clean = sanitize_text(&dirty, 32);
         assert!(!clean.chars().any(char::is_control));
         assert!(clean.chars().count() <= 32);
+    }
+
+    #[test]
+    fn local_warnings_flag_wifi_tunnel_and_background_traffic() {
+        let mut wifi = adapter(1, "192.0.2.1");
+        wifi.if_type = 71;
+        let mut vpn = adapter(2, "192.0.2.2");
+        vpn.tunnel_like = true;
+        let warnings = local_warnings(&[wifi, vpn]);
+        assert!(warnings.iter().any(|w| w.contains("Wi-Fi")));
+        assert!(warnings.iter().any(|w| w.contains("VPN")));
+        assert!(warnings.iter().any(|w| w.contains("Background")));
+        assert!(warnings.iter().any(|w| w.contains("Multiple adapters")));
     }
 
     #[cfg(windows)]

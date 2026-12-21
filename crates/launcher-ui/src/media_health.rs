@@ -59,7 +59,6 @@ pub(crate) fn health_json_in(data_dir: &Path) -> Value {
             })
         })
         .unwrap_or(0);
-    let settings = crate::launcher_settings::LauncherSettings::load(data_dir);
     let credentials = crate::media_commands::media_credentials::load_media_credentials();
     let retries = hero_retries(&hero);
     let backoff_active = retries
@@ -84,7 +83,6 @@ pub(crate) fn health_json_in(data_dir: &Path) -> Value {
             "igdbConfigured": !credentials.igdb_client_id.trim().is_empty()
                 && !credentials.igdb_client_secret.trim().is_empty(),
             "steamGridDbConfigured": !credentials.steam_grid_db_api_key.trim().is_empty(),
-            "mediaProxyConfigured": !settings.media_proxy_url.trim().is_empty(),
         },
         "wideLadder": [
             "library_hero.jpg",

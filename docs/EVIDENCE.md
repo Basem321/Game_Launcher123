@@ -1,19 +1,24 @@
 # Evidence
 
 What is proven automatically today, what was measured, and what is not yet
-proven. Nothing here claims a real-game ping improvement.
+proven. Nothing here claims a base ISP or server ping improvement.
 
 ## Automated evidence (re-run with the gates in `docs/STATUS.md`)
 
 - Workspace tests (`cargo test --workspace --release`): all pass, including
-  - RNP1 protocol golden/negative cases, replay window, key rotation, relay
-    integration (`crates/network-path/tests/relay_integration.rs`), standalone
-    relay server tests (`crates/relay`), steering loopback E2E with real relay
-    + UDP echo, loss/reordering/duplication, relay-death fail-open, and
-    out-of-scope packets (`crates/steering/tests/steering_e2e.rs`).
-  - Lower Ping remote commands/consent/steering gate tests; settings/features
-    cross-process transaction tests; Guard adaptive exclusion tests (helper and
-    relay are protected tunnel owners).
+  - Lower Ping! Local Anti-Spike tests: transactional `set_lower_ping_enabled`
+    (ON/OFF, verify, rollback), cross-process lock/rollback/termination tests,
+    legacy JSON compatibility (`lower_ping_remote`, `lower_ping_steering`,
+    removed legacy keys ignored/preserved), Guard-only `Active` gating
+    (`guard_probe.rs`), read-only adapter diagnostics/warnings/probe status,
+    and per-game anti-cheat consent (fail closed on corrupt store, explicit
+    acknowledgement, withdrawal).
+  - Read-only Network Path commands: exactly `network_path_status`,
+    `network_path_list_adapters`, `network_path_diagnostics`; legacy files are
+    presence-checked only and never parsed/written; no route/simulator/secret/
+    peer/profile command exists.
+  - Guard adaptive exclusion tests (VPN/tunnel owners, audio, foreground,
+    services, security tools) and tuning gate behavior.
   - Auto-update: valid signed manifest, tampered signature/body, wrong key,
     placeholder refusal, downgrade refusal, installer SHA-256 mismatch,
     confirmation required, previous-installer retention, check-only never
@@ -24,83 +29,48 @@ proven. Nothing here claims a real-game ping improvement.
     ladder selection, hero cache/backoff/Retry-After/offline first run, local
     Xbox/`.url` art with traversal rejection, media health summary.
 - JavaScript contract tests (`node --test tools/test-*.mjs`): UI/backend
-  allowlists, Lower Ping copy/states, hero backdrop planner and source
-  contracts, navigation, cards, dropdowns, sounds, line limits.
+  allowlists, Local Anti-Spike copy/states, consent dialog, hero backdrop
+  planner and source contracts, navigation, cards, dropdowns, sounds, line
+  limits. `test-lower-ping.mjs` and `test-network-path-panel.mjs` assert zero
+  relay/VPS/kernel-driver/hosted-proxy-deployment references remain.
 - Source line limits (`tools/check-line-limits.ps1`): all Rust and
   non-vendored JS files under `crates/` are ≤ 299 lines.
 - Distribution secrets check (`tools/check-distribution-secrets.ps1`): passes
   with empty defaults; fails (exit 1) with a synthetic non-empty temp file
-  without printing the value.
+  without printing the value. `git ls-files crates/media/src/Secrets.rs` is
+  empty.
 - Documentation link check (`node tools/check-doc-links.mjs`): all relative
   Markdown links resolve.
 - Unsafe inventory (`node tools/gen-unsafe-inventory.mjs --check`): passes;
   `docs/UNSAFE_INVENTORY.md` is generated from a lexical scan of all `.rs` files
   under `crates/` and both CI jobs fail if it is stale.
+- Local-only removal (`D-LOCAL-ONLY`): workspace members `crates/relay` and
+  `crates/steering` are gone; `Cargo.lock` no longer contains `x25519-dalek`
+  and `cargo tree -i chrono` prints nothing; no runtime code, build/install
+  script, or active doc references the removed relay server, steering helper,
+  TUN driver, hosted-proxy deployment, or relay-setup artifacts (outside
+  historical notes in `docs/DECISIONS.md`).
 
-## Owner review follow-up (2026-12-20)
+## Owner review follow-up (2026-12-20, updated 2026-12-21)
 
-- **Wintun SHA-256 provenance**: downloaded
-  `https://www.wintun.net/builds/wintun-0.14.1.zip` (750540 bytes) and computed
-  SHA-256 `07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51`,
-  matching the value pinned in `build.ps1`. `build.ps1` compares
-  `Get-FileHash` against the pin and throws ("Refusing to bundle an unverified
-  DLL") on any mismatch before staging `wintun.dll`.
-- **Advisory remediation**: `cargo audit` reported RUSTSEC-2026-0620 for
-  `curve25519-dalek 4.1.3`; `x25519-dalek` 2.0.1 and `ed25519-dalek` 2.2.0
-  required `^4`, so both were upgraded to 3.0.0 with `curve25519-dalek` 5.1.0
-  (`cargo update -p x25519-dalek -p ed25519-dalek`). `cargo audit` afterwards
-  reports only the unmaintained `chrono 0.4.45` warning (an optional
-  `serde_with` dependency in `Cargo.lock`, absent from the resolved graph and
-  documented, not ignored, in `deny.toml`); `cargo deny check` passes
-  advisories, bans, licenses, and sources.
+- **Advisory remediation**: `ed25519-dalek` 3.0.0 / `curve25519-dalek` 5.1.0
+  remain for auto-update manifest verification; the `x25519-dalek` remote
+  relay stack was removed by `D-LOCAL-ONLY`. `cargo audit` reports only the
+  unmaintained `chrono 0.4.45` warning (an optional `serde_with` dependency in
+  `Cargo.lock`, absent from the resolved graph and documented, not ignored, in
+  `deny.toml`); `cargo deny check` passes advisories, bans, licenses, and
+  sources.
 - **Guard/Needs Guard**: `guard_probe.rs` probes `RadialGuard` read-only
   (`OpenSCManagerW`/`OpenServiceW`/`QueryServiceStatusEx`, `SERVICE_RUNNING`
-  only) and `steering_state()` never returns `active` without Guard;
-  `lower_ping_steering_start` refuses to start when Guard is not running;
-  `lower_ping_remote_status` exposes `guardRunning`/`needsGuard`; the main
-  switch and relay panel show **Needs Guard** instead of Active. Tests:
-  `only_service_running_state_counts_as_guard_running`,
-  `steering_never_reports_active_without_guard`,
-  `start_requires_every_opt_in_guard_and_anti_cheat_consent`,
-  `steering_status_says_needs_guard_when_guard_is_not_running`, and the JS test
-  "steering shows Needs Guard instead of Active when the RadialGuard service is
-  not running".
-- **Game-exit and launcher-exit route restore**: `lower_ping_steering_watch.rs`
-  polls the launched game by `.exe` name with a Toolhelp snapshot (no process
-  handles) and sends `{"cmd":"stop"}` after two missed polls (60 s grace if the
-  game was never seen); `lower_ping_steering_stop` cancels watchers; the helper
-  now exits after `stop` and watches `--launcher-pid` via Toolhelp so a
-  launcher exit also restores journaled routes. Tests:
-  `exit_decision_waits_for_misses_after_game_was_seen`,
-  `exit_decision_allows_startup_grace_before_game_is_seen`,
-  `exe_basename_accepts_only_plain_exe_names`,
-  `launcher_exit_watch_stops_only_when_a_pid_was_given_and_is_gone`,
-  `process_alive_sees_own_pid_and_not_impossible_pid`.
-- **Handshake review gate**: the RNP1 handshake is hand-written; automated
-  tests show it works, not that it is secure. Do not expose `radial-relay` to
-  the internet before a human crypto review is recorded or it is replaced by a
-  reviewed library (e.g. Noise).
-- **Untracked helper source found and fixed**: `.gitignore` contained an
-  unanchored `bin/` rule that also matched `crates/steering/src/bin/`, so
-  `crates/steering/src/bin/lower-ping-helper.rs` had never been committed and
-  a fresh clone would fail to build `radial-steering`. The rule is now anchored
-  to `/bin/` and `/obj/`, and the helper source is tracked in this commit.
-
-## Measured (loopback, not internet)
-
-From the archived Network Path benchmark report (AMD Ryzen 5 7535HS, Windows 11
-10.0.26300, release profile, loopback only):
-
-| Benchmark | Result |
-|---|---|
-| Protocol seal / open (1200 B payload) | ~6.8 µs / ~6.6 µs mean |
-| Replay window sequential | ~0.027 µs/op |
-| Multipath simulation (single-best / duplication / adaptive) | ~114 / ~129 / ~108 µs per scenario |
-| Local direct relay loopback RTT (256 B) | ~3.1 ms (dominated by 1 ms idle tick) |
-| Route preview/apply/restore (in-memory) | ~2.7 µs/cycle |
-
-These numbers prove bounded local cost only; they are not internet-latency or
-real-game measurements.
+  only); `lower_ping_local_status` reports `guardRunning`, and the UI shows
+  **Needs Guard** instead of Active while the service is not running. Tests:
+  `only_service_running_state_counts_as_guard_running` and the JS test
+  "ON maps Needs Guard / Blocked / Degraded / unreadable status honestly".
+- **Read-only diagnostics**: `network_path_diagnostics` returns the adapter
+  summary, pure local warnings (Wi-Fi, VPN/tunnel, multiple adapters,
+  background traffic), and an honest `probe_status` (`not_run`, `available:
+  false`, null RTT/jitter/loss). `lower_ping_local_status` includes the same
+  `localDiagnostics` payload. Tests cover warnings and probe status.
 
 ## Owner-run live evidence (2026-12-07 to 2026-12-09)
 
@@ -166,17 +136,14 @@ Installed binaries matched `target\release` byte-for-byte
 - **Pipe squatting (non-elevated) — PASS**: all three Guard pipes refused a
   second instance from a medium-integrity session.
 
-### Not yet proven (owner-run)
+### Not yet proven (owner-run, free local)
 
-- Real internet direct-vs-relay measurement written to `lower_ping_results.json`
-  (`--lower-ping-ab`, `scripts/user/lower-ping-ab.ps1`).
-- Real game traffic through the Wintun steering helper on an approved machine
-  (`scripts/elevated/verify-steering.ps1`), including anti-cheat-protected
-  games with explicit per-game consent.
-- Guard gameplay A/B (real non-anti-cheat game, Guard ON/OFF), `M-03` NetQoS
-  throttle A/B, and any kernel anti-cheat game (`A-LIVE-04`, blocked by
-  default).
-- Clean-VM installer run with `-HardenService`, code signing, auto-update
-  manifest signing, media proxy deployment, and update signing key generation.
+- Local Anti-Spike Mode with RadialGuard running during a real game session
+  (`ping-ab.ps1` before/after statistics; no base ISP/server ping claim).
+- Real game session record from `scripts/user/game-session.ps1`.
+- Guard gameplay A/B (real non-anti-cheat game, Guard ON/OFF) and any
+  anti-cheat-protected game with explicit per-game consent.
+- Clean-VM installer run with `-HardenService`, optional free local Ed25519
+  update key generation, and media health on a real library.
 
 See `docs/LIVE_CHECKLIST.md` for the exact owner steps and approvals.

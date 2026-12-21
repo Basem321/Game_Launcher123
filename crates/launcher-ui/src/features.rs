@@ -24,10 +24,10 @@ fn default_true() -> bool {
 /// (artwork decode cost on the animated wheel), `themes_json`
 /// (power-user theme overrides), `cinematic_mode` (pure cosmetic
 /// preference), `settings_export_import` (file import/export surface),
-/// and `network_path_engine` (explicit user-mode Network Path
-/// configuration/simulation/route ownership; rollback and read-only
-/// diagnostics remain available when off). Explicit saved values are
-/// respected.
+/// and `network_path_engine` (opt-in Advanced read-only adapter
+/// diagnostics; no routes, relays, or traffic changes exist). Explicit
+/// saved values are respected. Legacy keys for removed features in old
+/// `features.json` files are ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FeaturesConfig {
@@ -54,15 +54,6 @@ pub struct FeaturesConfig {
     pub cinematic_mode: bool,
     pub settings_export_import: bool,
     pub network_path_engine: bool,
-    /// Opt-in for the authenticated remote relay handshake/measurement
-    /// features (import link, confirm fingerprint, test, A/B measurement).
-    /// Default off; never enabled automatically by the main switch.
-    pub lower_ping_remote: bool,
-    /// Opt-in for Wintun IPv4 UDP traffic steering through the elevated
-    /// `lower-ping-helper` (bundled signed Wintun DLL). Default off; the
-    /// helper is only started on demand and removes its owned routes on
-    /// stop, crash recovery, or fail-open.
-    pub lower_ping_steering: bool,
     #[serde(default = "default_true")]
     pub guard_controls: bool,
     pub global_hotkey: Option<String>,
@@ -84,8 +75,6 @@ impl Default for FeaturesConfig {
             cinematic_mode: false,
             settings_export_import: false,
             network_path_engine: false,
-            lower_ping_remote: false,
-            lower_ping_steering: false,
             guard_controls: true,
             global_hotkey: None,
         }
@@ -170,10 +159,8 @@ mod tests {
         assert!(!cfg.settings_export_import);
         assert!(
             !cfg.network_path_engine,
-            "opt-in: explicit Network Path controls"
+            "opt-in: read-only Network Path diagnostics"
         );
-        assert!(!cfg.lower_ping_remote, "opt-in: remote relay features");
-        assert!(!cfg.lower_ping_steering, "opt-in: steering reserved");
         assert!(cfg.guard_controls, "owner-approved default-on (2026-12-14)");
         assert!(cfg.global_hotkey.is_none());
 
@@ -205,6 +192,48 @@ mod tests {
         fs::write(&path, r#"{"guard_controls":false,"xinput":false}"#).unwrap();
         let hand_edited = FeaturesConfig::load_from(&path);
         assert!(hand_edited.guard_controls && hand_edited.xinput);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_removed_feature_keys_load_and_round_trip_without_remote_or_steering() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/test-data/rust-ui/features-legacy");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("features.json");
+        fs::write(
+            &path,
+            r#"{"network_path_engine":true,"lower_ping_remote":true,"lower_ping_steering":true,"future_key":"keep"}"#,
+        )
+        .unwrap();
+        let loaded = FeaturesConfig::load_from(&path);
+        assert!(loaded.network_path_engine);
+        assert_eq!(
+            loaded,
+            FeaturesConfig {
+                network_path_engine: true,
+                ..Default::default()
+            }
+        );
+        loaded.save_to(&path).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        // Field-scoped writes only touch known fields: legacy keys remain
+        // inert bytes in the file, are never parsed into flags, and a
+        // future key is preserved untouched.
+        assert_eq!(saved["lower_ping_remote"], serde_json::json!(true));
+        assert_eq!(saved["network_path_engine"], serde_json::json!(true));
+        assert_eq!(saved["future_key"], serde_json::json!("keep"));
+        let reloaded = FeaturesConfig::load_from(&path);
+        assert_eq!(reloaded, loaded);
+        assert_eq!(
+            reloaded,
+            FeaturesConfig {
+                network_path_engine: true,
+                ..Default::default()
+            }
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

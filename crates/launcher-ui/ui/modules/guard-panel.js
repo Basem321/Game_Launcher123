@@ -2,7 +2,7 @@ import { displayedDetailsGame, invoke, sfx, state } from "./state.js";
 import { escapeHtml } from "./theme.js";
 import { cycleCollection, goBackWheel, openTimeline, openWrapped, setPage } from "./navigation.js";
 import { applyAutoCollection } from "./collections.js";
-import { setIcon } from "./icons.js"; import { refreshNetworkPathPanel } from "./network-path-panel.js"; import { refreshLowerPingPanel as refreshLowerPingRelayPanel } from "./lower-ping-relay-panel.js"; import { syncPrimaryNav } from "./primary-navigation.js";
+import { setIcon } from "./icons.js"; import { refreshNetworkPathPanel } from "./network-path-panel.js"; import { syncPrimaryNav } from "./primary-navigation.js";
 const setSummaryState = (icon, tone) => { const b = document.getElementById("panelSummaryBox"); if (b) b.dataset.tone = tone; setIcon(document.getElementById("panelSummaryIcon"), icon); };
 // One notification per suspension action id, per UI run.
 const notifiedSuspensions = new Set();
@@ -70,7 +70,6 @@ export async function openTab(tab) { if (state.spinInProgress) return;
   else if (tab === "dryrun") tab = "preview";
   else if (tab === "telemetry") tab = "network";
   const isNet = tab === "netpath";
-  const isLp = tab === "lowerping";
   state.currentTab = tab;
   document.querySelectorAll("[data-guard-section]").forEach((button) => {
     const active = !isNet && button.dataset.guardSection === tab;
@@ -81,24 +80,21 @@ export async function openTab(tab) { if (state.spinInProgress) return;
   // (never a loop), including re-clicking the already active section.
   sfx("button_click");
   document.querySelectorAll(".advanced-nav .nav-tab").forEach((button) => {
-    const active = tab === "launcher" ? button.dataset.tab === "launcher" : isNet ? button.dataset.tab === "netpath" : isLp ? button.dataset.tab === "lowerping" : button.dataset.tab === "guard";
+    const active = tab === "launcher" ? button.dataset.tab === "launcher" : isNet ? button.dataset.tab === "netpath" : button.dataset.tab === "guard";
     button.classList.toggle("active", active);
     // BUG-124: plain nav buttons use aria-current, not tab semantics.
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
   document.getElementById("tab-launcher").style.display = tab === "launcher" ? "flex" : "none";
-  document.getElementById("tab-panel").style.display = tab === "launcher" || isNet || isLp ? "none" : "block";
+  document.getElementById("tab-panel").style.display = tab === "launcher" || isNet ? "none" : "block";
   const netpath = document.getElementById("tab-netpath");
   if (netpath) netpath.style.display = isNet ? "block" : "none";
-  const lowerping = document.getElementById("tab-lowerping");
-  if (lowerping) lowerping.style.display = isLp ? "block" : "none";
   // The launcher details card never scrolls; tools tabs keep their own scrolling.
   document.getElementById("rightCard")?.classList.toggle("details-locked", tab === "launcher");
   const shell = document.querySelector(".main-shell");
   if (shell) shell.setAttribute("data-tab", tab);
   if (tab === "launcher") return;
-  if (isLp) { await refreshLowerPingRelayPanel(); return; }
   if (isNet) await refreshNetworkPathPanel();
   else await refreshGuardPanel(tab);
 }

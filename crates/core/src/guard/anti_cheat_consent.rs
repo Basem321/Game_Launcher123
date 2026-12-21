@@ -1,6 +1,8 @@
 //! Shared read-only anti-cheat consent policy for Lower the Ping! and Guard.
 //!
-//! Reads the per-game consents stored in `lower_ping_remote.json` without
+//! Reads the per-game consents stored in `lower_ping_remote.json` (the
+//! filename is kept for backward compatibility with existing consent
+//! stores; unknown/legacy keys such as `peer` are ignored) without
 //! mutating or resetting the file. Any unreadable, oversized, corrupt, or
 //! unversioned store fails closed for detected anti-cheat games. Ordinary
 //! games are never refused and consent is never granted automatically.
@@ -11,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-pub const REMOTE_CONSENT_FILE: &str = "lower_ping_remote.json";
+pub const CONSENT_FILE: &str = "lower_ping_remote.json";
 const SCHEMA_VERSION: u32 = 1;
 const MAX_STORE_BYTES: u64 = 256 * 1024;
 const MAX_CONSENTS: usize = 256;
@@ -27,29 +29,15 @@ struct StoredConsent {
 }
 
 #[derive(Debug, Deserialize)]
-struct StoredPeer {
-    host: String,
-    port: u16,
-    public_key: String,
-    fingerprint: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct StoredRemoteFile {
+struct StoredConsentFile {
     #[serde(default)]
     schema_version: u32,
-    #[serde(default)]
-    peer: Option<StoredPeer>,
     #[serde(default)]
     game_consents: BTreeMap<String, StoredConsent>,
 }
 
 fn valid_text(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max && !value.chars().any(char::is_control)
-}
-
-fn valid_fingerprint(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn validate_consent(key: &str, consent: &StoredConsent) -> Result<(), String> {
@@ -68,7 +56,7 @@ fn validate_consent(key: &str, consent: &StoredConsent) -> Result<(), String> {
 }
 
 fn load_consents(data_dir: &Path) -> Result<BTreeMap<String, StoredConsent>, String> {
-    let path = data_dir.join(REMOTE_CONSENT_FILE);
+    let path = data_dir.join(CONSENT_FILE);
     let metadata = match fs::metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
@@ -82,19 +70,10 @@ fn load_consents(data_dir: &Path) -> Result<BTreeMap<String, StoredConsent>, Str
     if raw.len() as u64 > MAX_STORE_BYTES {
         return Err("lower_ping_remote.json exceeds the size limit and was not reset".to_owned());
     }
-    let file: StoredRemoteFile = serde_json::from_str(&raw)
+    let file: StoredConsentFile = serde_json::from_str(&raw)
         .map_err(|_| "lower_ping_remote.json is corrupt and was not reset".to_owned())?;
     if file.schema_version != SCHEMA_VERSION {
         return Err("lower_ping_remote.json schema_version is unsupported".to_owned());
-    }
-    if let Some(peer) = &file.peer {
-        if !valid_text(&peer.host, 253)
-            || peer.port == 0
-            || !valid_text(&peer.public_key, 64)
-            || !valid_fingerprint(&peer.fingerprint)
-        {
-            return Err("lower_ping_remote.json contains an invalid relay peer".to_owned());
-        }
     }
     if file.game_consents.len() > MAX_CONSENTS {
         return Err("lower_ping_remote.json exceeds the consent limit".to_owned());

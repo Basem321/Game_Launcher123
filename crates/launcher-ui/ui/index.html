@@ -160,8 +160,9 @@
         <div class="lower-ping-row" id="lowerPingRow" data-state="off">
           <div class="lower-ping-copy">
             <div class="lower-ping-heading" id="lowerPingLabel">Lower the Ping!</div>
-            <p class="lower-ping-status" id="lowerPingStatus" aria-live="polite">Off — turn on to enable experimental network diagnostics, authenticated relay probing, and optional IPv4 UDP steering when you launch a game</p>
-            <p class="lower-ping-note" id="lowerPingNote">Experimental network feature. Runs diagnostics and optional authenticated relay probing/measurement; traffic steering is a separate opt-in IPv4 UDP helper that fails open to direct routing. No ping improvement is claimed without owner-run results in lower_ping_results.json. No kernel driver or packet interception; Advanced shows detailed boundaries.</p>
+            <p class="lower-ping-status" id="lowerPingStatus" aria-live="polite">Off — turn on for Local Anti-Spike Mode: a local switch only. No driver, relay, route, or traffic-steering changes; it does not reduce base ISP or server ping.</p>
+            <p class="lower-ping-note" id="lowerPingNote">Local Anti-Spike Mode: a local switch only. No kernel driver, packet interception, remote relay, VPS, route change, or traffic simulation is used, and no base ISP or server ping improvement is claimed. Guard (when running) may reduce local spikes caused by background processes on the same PC.</p>
+            <p class="lower-ping-diag" id="lowerPingDiag" hidden></p>
             <p class="lower-ping-notice" id="lowerPingNotice" aria-live="polite" hidden></p>
           </div>
           <button type="button" class="lower-ping-toggle" id="lowerPingToggle" role="switch" aria-checked="false" aria-labelledby="lowerPingLabel" aria-describedby="lowerPingStatus lowerPingNote">
@@ -205,18 +206,14 @@
           <span class="icon" data-icon="link" aria-hidden="true"></span>
           <span>Network Path</span>
         </button>
-        <button class="nav-tab" id="tabbtn-lowerping" data-tab="lowerping" type="button">
-          <span class="icon" data-icon="activity" aria-hidden="true"></span>
-          <span>Lower Ping!</span>
-        </button>
       </div>
       <div class="advanced-body" id="advancedBody">
         <section class="advanced-technical" aria-label="Technical opt-ins">
           <h3>Technical opt-ins</h3>
           <label class="settings-row"><span>Network Path controls <small>(network_path_engine)</small></span><input type="checkbox" id="advancedNetworkPathEngine"></label>
           <label class="settings-row"><span>Game Guard notifications <small>(GameGuardEnabled)</small></span><input type="checkbox" id="advancedGuardNotifications"></label>
-          <p class="settings-note">Off by default. Recovery actions below (Stop simulation, Restore all owned routes, Stop Guard) stay available even when a feature is off.</p>
-          <p class="settings-note" id="advancedBoundaryNote">Boundaries: local simulation is loopback-only; remote relay traffic is authenticated and steering is an optional elevated helper using the signed user-mode Wintun adapter for IPv4 UDP only (no kernel driver, WinDivert, Npcap, or WFP); FEC is disabled; no DNS, firewall, default-route, adapter reset, or system-proxy change. Owned host-route apply is explicit, token-gated, requires elevation, and is restored on stop/crash/fail-open.</p>
+          <p class="settings-note">Off by default. Recovery actions below (Stop Guard) stay available even when a feature is off.</p>
+          <p class="settings-note" id="advancedBoundaryNote">Boundaries: read-only local diagnostics only. No packet interception, kernel driver, remote relay, VPS, route change, DNS, firewall, adapter reset, or system-proxy change; no traffic is steered and no ping improvement is claimed.</p>
           <p class="settings-note advanced-technical-status" id="advancedTechnicalStatus" aria-live="polite" hidden></p>
         </section>
 
@@ -250,20 +247,6 @@
           <pre class="panel-pre" id="panelOutput">Loading…</pre>
         </div>
 
-        <div id="tab-lowerping" class="tools-panel" aria-label="Lower the Ping! relay setup" style="display:none;">
-          <div class="panel-heading">
-            <div>
-              <div class="badge"><span class="badge-dot"></span><span>EXPERIMENTAL / RELAY</span></div>
-              <h2>Lower the Ping! — Relay Setup</h2>
-            </div>
-            <div class="panel-controls">
-              <button class="sec-btn refresh-btn" id="lowerPingRelayRefreshBtn" type="button" title="Refresh relay status"><span class="icon" data-icon="refresh" aria-hidden="true"></span> Refresh</button>
-            </div>
-          </div>
-          <p class="panel-sub">Experimental authenticated UDP relay for measurement and optional IPv4 UDP steering. Nothing here is required to play games.</p>
-          <div id="lowerPingRelayPanel"></div>
-        </div>
-
         <div id="tab-netpath" class="tools-panel" aria-label="Network Path" style="display:none;">
           <div class="panel-heading">
             <div>
@@ -274,7 +257,7 @@
               <button class="sec-btn refresh-btn" id="netpathRefreshBtn" type="button" title="Refresh Network Path status"><span class="icon" data-icon="refresh" aria-hidden="true"></span> Refresh</button>
             </div>
           </div>
-          <p class="panel-sub" id="netpathBoundary">User-mode explicit integration only: no packet interception, driver, DNS, firewall, adapter reset, or game-launch change. Custom remote peers and live multipath are unavailable; simulation is deterministic and loopback-only.</p>
+          <p class="panel-sub" id="netpathBoundary">Read-only diagnostics only: no packet interception, kernel driver, remote relay, route, DNS, firewall, adapter reset, game-process access, or game-launch change. No traffic is steered and no ping improvement is claimed.</p>
           <div class="panel-summary" id="netpathSummaryBox" data-tone="idle">
             <span class="icon panel-summary-icon" id="netpathSummaryIcon" data-icon="link" aria-hidden="true"></span>
             <span id="netpathSummary" aria-live="polite">Loading Network Path status...</span>

@@ -70,7 +70,6 @@ export function openSettingsModal() {
     <label class="settings-row">Spin animation <input type="checkbox" id="optSpin" ${state.prefs.spinEnabled ? "checked" : ""}></label>
     <label class="settings-row">Dynamic accent colors <input type="checkbox" id="optAccent" ${state.prefs.accentColors !== false ? "checked" : ""}></label>
     <label class="settings-row">Artwork on wheel slices <input type="checkbox" id="optArtwork" ${state.prefs.slideArtwork !== false ? "checked" : ""}></label>
-    <label class="settings-row">Media Proxy URL <input type="text" id="optProxy" value="${escapeHtml(state.prefs.mediaProxyUrl || "")}" placeholder="https://…"></label>
     <div class="settings-section">Artwork &amp; Metadata — No API Key Needed</div>
     <p class="settings-note">Basic discovery and artwork work with no keys at all: local game detection, Steam CDN artwork for verified Steam games, Wikipedia fallback, executable icons, cached images, and deterministic built-in placeholders. The providers below are optional enrichment only — the launcher is fully usable without them, including offline.</p>
     <div class="settings-section">Optional Providers (API keys)</div>
@@ -145,7 +144,6 @@ export async function saveModal(callbacks) {
         slideArtwork: document.getElementById("optArtwork").checked,
         gameGuardEnabled: !!state.prefs.gameGuardEnabled,
         lowerPingEnabled: !!state.prefs.lowerPingEnabled,
-        mediaProxyUrl: document.getElementById("optProxy").value.trim(),
         displayMode: state.prefs.displayMode || localStorage.getItem("radial-display-mode") || "wheel",
       };
       const nextFeatures = { ...state.features };

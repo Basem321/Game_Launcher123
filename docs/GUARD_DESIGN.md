@@ -98,7 +98,7 @@ for calibration evidence.
 audio sessions (local or freshly reported by the agent), the foreground owner,
 services, other sessions, security tools, and processes whose identity cannot be
 verified. The shipped tunnel-owner list is
-`assets/data/tunnel_processes.json`, backed by generic tunnel/TAP/Wintun adapter
+`assets/data/tunnel_processes.json`, backed by generic VPN/tunnel/TAP adapter
 detection. Browsers are throttled only as a
 whole process and suspended only when the command line proves the
 `network.mojom.NetworkService` utility process. The launcher

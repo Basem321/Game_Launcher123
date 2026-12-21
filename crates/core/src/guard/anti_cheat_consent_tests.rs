@@ -17,13 +17,13 @@ fn temp_dir(label: &str) -> PathBuf {
 }
 
 fn write_consents(dir: &Path, value: serde_json::Value) {
-    fs::write(dir.join(REMOTE_CONSENT_FILE), value.to_string()).unwrap();
+    fs::write(dir.join(CONSENT_FILE), value.to_string()).unwrap();
 }
 
 #[test]
 fn ordinary_games_are_never_refused_and_need_no_store() {
     let dir = temp_dir("ordinary");
-    fs::write(dir.join(REMOTE_CONSENT_FILE), b"{corrupt").unwrap();
+    fs::write(dir.join(CONSENT_FILE), b"{corrupt").unwrap();
     assert!(consent_refusal_for_exe_in(&dir, r"C:\Games\Sync\sync.exe").is_ok());
     assert!(consent_refusal_for_exe_opt(None, "sync.exe").is_ok());
     let _ = fs::remove_dir_all(&dir);
@@ -103,7 +103,7 @@ fn acknowledged_consent_covering_every_detected_provider_allows_that_game() {
 fn corrupt_oversized_or_unversioned_store_fails_closed_for_detected_games() {
     let dir = temp_dir("corrupt");
     let exe = r"C:\Games\EasyAntiCheat\Game.exe";
-    fs::write(dir.join(REMOTE_CONSENT_FILE), b"{corrupt").unwrap();
+    fs::write(dir.join(CONSENT_FILE), b"{corrupt").unwrap();
     assert!(consent_refusal_for_exe_in(&dir, exe).is_err());
 
     write_consents(
@@ -116,11 +116,27 @@ fn corrupt_oversized_or_unversioned_store_fails_closed_for_detected_games() {
 
     write_consents(
         &dir,
-        json!({"schema_version": 1, "peer": {"host": "", "port": 0, "public_key": "", "fingerprint": ""}}),
+        json!({"schema_version": 1, "game_consents": {
+            "": {"exe_stem": "", "providers": ["easy_anti_cheat"], "acknowledged": true}
+        }}),
     );
     assert!(consent_refusal_for_exe_in(&dir, exe).is_err());
 
-    fs::write(dir.join(REMOTE_CONSENT_FILE), vec![b'x'; 300 * 1024]).unwrap();
+    // Legacy `peer` objects from removed relay support are ignored, but a
+    // valid consent still allows the game.
+    write_consents(
+        &dir,
+        json!({
+            "schema_version": 1,
+            "peer": {"host": "", "port": 0, "public_key": "", "fingerprint": ""},
+            "game_consents": {
+                "exe:game": {"exe_stem": "game", "providers": ["easy_anti_cheat"], "acknowledged": true}
+            }
+        }),
+    );
+    assert!(consent_refusal_for_exe_in(&dir, exe).is_ok());
+
+    fs::write(dir.join(CONSENT_FILE), vec![b'x'; 300 * 1024]).unwrap();
     assert!(consent_refusal_for_exe_in(&dir, exe).is_err());
     let _ = fs::remove_dir_all(&dir);
 }

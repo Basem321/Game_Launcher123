@@ -24,19 +24,13 @@ mod legacy_theme;
 mod library_commands;
 mod lower_ping_commands;
 mod lower_ping_consent;
-mod lower_ping_remote_commands;
-mod lower_ping_remote_runtime;
-mod lower_ping_remote_store;
-mod lower_ping_results;
-mod lower_ping_steering;
-mod lower_ping_steering_watch;
+mod lower_ping_consent_commands;
+mod lower_ping_consent_store;
 mod media_commands;
 #[path = "media_dpapi.rs"]
 mod media_dpapi;
 mod media_health;
 mod network_path_commands;
-mod network_path_routes;
-mod network_path_store;
 mod p8_features;
 mod playtime;
 mod self_test;
@@ -139,18 +133,9 @@ fn main() {
             settings_commands::get_launcher_settings,
             settings_commands::set_launcher_settings,
             lower_ping_commands::set_lower_ping_enabled,
-            lower_ping_remote_commands::lower_ping_remote_status,
-            lower_ping_remote_commands::lower_ping_remote_import_link,
-            lower_ping_remote_commands::lower_ping_remote_confirm_peer,
-            lower_ping_remote_commands::lower_ping_remote_remove_peer,
-            lower_ping_remote_commands::lower_ping_remote_identity,
-            lower_ping_remote_commands::lower_ping_remote_test_connection,
-            lower_ping_remote_commands::lower_ping_remote_measure,
-            lower_ping_remote_commands::lower_ping_anti_cheat_status,
-            lower_ping_remote_commands::lower_ping_set_game_consent,
-            lower_ping_steering::lower_ping_steering_status,
-            lower_ping_steering::lower_ping_steering_start,
-            lower_ping_steering::lower_ping_steering_stop,
+            lower_ping_consent_commands::lower_ping_local_status,
+            lower_ping_consent_commands::lower_ping_anti_cheat_status,
+            lower_ping_consent_commands::lower_ping_set_game_consent,
             auto_update::auto_update_status,
             auto_update::auto_update_check_now,
             auto_update::auto_update_stage_update,
@@ -208,18 +193,8 @@ fn main() {
             voice_commands::start_voice_recognition,
             voice_commands::stop_voice_recognition,
             network_path_commands::network_path_status,
-            network_path_commands::network_path_capabilities,
-            network_path_commands::network_path_validate_profile,
-            network_path_commands::network_path_save_profile,
-            network_path_commands::network_path_set_secret,
             network_path_commands::network_path_list_adapters,
-            network_path_commands::network_path_test_peer,
-            network_path_commands::routes::network_path_route_preview,
-            network_path_commands::routes::network_path_route_apply,
-            network_path_commands::routes::network_path_route_restore,
-            network_path_commands::simulation::network_path_simulator_start,
-            network_path_commands::simulation::network_path_simulator_stop,
-            network_path_commands::simulation::network_path_diagnostics
+            network_path_commands::network_path_diagnostics
         ])
         .run(tauri::generate_context!())
         .expect("error while running Radial Launcher Tauri UI");

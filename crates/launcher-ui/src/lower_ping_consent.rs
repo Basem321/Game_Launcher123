@@ -4,7 +4,9 @@
 //! acknowledging the warning. Consent is never automatic and can be withdrawn
 //! at any time (recovery never needs consent).
 
-use crate::lower_ping_remote_store::{load_remote_from, save_remote_to, GameConsent, RemoteFile};
+use crate::lower_ping_consent_store::{
+    load_consent_from, save_consent_to, ConsentFile, GameConsent,
+};
 use radial_core::guard::{exe_stem, AntiCheatProvider, AntiCheatRegistry};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -91,7 +93,7 @@ fn consent_covers(consent: &GameConsent, provider_ids: &BTreeSet<String>) -> boo
 }
 
 fn matching_consent(
-    file: &RemoteFile,
+    file: &ConsentFile,
     key: &str,
     stem: &str,
     provider_ids: &BTreeSet<String>,
@@ -121,7 +123,7 @@ pub fn game_status_in(
     let consented = if provider_ids.is_empty() {
         true
     } else {
-        match load_remote_from(data_dir) {
+        match load_consent_from(data_dir) {
             Ok(file) => matching_consent(&file, &key, &stem, &provider_ids),
             Err(_) => false,
         }
@@ -153,12 +155,12 @@ pub fn set_game_consent_in(
     let providers = detect_providers(exe_path, unique_id);
     let detected_ids: BTreeSet<String> = providers.iter().map(|p| p.id.clone()).collect();
 
-    let mut file = load_remote_from(data_dir)?;
+    let mut file = load_consent_from(data_dir)?;
     if !allowed {
         // Withdrawal is always available and needs no acknowledgement.
         file.game_consents
             .retain(|k, consent| k != &key && consent.exe_stem != stem);
-        save_remote_to(data_dir, &file)?;
+        save_consent_to(data_dir, &file)?;
         return game_status_in(data_dir, unique_id, exe_path);
     }
     if detected_ids.is_empty() {
@@ -191,7 +193,7 @@ pub fn set_game_consent_in(
             acknowledged: true,
         },
     );
-    save_remote_to(data_dir, &file)?;
+    save_consent_to(data_dir, &file)?;
     game_status_in(data_dir, unique_id, exe_path)
 }
 

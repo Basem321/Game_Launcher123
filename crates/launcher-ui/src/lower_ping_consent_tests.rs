@@ -1,6 +1,6 @@
 use super::*;
-use crate::lower_ping_remote_store::{import_link_in, set_consent_in};
-use radial_network_path::remote::RelayLink;
+use crate::lower_ping_consent_store::set_consent_in;
+use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
 
@@ -79,20 +79,21 @@ fn withdrawal_is_immediate_and_corrupt_store_fails_closed() {
 }
 
 #[test]
-fn remote_peer_import_does_not_grant_anti_cheat_consent() {
+fn legacy_peer_store_loads_without_granting_anti_cheat_consent() {
     let d = dir("lower-ping-consent-peer");
-    let link = RelayLink {
-        host: "relay.example.com".into(),
-        port: 41820,
-        server_public_key: [5u8; 32],
-    }
-    .to_uri();
-    import_link_in(&d, &link).unwrap();
+    fs::write(
+        d.join("lower_ping_remote.json"),
+        r#"{"schema_version":1,"peer":{"host":"relay.example.com","port":41820,"public_key":"AAAA","fingerprint":"00"},"game_consents":{}}"#,
+    )
+    .unwrap();
     assert!(consent_refusal_for_exe_in(&d, &anti_cheat_exe()).is_err());
+    let loaded = load_consent_from(&d).unwrap();
+    assert!(loaded.game_consents.is_empty());
+
     set_consent_in(
         &d,
         "unused",
-        Some(crate::lower_ping_remote_store::GameConsent {
+        Some(GameConsent {
             exe_stem: "game".into(),
             providers: vec!["easy_anti_cheat".into()],
             acknowledged: true,
@@ -100,5 +101,10 @@ fn remote_peer_import_does_not_grant_anti_cheat_consent() {
     )
     .unwrap();
     assert!(consent_refusal_for_exe_in(&d, &anti_cheat_exe()).is_ok());
+    let saved: Value =
+        serde_json::from_str(&fs::read_to_string(d.join("lower_ping_remote.json")).unwrap())
+            .unwrap();
+    assert_eq!(saved["game_consents"]["unused"]["exe_stem"], "game");
+    assert!(saved["game_consents"].is_object());
     let _ = fs::remove_dir_all(&d);
 }
