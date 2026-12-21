@@ -11,17 +11,17 @@
 import { invoke, sfx, state } from "./state.js";
 
 export const LOWER_PING_STATUS_OFF =
-  "Off — turn on for Local Anti-Spike Mode: a local switch only. No driver, relay, route, or traffic-steering changes; it does not reduce base ISP or server ping.";
+  "Off — Local Anti-Spike Mode (local switch only; no base ISP or server ping claim).";
 export const LOWER_PING_STATUS_NEEDS_GUARD =
-  "On — needs Guard: the RadialGuard service is not running, so Local Anti-Spike Mode is not active yet. Nothing is rerouted or intercepted.";
+  "On — Needs Guard (RadialGuard service not running).";
 export const LOWER_PING_STATUS_ACTIVE =
-  "On — Active (Local Anti-Spike): Guard is running and may reduce local spikes from background processes on this PC. No base ISP or server ping improvement is claimed.";
+  "On — Active (Local Anti-Spike) · Guard running; local spikes only.";
 export const LOWER_PING_STATUS_DEGRADED =
-  "On — but Local Anti-Spike status cannot be verified (network_path_engine is Off or status is unreadable). Turn Lower the Ping! off and on again, or enable Network Path diagnostics in Advanced.";
+  "On — Degraded (status cannot be verified; toggle off/on).";
 export const LOWER_PING_STATUS_BLOCKED =
-  "Blocked by anti-cheat policy for this game — enable Lower the Ping! for it only from the warning dialog in the game menu.";
+  "Blocked by anti-cheat policy for this game.";
 export const LOWER_PING_NOTE =
-  "Local Anti-Spike Mode: a local switch only. No kernel driver, packet interception, remote relay, VPS, route change, or traffic simulation is used, and no base ISP or server ping improvement is claimed. Guard (when running) may reduce local spikes caused by background processes on the same PC.";
+  "Local Anti-Spike Mode: no base ISP or server ping improvement is claimed; no driver, relay, route, or traffic change.";
 
 let busy = false;
 let lastLocalStatus = null;
@@ -66,18 +66,6 @@ export function renderLowerPing() {
   if (toggle) toggle.setAttribute("aria-checked", String(on));
   if (toggleText) toggleText.textContent = on ? "On" : "Off";
   if (status) status.textContent = resolved.text;
-  const diag = document.getElementById("lowerPingDiag");
-  if (diag) {
-    const warnings = Array.isArray(lastLocalStatus?.localDiagnostics?.warnings)
-      ? lastLocalStatus.localDiagnostics.warnings
-      : [];
-    const probe = lastLocalStatus?.localDiagnostics?.probeStatus?.status;
-    const parts = [];
-    if (on && probe) parts.push(`Local RTT/jitter/loss probe: ${probe}.`);
-    if (on) parts.push(...warnings);
-    diag.textContent = parts.join(" ");
-    diag.hidden = parts.length === 0;
-  }
 }
 
 export async function refreshLowerPingLocalStatus() {
