@@ -7,8 +7,10 @@ to preview artwork, synopsis, and trailers, click to launch, or roll the dice.
 
 **100% local and $0 cost:** the entire app runs locally with **zero VPS**,
 **zero kernel drivers**, **zero paid services**, and **zero required API
-keys**. There is no remote relay server, no hosted media proxy, and no paid
-code-signing certificate.
+keys**. There is no remote relay server and no paid code-signing certificate.
+IGDB metadata and artwork come from a small free-plan Cloudflare Worker
+(`proxy/`) that holds the provider secrets, so the launcher itself needs no
+keys; if the Worker is off or unreachable, keyless sources take over.
 
 [![CI](https://github.com/Basem321/Game_Launcher123/actions/workflows/ci.yml/badge.svg)](https://github.com/Basem321/Game_Launcher123/actions/workflows/ci.yml)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)
@@ -41,12 +43,28 @@ uses Levenshtein similarity and rejects Spacewar (AppID 480) everywhere, and
 `overrides.json`.
 
 ### Artwork and media (works with zero API keys)
-- **Keyless Steam ladder:** portrait `library_600x900.jpg` → `capsule_616x353.jpg`
-  → `header.jpg`; wide hero `library_hero.jpg` → first three
-  `screenshots[].path_full` → `background_raw` → `page_bg_generated_v6b.jpg` →
-  `header.jpg`; logo `logo.png`. Every candidate is validated (HTTP 200, image
-  magic bytes, width ≥ 1280 and aspect ratio ≥ 1.3 for wide, 20 MB cap) and
-  cached under `artwork/hero/`.
+- **IGDB first via the online media service:** game titles (plus the Steam
+  AppID when known) are sent to the free-plan Cloudflare Worker in `proxy/`,
+  which holds the IGDB/SteamGridDB keys and returns normalized metadata, a
+  portrait cover and wide artwork. Resolved IGDB/SteamGridDB ids are stored in
+  `media_ids.json` so later runs only fetch by id. No key ever ships in the
+  launcher and there is no key dialog.
+- **Per-field best image:** portrait and wide art are chosen across IGDB,
+  SteamGridDB and Steam by validated resolution and aspect ratio (portrait
+  ≥200×300 and taller than wide; wide ≥1280 px and ratio ≥1.3). Low-resolution
+  images are never stretched fullscreen.
+- **Keyless Steam fallback:** when the Worker is off, has no match, or has no
+  usable art, Steam still supplies metadata/video and the keyless CDN ladder:
+  portrait `library_600x900.jpg` → `capsule_616x353.jpg` → `header.jpg`; wide
+  hero `library_hero.jpg` → first three `screenshots[].path_full` →
+  `background_raw` → `page_bg_generated_v6b.jpg` → `header.jpg`; logo
+  `logo.png`. Wikipedia is the last remote fallback. Every candidate is
+  validated (HTTP 200, image magic bytes, dimensions, 20 MB cap) and cached
+  under `artwork/hero/`.
+- **Privacy toggle:** Settings → *Use online media service* (default on)
+  discloses that game titles are sent to the media service to fetch artwork
+  and info; off means keyless sources only. A random install id is sent as a
+  rate-limit hint and can be reset in Settings.
 - **Designed backdrops:** when no wide art validates, the UI shows a blurred
   portrait, the icon/logo on an accent + deterministic-hue gradient, or an
   initials tile — never a bare empty backdrop.
@@ -54,13 +72,15 @@ uses Levenshtein similarity and rejects Spacewar (AppID 480) everywhere, and
   `IconFile` entries, validated and path-traversal-safe.
 - **Pacing and retry:** 429/5xx/network/invalid failures back off 2 → 5 → 15
   minutes (capped at 1 hour, honoring `Retry-After`); only a definitive
-  404/410 is remembered for 24 hours. A spacing limiter prevents bursts.
-- **Optional enrichment:** IGDB, SteamGridDB, and Wikipedia fill gaps when
-  configured; keys are never required, there is no hosted proxy, and saved keys
-  stay DPAPI-encrypted. See
+  404/410 is remembered for 24 hours. Worker calls use short timeouts,
+  jittered retries and a 10-minute circuit breaker; any failure fails open to
+  keyless sources. Transient resolver failures are cached for at most 2 hours.
+- **Attribution:** IGDB and SteamGridDB are credited in Settings → *About &
+  Attribution* and in the hero view wherever their data or art is shown. See
+  [`docs/PROXY.md`](docs/PROXY.md) and
   [`docs/ZERO_API_KEY_EXPERIENCE.md`](docs/ZERO_API_KEY_EXPERIENCE.md).
 - **Media health:** `launcher-ui.exe --media-health` prints a read-only JSON
-  summary (counts, cache/retry state, provider booleans).
+  summary (counts, cache/retry state, online-service booleans).
 
 ### Wheel, cards, and hero view
 - **Wheel** with franchise pop-outs, timeline (`T`), sort toggle (`C`), pages
@@ -111,8 +131,8 @@ switch only and is honest about what it does:
   games.
 - **Forbidden by design:** kernel or TUN/TAP drivers, WinDivert, Npcap, WFP
   callouts, DLL injection, game-memory access, game-process handles,
-  default-route/DNS/firewall changes, VPS/relay hosting, hosted proxies, and
-  process kills.
+  default-route/DNS/firewall changes, VPS/relay hosting, hosted traffic
+  proxies, and process kills.
 
 Design: [`docs/LOWER_PING_DESIGN.md`](docs/LOWER_PING_DESIGN.md). Owner-run
 checks: [`docs/LIVE_CHECKLIST.md`](docs/LIVE_CHECKLIST.md).
@@ -149,9 +169,14 @@ cd Game_Launcher123
 
   ```powershell
   .\build.ps1                 # workspace build, dist\stage\, and dist\Setup.exe
+  .\build.ps1 -MediaProxyUrl "https://radial-media.<your-subdomain>.workers.dev"
   cargo build --workspace --release
   .\target\release\launcher-ui.exe
   ```
+
+  `-MediaProxyUrl` (or `RADIAL_MEDIA_PROXY_URL`) bakes the public media Worker
+  URL into the build; see [`docs/PROXY.md`](docs/PROXY.md). Without it the
+  online media service is off and keyless sources are used.
 
 - **Run the checks** (same gates as CI; counts are tracked in
   [`docs/STATUS.md`](docs/STATUS.md), not typed here):
@@ -163,6 +188,7 @@ cd Game_Launcher123
   node --test tools/test-*.mjs
   node tools/check-doc-links.mjs
   node tools/gen-unsafe-inventory.mjs --check
+  node tools/check-committed-secrets.mjs
   powershell -ExecutionPolicy Bypass -File .\tools\check-line-limits.ps1
   ```
 
@@ -195,11 +221,13 @@ All user data lives under `%APPDATA%\RadialLauncher\`:
 library.json                  discovered games (schema v2)
 games.json / hidden.json      manual entries / hidden game ids
 overrides.json                pinned Fix Match results
-settings.json                 settings (LowerPingEnabled, DisplayMode; secrets DPAPI-wrapped)
+settings.json                 settings (LowerPingEnabled, DisplayMode, OnlineMediaEnabled, optional MediaProxyUrl)
 features.json                 feature flags (core flags locked on)
 auto_update.json              auto-update preferences (check-only by default)
 guard.json                    per-user Guard preferences
-keys.json                     DPAPI-encrypted provider keys (optional)
+media_ids.json                resolved IGDB / SteamGridDB ids per game
+install_id.txt                random online-media install id (rate-limit hint, resettable)
+keys.json                     legacy DPAPI-encrypted keys (developer own-key path only)
 cache_failures.json           per (game, source) failure cache
 steam_resolution_cache.json   cached Steam store searches
 lower_ping_remote.json        per-game anti-cheat consent (legacy filename)
@@ -226,8 +254,9 @@ Guard data (`config.json`, `catalog.json`, `profiles.json`, `journal.json`,
 | [`docs/LOWER_PING_DESIGN.md`](docs/LOWER_PING_DESIGN.md) | Local Anti-Spike Mode, Guard coordination, local diagnostics, consent |
 | [`docs/GUARD_DESIGN.md`](docs/GUARD_DESIGN.md) | Game Guard and Adaptive Bandwidth Guard v3 |
 | [`docs/AUTO_UPDATE_DESIGN.md`](docs/AUTO_UPDATE_DESIGN.md) | Conservative auto-update design |
-| [`docs/ZERO_API_KEY_EXPERIENCE.md`](docs/ZERO_API_KEY_EXPERIENCE.md) | Keyless artwork ladder and fallbacks |
-| [`docs/SECRETS.md`](docs/SECRETS.md) | Key storage and distribution rules |
+| [`docs/ZERO_API_KEY_EXPERIENCE.md`](docs/ZERO_API_KEY_EXPERIENCE.md) | Keyless artwork ladder, online media service toggle, fallbacks |
+| [`docs/PROXY.md`](docs/PROXY.md) | IGDB-first online media Worker: architecture, endpoints, limits, privacy, attribution |
+| [`docs/SECRETS.md`](docs/SECRETS.md) | Secret storage, Worker-only keys, distribution checks |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | Free local release workflow, checksums, optional Ed25519 manifest |
 | [`docs/CODEMAP.md`](docs/CODEMAP.md) | Generated Rust source map |
 | [`AGENTS.md`](AGENTS.md) | Orientation guide for AI agents |

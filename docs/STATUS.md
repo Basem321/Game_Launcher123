@@ -15,7 +15,10 @@ Status vocabulary (used everywhere in this repository):
 > processes on this PC.
 
 The app is 100% local and $0 cost (`D-LOCAL-ONLY`): no VPS, remote relay,
-kernel/TUN driver, hosted media proxy, or paid certificate.
+kernel/TUN driver, or paid certificate. The only hosted component is the
+optional free-plan Cloudflare media metadata Worker (`proxy/`, `D15`,
+`docs/PROXY.md`), which holds provider keys so the launcher ships none and
+still works keyless when it is off.
 
 ## Status matrix
 
@@ -33,14 +36,18 @@ kernel/TUN driver, hosted media proxy, or paid certificate.
 | `-HardenService` install hardening | BUILT | Optional, default off; uninstall rolls back; **LIVE-PENDING** on a clean VM |
 | Game-session JSON (`scripts/user/game-session.ps1`) | BUILT | Emits `LIVE-PENDING` statuses until an owner runs a real session |
 | Conservative auto-update (check-only default, Ed25519 manifest, SHA-256 installer, explicit confirmation, staging + previous rollback) | BUILT / AUTO-TESTED | Optional free local key generation **BLOCKED-OWNER** (`assets/data/update_pubkey.txt` is `REPLACE_ME`; auto-update refuses to run) |
-| Free local release (unsigned `Setup.exe` + `SHA256SUMS.txt`; optional free local Ed25519 manifest via `crates/release-sign`) | BUILT / AUTO-TESTED | No paid certificate, VPS, or hosted proxy |
-| Distribution secrets check (`RADIAL_DISTRIBUTION=1`) | BUILT / AUTO-TESTED | Fails if compile-time keys are non-empty; reports names only; `Secrets.rs` untracked |
+| Free local release (unsigned `Setup.exe` + `SHA256SUMS.txt`; optional free local Ed25519 manifest via `crates/release-sign`) | BUILT / AUTO-TESTED | No paid certificate, VPS, or hosted traffic proxy |
+| Distribution secrets check (`RADIAL_DISTRIBUTION=1`) | BUILT / AUTO-TESTED | Fails if compile-time keys are non-empty or a key-like string is committed; reports names only; `Secrets.rs` untracked |
+| Online media Worker (`proxy/`: IGDB/SGDB endpoints, D1 cache, KV token, SQLite DO gates, abuse limits, maintenance) | BUILT / AUTO-TESTED | `node --test` with mocked fetch/storage, 12 tests; **deployment BLOCKED-OWNER** (wrangler not authenticated), live smoke **LIVE-PENDING** (`proxy/DEPLOY.md`) |
+| Online media client (IGDB first via Worker, SGDB art, keyless Steam/Wikipedia fallback, per-field best image, stored ids, circuit breaker, toggle off = no calls) | BUILT / AUTO-TESTED | Mock-transport tests incl. 100-game Worker-503 fixture |
+| Online media UI (toggle + disclosure, no key dialog, attribution, install-id reset, status) | BUILT / AUTO-TESTED | `tools/test-media-service.mjs` |
+| Committed-secret scan (`tools/check-committed-secrets.mjs`) | BUILT / AUTO-TESTED | Runs in `RADIAL_DISTRIBUTION=1` builds; placeholder/test values ignored |
 | Keyless artwork ladder (Steam portrait/wide/logo, Xbox config, `.url` icon) | BUILT / AUTO-TESTED | Golden fixture + 100-game 404 fixture + mock transport |
 | Designed backdrops (blurred portrait, icon gradient, deterministic hue) | BUILT / AUTO-TESTED | Pure JS planner + UI contract tests |
 | Artwork pacing/retry (2/5/15 min, 1h cap, Retry-After, no 24h cache for 429/network) | BUILT / AUTO-TESTED | `artwork_queue.rs`, `artwork_hero.rs` |
 | Media health (`--media-health`, `scripts/user/media-health.ps1`) | BUILT / AUTO-TESTED | Read-only JSON, provider booleans only |
 | Documentation set + link check | BUILT / AUTO-TESTED | `tools/check-doc-links.mjs` in CI |
-| VPS / remote relay server / remote peer mode / elevated steering helper / hosted media proxy / paid code-signing certificate | NOT DONE (removed by `D-LOCAL-ONLY`) | Permanently removed; forbidden with zero exceptions |
+| VPS / remote relay server / remote peer mode / elevated steering helper / paid code-signing certificate | NOT DONE (removed by `D-LOCAL-ONLY`) | Permanently removed; forbidden with zero exceptions |
 | Kernel driver / WinDivert / Npcap / WFP / DLL injection / game-memory access | NOT DONE (by design) | Explicitly forbidden |
 | Real game Local Anti-Spike session validation | LIVE-PENDING | See `docs/LIVE_CHECKLIST.md` |
 
@@ -52,11 +59,11 @@ hand-edit inside the markers).
 <!-- TEST_COUNTS_START -->
 | Suite | Passed | Failed | Ignored |
 |---|---:|---:|---:|
-| Rust workspace (`cargo test --workspace --release`) | 524 | 0 | 0 |
-| JavaScript contract tests (`node --test tools/test-*.mjs`, 18 files) | 133 | 0 | 0 |
-| **Total** | **657** | **0** | **0** |
+| Rust workspace (`cargo test --workspace --release`) | 557 | 0 | 0 |
+| JavaScript contract tests (`node --test tools/test-*.mjs`, 20 files) | 143 | 0 | 0 |
+| **Total** | **700** | **0** | **0** |
 
-Last generated: 2026-12-21 09:58 local.
+Last generated: 2026-12-21 15:06 local.
 <!-- TEST_COUNTS_END -->
 
 ## Gates
@@ -68,6 +75,7 @@ cargo test --workspace --release
 node --test tools/test-*.mjs
 node tools/check-doc-links.mjs
 node tools/gen-unsafe-inventory.mjs --check
+node tools/check-committed-secrets.mjs
 powershell -ExecutionPolicy Bypass -File .\tools\check-line-limits.ps1
 ```
 

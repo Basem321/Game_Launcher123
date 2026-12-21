@@ -5,7 +5,9 @@ it. Automated tests never launch real games, use real accounts, request admin,
 or claim ping improvement. Record results with dates and machine details.
 
 The app is 100% local and $0 cost (`D-LOCAL-ONLY`): there is no VPS, relay
-server, hosted proxy, kernel driver, or paid certificate to deploy.
+server, hosted traffic proxy, kernel driver, or paid certificate to deploy.
+The only optional deployment is the free-plan media metadata Worker (`proxy/`,
+`D15`, `docs/PROXY.md`); the app works keyless without it.
 
 > **No base ISP or server ping improvement is claimed.** Local Anti-Spike Mode
 > only coordinates with RadialGuard to reduce local spikes from background
@@ -27,10 +29,12 @@ server, hosted proxy, kernel driver, or paid certificate to deploy.
 
 | Item | Status | What the owner must do |
 |---|---|---|
-| Rotate IGDB / SteamGridDB API keys (only if ever reused) | BLOCKED-OWNER | Treat any key ever committed, built into a local `Secrets.rs`, or shared as compromised; rotate at Twitch/SteamGridDB. Keep `crates/media/src/Secrets.rs` empty/untracked for distribution builds (`RADIAL_DISTRIBUTION=1` enforces this). The app needs no keys at all. |
+| Deploy and verify the media Worker (free Cloudflare plan) | BLOCKED-OWNER | `npx wrangler whoami` reported not authenticated and `CLOUDFLARE_API_TOKEN` was unset in the build environment. Run the exact steps in `proxy/DEPLOY.md` (login, D1 + KV create, migrations, three `wrangler secret put` via stdin with history disabled, `wrangler deploy`), then `node proxy/smoke.mjs <worker-url> --out smoke.json`, paste the summary into `docs/PROXY.md` → Measured results with the date, and bake the URL with `build.ps1 -MediaProxyUrl <worker-url>`. |
+| Rotate the three provider keys (`TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `STEAMGRIDDB_API_KEY`) | BLOCKED-OWNER | The keys were shared in plain text with the build session; treat them as compromised. Reset the Twitch client secret at the Twitch Developer Console and regenerate the SteamGridDB API key, then re-run `proxy/DEPLOY.md` step 4 (stdin only, history disabled) and optionally delete the cached token. The launcher itself needs no keys at all. |
 | Generate auto-update signing key (optional, free local) | BLOCKED-OWNER | Generate an Ed25519 keypair outside the repo with the free local `crates/release-sign` tool, store the private key as the `RADIAL_UPDATE_SIGNING_KEY` repository secret (base64url 32- or 64-byte key), and commit the public key to `assets/data/update_pubkey.txt` (currently `REPLACE_ME`, which makes auto-update refuse to run). `cargo run -p release-sign -- pubkey` prints the public key from the env var without printing the private key. |
 
-No runtime deployment, VPS, proxy, driver, or paid certificate is required.
+No runtime VPS, relay, kernel driver, or paid certificate is required. The
+media Worker is optional and free-plan only.
 
 ## LIVE-PENDING checks (free local)
 
@@ -75,8 +79,20 @@ Build the launcher, run `scripts/user/media-health.ps1 -OutFile media-health.jso
 and confirm: library count matches, hero cache fills for Steam games with
 wide art, designed backdrops appear for games without wide art, and
 `heroRetries` shows short backoff (not 24h) for any 429/network failure.
+With a deployed Worker URL baked in, also confirm `providers` reports
+`onlineMediaConfigured: true`, `igdbViaOnlineService: true`,
+`steamGridDbViaOnlineService: true`, and that turning the online media
+service off still yields keyless results.
 
-### 6. Auto-update end-to-end (optional, after free local key exists)
+### 6. Online media Worker live smoke (after deploy)
+
+After `proxy/DEPLOY.md` steps 1–5: `curl` `/v1/health` (expect `status: ok`
+and `configured` booleans true), `/v1/match?title=...&steam=...`,
+`/v1/game/{id}`, then `node proxy/smoke.mjs <worker-url> --out smoke.json`.
+Record the cold/warm counts and latencies in `docs/PROXY.md` → Measured
+results with the date. Never paste key values into logs or docs.
+
+### 7. Auto-update end-to-end (optional, after free local key exists)
 
 Publish a test tag with `RADIAL_UPDATE_SIGNING_KEY` set, confirm
 `update_manifest.json` is attached, enable `auto_update_check` in

@@ -11,13 +11,15 @@ permanently 100% local and free to run.
 - **Removed permanently:** VPS/remote relay hosting, the standalone
   `radial-relay` server and remote relay client mode, Wintun and all elevated
   traffic-steering helpers (`lower-ping-helper`), paid code-signing
-  certificates, hosted media proxy deployment (`proxy/`, Cloudflare Worker),
-  and any paid API required at runtime.
+  certificates, the first hosted media-proxy deployment, and any paid API
+  required at runtime. *(The media metadata Worker was later reintroduced on
+  the Cloudflare free plan by the owner's explicit request — see `D15`; the
+  rest of `D-LOCAL-ONLY` stays in force.)*
 - **Removed code:** `crates/relay/`, `crates/steering/`,
   `crates/network-path/src/{remote,relay,routes,simulation,probing,protocol,multipath}/`,
   launcher remote/steering/route/simulator commands and stores, their
-  permission TOMLs, the relay UI panel, `docs/RELAY_SETUP.md`, `docs/PROXY.md`,
-  `proxy/`, `scripts/user/lower-ping-ab.ps1`, and
+  permission TOMLs, the relay UI panel, `docs/RELAY_SETUP.md`,
+  `scripts/user/lower-ping-ab.ps1`, and
   `scripts/elevated/verify-steering.ps1`.
 - **Still forbidden with zero exceptions:** custom kernel drivers, WinDivert,
   Npcap, WFP callouts, DLL injection, API hooking, reading/writing game memory,
@@ -99,15 +101,22 @@ optional owner work using the free local `crates/release-sign` tool; the
 release workflow skips manifest publishing when `RADIAL_UPDATE_SIGNING_KEY` is
 absent.
 
-## D8 — Keyless artwork first, optional keys only as enrichment
+## D8 — Keyless artwork fallback, IGDB first via the Worker (updated 2026-12-21)
 
-Portrait ladder: `library_600x900.jpg` → `capsule_616x353.jpg` → `header.jpg`.
-Wide hero ladder: `library_hero.jpg` → first 3 `screenshots[].path_full` →
+Resolver order: IGDB via the online media Worker (metadata, portrait cover
+`t_cover_big_2x`, wide artworks/screenshots `t_1080p`) → SteamGridDB via the
+Worker (extra heroes/grids/logos on `cdn.steamgriddb.com` /
+`cdn2.steamgriddb.com` only) → keyless Steam → per-field best image by
+validated resolution and aspect ratio → Wikipedia only when still no image →
+local fallback/designed backdrop. Keyless portrait ladder:
+`library_600x900.jpg` → `capsule_616x353.jpg` → `header.jpg`. Wide hero
+ladder: `library_hero.jpg` → first 3 `screenshots[].path_full` →
 `background_raw` → `page_bg_generated_v6b.jpg` → `header.jpg` last; logo is
-`logo.png`. Every candidate is validated (HTTP 200, magic bytes, dimensions
-width ≥ 1280 & ratio ≥ 1.3, 20 MB cap) and downloaded anonymously through the
-allowlisted redirect-revalidated path. Non-Steam local art reads Xbox
-`MicrosoftGame.Config` splash/logo assets and `.url` `IconFile` entries.
+`logo.png`. Every candidate is validated (HTTP 200, magic bytes, dimensions:
+portrait ≥200×300 & `h > w`; wide width ≥ 1280 & ratio ≥ 1.3; 20 MB cap) and
+downloaded anonymously through the allowlisted redirect-revalidated path.
+Non-Steam local art reads Xbox `MicrosoftGame.Config` splash/logo assets and
+`.url` `IconFile` entries. No key dialog exists in the UI.
 
 ## D9 — Designed backdrops instead of empty states
 
@@ -121,24 +130,33 @@ message while any cover/logo/icon exists.
 429/5xx/network/invalid failures back off 2 → 5 → 15 min, capped at 1 hour;
 `Retry-After` (seconds or HTTP date) is honored up to the same cap. Only a
 definitive 404/410 may be remembered for 24 hours. 429 and network errors
-never get the 24-hour cache. A spacing limiter prevents request bursts.
+never get the 24-hour cache. A spacing limiter prevents request bursts. The
+media resolver failure cache remembers transient failures (network/429/503)
+for at most 2 hours; Worker calls use an 8 s timeout, up to 3 jittered
+retries (250 ms base, `Retry-After` ≤5 s) and a 10-minute circuit breaker
+after 3 consecutive failures.
 
-## D11 — Secrets never ship in distribution builds
+## D11 — Secrets never ship in distribution builds (updated 2026-12-21)
 
-Public distribution uses empty `Secrets.rs` placeholders and optional per-user
-DPAPI settings; there is no hosted proxy. `RADIAL_DISTRIBUTION=1` runs
-`tools/check-distribution-secrets.ps1`, which fails the build if compile-time
-keys are non-empty and reports only constant names. Per-user credentials are
-DPAPI-encrypted; diagnostics show booleans only. `crates/media/src/Secrets.rs`
-stays untracked (`git ls-files` must return empty).
+Provider keys exist only as encrypted Worker secrets (`wrangler secret put`).
+The launcher ships no key and has no key dialog; public distribution uses
+empty `Secrets.rs` placeholders. `RADIAL_DISTRIBUTION=1` runs
+`tools/check-distribution-secrets.ps1` (fails if compile-time keys are
+non-empty, reports only constant names) and
+`tools/check-committed-secrets.mjs` (fails on any committed key-like string,
+prints only `file:line:name`). The legacy DPAPI/own-key path is developer-only
+behind `RADIAL_MEDIA_DEV_OWN_KEYS=1`; diagnostics show booleans only.
+`crates/media/src/Secrets.rs` stays untracked (`git ls-files` must return
+empty).
 
 ## D12 — Documentation set is curated, not archival
 
 Old phase/build reports were removed from the tree (preserved in git tag
 `archive/docs-pre-cleanup`). The maintained set is README, AGENTS.md, LICENSE,
-and `docs/{ARCHITECTURE,CODEMAP,GUARD_DESIGN,LOWER_PING_DESIGN,STATUS,DECISIONS,EVIDENCE,LIVE_CHECKLIST,SECRETS,ZERO_API_KEY_EXPERIENCE,RELEASING,AUTO_UPDATE_DESIGN,NOTICE,ICON_SYSTEM,AUDIO_INTEGRATION}.md`.
-`tools/check-doc-links.mjs` runs in CI. `docs/RELAY_SETUP.md` and
-`docs/PROXY.md` were deleted by `D-LOCAL-ONLY`.
+and `docs/{ARCHITECTURE,CODEMAP,GUARD_DESIGN,LOWER_PING_DESIGN,STATUS,DECISIONS,EVIDENCE,LIVE_CHECKLIST,SECRETS,ZERO_API_KEY_EXPERIENCE,RELEASING,AUTO_UPDATE_DESIGN,NOTICE,ICON_SYSTEM,AUDIO_INTEGRATION,PROXY}.md`.
+`tools/check-doc-links.mjs` runs in CI. `docs/RELAY_SETUP.md` was deleted by
+`D-LOCAL-ONLY`; `docs/PROXY.md` now documents the media metadata Worker from
+`D15`.
 
 ## D13 — Owner decisions carried over from the removed reports
 
@@ -185,3 +203,30 @@ Owner review follow-up (2026-12-20, updated 2026-12-21):
 - `build.ps1` no longer downloads or stages any DLL or helper binary; it builds
   the workspace, stages the four launcher/Guard executables, and compiles
   `dist\Setup.exe` when Inno Setup 6 is present.
+
+## D15 — IGDB-first online media service on the Cloudflare free plan (2026-12-21)
+
+**Owner request (explicit, supersedes the "no hosted media proxy" part of
+`D-LOCAL-ONLY` for this one component):** give the launcher IGDB metadata and
+artwork without shipping keys.
+
+- **What is allowed:** one Cloudflare Worker (`proxy/`, Workers free plan) that
+  holds `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, and
+  `STEAMGRIDDB_API_KEY` as encrypted secrets and exposes normalized GET
+  endpoints (`/v1/health`, `/v1/match`, `/v1/game/{id}`, `/v1/sgdb/match`,
+  `/v1/sgdb/art/{id}`). Durable cache in D1, hot cache in the Cache API,
+  Twitch token in KV (1,000 KV writes/day limit), and SQLite-backed Durable
+  Objects for global upstream gates and daily budgets. Still $0: no VPS, no
+  relay, no kernel driver, no paid certificate, no paid API.
+- **What stays forbidden:** game traffic through any proxy/relay, provider
+  keys in the client, key dialogs in the UI, secret values in files/logs/
+  commits, and any paid Cloudflare plan feature.
+- **Client contract:** IGDB first via the Worker → SGDB via the Worker → keyless
+  Steam → best-image selection → Wikipedia → local fallback. Fail-open on any
+  Worker problem; "Use online media service" toggle (default on) with a
+  one-line disclosure; empty Worker URL silently disables the online source;
+  attribution shown in Settings and the hero view.
+- **Deploy state:** not deployed in the build environment (`wrangler whoami`
+  reported not authenticated; no API token). Exact owner commands and the
+  live-smoke procedure are in `proxy/DEPLOY.md` and `docs/PROXY.md`
+  (Measured results stays empty until the owner runs `proxy/smoke.mjs`).
