@@ -22,8 +22,6 @@ pub fn default_credentials() -> MediaCredentials {
         igdb_client_id: secrets::DEFAULT_IGDB_CLIENT_ID.to_owned(),
         igdb_client_secret: secrets::DEFAULT_IGDB_CLIENT_SECRET.to_owned(),
         steam_grid_db_api_key: secrets::DEFAULT_STEAMGRIDDB_API_KEY.to_owned(),
-        media_proxy_url: String::new(),
-        media_proxy_token: String::new(),
     };
     apply_env_overrides(&mut credentials, |name| std::env::var(name).ok());
     credentials
@@ -51,7 +49,6 @@ fn apply_env_overrides(
         "RADIAL_STEAMGRIDDB_API_KEY",
         &mut credentials.steam_grid_db_api_key,
     );
-    overlay("RADIAL_PROXY_TOKEN", &mut credentials.media_proxy_token);
 }
 
 #[cfg(test)]
@@ -65,8 +62,6 @@ mod tests {
             igdb_client_id: "built-in-id".into(),
             igdb_client_secret: String::new(),
             steam_grid_db_api_key: "built-in-key".into(),
-            media_proxy_url: String::new(),
-            media_proxy_token: String::new(),
         };
         apply_env_overrides(&mut credentials, |name| match name {
             "RADIAL_IGDB_CLIENT_ID" => Some("env-id".into()),

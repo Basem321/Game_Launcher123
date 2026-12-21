@@ -4,6 +4,16 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 
+# Public distribution builds must not embed developer API keys. With
+# RADIAL_DISTRIBUTION=1 the build fails if compile-time key defaults are
+# non-empty (only names are reported; values are never printed or read out).
+if ($env:RADIAL_DISTRIBUTION -eq '1') {
+    & (Join-Path $root 'tools\check-distribution-secrets.ps1')
+    if ($LASTEXITCODE -ne 0) {
+        throw "Distribution secrets check failed; refusing to build a distribution artifact with embedded API keys."
+    }
+}
+
 Write-Host "Building Rust workspace (Release)..." -ForegroundColor Cyan
 cargo build --workspace --release --locked
 if ($LASTEXITCODE -ne 0) { throw "Rust build failed ($LASTEXITCODE)" }

@@ -1,0 +1,119 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish (for example v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RADIAL_DISTRIBUTION: "1"
+
+jobs:
+  windows-release:
+    name: Build and publish Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Workspace tests (release)
+        run: cargo test --workspace --release
+      - name: Build installer
+        shell: pwsh
+        run: ./build.ps1
+      - name: Verify staged artifacts
+        shell: pwsh
+        run: |
+          $required = @(
+            'dist\Setup.exe',
+            'dist\stage\launcher-ui.exe',
+            'dist\stage\guard-service.exe',
+            'dist\stage\guard-cli.exe',
+            'dist\stage\guard-agent.exe'
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) { throw "Missing release artifact: $path" }
+          }
+          Get-Item dist\Setup.exe | Select-Object FullName, Length
+      - name: Compute checksums
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash dist\Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Setup.exe" | Set-Content -Encoding ascii dist\SHA256SUMS.txt
+          Get-Content dist\SHA256SUMS.txt
+      - name: Build and sign update manifest (optional)
+        shell: pwsh
+        env:
+          RADIAL_UPDATE_SIGNING_KEY: ${{ secrets.RADIAL_UPDATE_SIGNING_KEY }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if (-not $env:RADIAL_UPDATE_SIGNING_KEY) {
+            Write-Host "RADIAL_UPDATE_SIGNING_KEY secret is not configured; skipping signed update manifest."
+            exit 0
+          }
+          $manifest = 'dist\update_manifest.json'
+          $version = $env:RELEASE_TAG.TrimStart('v')
+          $sha = (Get-FileHash dist\Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $body = [ordered]@{
+            schema = 1
+            version = $version
+            tag = $env:RELEASE_TAG
+            installer_url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/Setup.exe"
+            sha256 = $sha
+            notes = "Radial Launcher $($env:RELEASE_TAG)"
+          }
+          $body | ConvertTo-Json -Depth 3 | Set-Content -Encoding utf8 $manifest
+          cargo run --release --locked -p release-sign -- sign $manifest
+          if ($LASTEXITCODE -ne 0) { throw "release-sign failed ($LASTEXITCODE)" }
+          Get-Content $manifest
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if (-not $env:RELEASE_TAG.StartsWith('v')) { throw "Release tag must start with 'v': $env:RELEASE_TAG" }
+          $notes = @"
+          Radial Launcher release $env:RELEASE_TAG
+
+          - Installer: `Setup.exe` (unsigned free build; no paid code-signing certificate).
+          - Checksums: `SHA256SUMS.txt`.
+          - Release notes and known limitations are documented in the repository docs.
+          "@
+          $assets = @('dist\Setup.exe', 'dist\SHA256SUMS.txt')
+          if (Test-Path 'dist\update_manifest.json') { $assets += 'dist\update_manifest.json' }
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            & gh release upload $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+            & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --title "Radial Launcher $env:RELEASE_TAG" --notes $notes --verify-tag
+          }

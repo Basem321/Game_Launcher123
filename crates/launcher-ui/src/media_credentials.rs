@@ -115,13 +115,6 @@ pub(crate) fn load_media_credentials() -> radial_media::models::MediaCredentials
         return credentials;
     };
 
-    if let Some(token) = object
-        .get("MediaProxyToken")
-        .and_then(serde_json::Value::as_str)
-        .filter(|t| !t.trim().is_empty())
-    {
-        credentials.media_proxy_token = token.trim().to_owned();
-    }
     if let Some(id) = object
         .get("IgdbClientId")
         .and_then(serde_json::Value::as_str)

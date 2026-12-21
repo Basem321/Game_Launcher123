@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+
+jobs:
+  windows:
+    name: Windows (full workspace)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Workspace tests (release)
+        run: cargo test --workspace --release
+      - name: Build launcher binary for self-test
+        run: cargo build --release -p launcher-ui --bin launcher-ui
+      - name: Launcher self-test JSON (WebView2 smoke, no message box)
+        shell: pwsh
+        run: |
+          $out = & .\target\release\launcher-ui.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw "self-test exited $LASTEXITCODE" }
+          $json = $out | ConvertFrom-Json
+          if (-not $json.ok) { throw "self-test returned ok=false" }
+          if ($json.libraryRewritten) { throw "self-test must not rewrite library.json" }
+          Write-Host "self-test ok: version=$($json.version) webview2=$($json.webview2Present) commands=$($json.commands)"
+      - name: JavaScript contract tests
+        run: node --test tools/test-*.mjs
+      - name: Documentation links
+        run: node tools/check-doc-links.mjs
+      - name: Unsafe inventory check
+        run: node tools/gen-unsafe-inventory.mjs --check
+      - name: Source line limits
+        shell: pwsh
+        run: ./tools/check-line-limits.ps1
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITLEAKS_CONFIG: .gitleaks.toml
+      - name: Cargo audit
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cargo deny
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          arguments: --all-features
+
+  linux-pure:
+    name: Linux (pure crates)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy (pure crates)
+        run: >
+          cargo clippy --release --all-targets -p radial-core -p radial-network-path
+          -- -D warnings
+      - name: Tests (pure crates)
+        run: cargo test --release -p radial-core -p radial-network-path
+      - name: JavaScript contract tests
+        run: node --test tools/test-*.mjs
+      - name: Documentation links
+        run: node tools/check-doc-links.mjs
+      - name: Unsafe inventory check
+        run: node tools/gen-unsafe-inventory.mjs --check
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITLEAKS_CONFIG: .gitleaks.toml

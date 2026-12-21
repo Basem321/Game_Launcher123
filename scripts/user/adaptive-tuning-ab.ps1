@@ -30,7 +30,7 @@ if (-not $EnableCommand -or -not $DisableCommand) {
     throw 'EnableCommand and DisableCommand are required; this script never changes settings itself.'
 }
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $OutputDir) { $OutputDir = Join-Path $root 'docs/BUILD_REPORTS/adaptive' }
+if (-not $OutputDir) { $OutputDir = Join-Path $root 'evidence/adaptive' }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $rttScript = Join-Path $PSScriptRoot 'adaptive-rtt.ps1'
 $loadScript = Join-Path $PSScriptRoot 'adaptive-load.ps1'

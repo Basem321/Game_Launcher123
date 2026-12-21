@@ -26,10 +26,6 @@ Radial Launcher enriches game cards with third-party metadata and artwork.
 - Public Steam storefront endpoints (storesearch / appdetails) provide official
   artwork, hero images and HLS/mp4 trailers for matched titles.
 
-## Media Proxy (optional)
-- `proxy/worker.js` is an optional Cloudflare Worker that holds provider keys as
-  Secrets and resolves media for end users without keys. See docs/PROXY.md.
-
 ## 3D Mascot
 - `assets/web/mascot/character.glb` is RobotExpressive by Tomas Laulhe (Quaternius),
   dedicated to the public domain under CC0 1.0. Don McCurdy modified the model and

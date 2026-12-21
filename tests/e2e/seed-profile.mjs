@@ -137,7 +137,6 @@ export function seedExpandedProfile(appDataBase, mockBaseUrl) {
       AccentColors: true,
       SlideArtwork: true,
       GameGuardEnabled: false,
-      MediaProxyUrl: mockBaseUrl,
     }, null, 2),
   );
 

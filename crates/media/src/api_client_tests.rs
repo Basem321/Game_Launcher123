@@ -5,7 +5,6 @@ use crate::models::{MediaCredentials, UreqTransport};
 use crate::resolver::MediaResolver;
 use crate::sources::endpoints::ProviderEndpoints;
 use crate::sources::igdb::{resolve_igdb_with_endpoints, IgdbClientState};
-use crate::sources::proxy::resolve_proxy;
 use crate::sources::sgdb::resolve_sgdb_with_endpoints;
 use crate::sources::steam::resolve_steam_with_endpoints;
 use crate::sources::wikipedia::resolve_wikipedia_with_endpoints;
@@ -101,7 +100,6 @@ fn real_ureq_clients_handle_200_redirects_mp4_fallback_and_header_isolation() {
         igdb_client_id: "test-id".into(),
         igdb_client_secret: "test-sec".into(),
         steam_grid_db_api_key: "test-sgdb".into(),
-        ..Default::default()
     };
     let igdb = resolve_igdb_with_endpoints(
         "Mock Quest",
@@ -199,23 +197,6 @@ fn real_ureq_clients_handle_http_errors_malformed_json_empty_and_unexpected_type
     let ep = ProviderEndpoints::for_mock_base(&base);
     let t = UreqTransport;
 
-    for (tag, expected) in [
-        ("err400", MediaFailureKind::Network),
-        ("err401", MediaFailureKind::InvalidKey),
-        ("err403", MediaFailureKind::InvalidKey),
-        ("err404", MediaFailureKind::Network),
-        ("err429", MediaFailureKind::RateLimited),
-        ("err500", MediaFailureKind::Network),
-        ("badjson", MediaFailureKind::NotFound),
-        ("emptyobj", MediaFailureKind::NotFound),
-        ("badtypes", MediaFailureKind::NotFound),
-    ] {
-        let out = resolve_proxy(tag, &format!("{base}/p/{tag}"), "tok", &cands(tag), &t);
-        assert!(
-            matches!(out, SourceOutcome::Failed { kind, .. } if kind == expected),
-            "{tag}: {out:?}"
-        );
-    }
     for tag in ["badjson", "emptyobj", "badtypes", "empty"] {
         assert!(matches!(
             resolve_steam_with_endpoints(tag, None, &cands(tag), &t, &ep),

@@ -6,13 +6,13 @@ import { openTab, refreshGuardPanel, returnToBaseWheel, syncNavAfterBack } from 
 import { renderDetails, renderWheel } from "./modules/wheel-render.js";
 import { closeModal, openFixMatchModal, openSettingsModal, saveModal, showItemMenu } from "./modules/modals.js";
 import {
-  applyScannedGames, cycleCollection, goBackWheel, launchGame, launchSelected, nextPage,
+  applyScannedGames, cancelPendingWrappedNavigation, cycleCollection, goBackWheel, launchGame, launchSelected, nextPage,
   openGamble, openTimeline, openWrapped, rescanLibrary, setPage, stepSelection, surpriseMe, toggleSort,
 } from "./modules/navigation.js";
 import { initCards } from "./modules/cards.js";
 import { initLowerPing } from "./modules/lower-ping.js";
 import { initAdvanced } from "./modules/advanced.js";
-
+import { initPrimaryNavigation } from "./modules/primary-navigation.js";
 const wheelHandlers = {
   setPage,
   launchSelected,
@@ -21,17 +21,14 @@ const wheelHandlers = {
   renderWheel: () => renderWheel(wheelHandlers),
   renderDetails: () => renderDetails(setPage),
 };
-
 window.addEventListener("click", (event) => {
   if (!event.target.closest("#itemMenu")) dom.menuEl().style.display = "none";
 });
-
 document.getElementById("modalCloseBtn").addEventListener("click", () => closeModal());
 document.getElementById("modalSaveBtn").addEventListener("click", () => saveModal(wheelHandlers));
 dom.modalOverlay().addEventListener("click", (event) => {
   if (event.target === dom.modalOverlay()) closeModal();
 });
-
 document.getElementById("modalBody").addEventListener("click", async (event) => {
   if (event.target.closest("[data-test-sound]")) {
     const selectedHover = document.getElementById("optHover")?.value || state.hoverSound;
@@ -155,7 +152,6 @@ dom.wheelSvg().addEventListener("wheel", (event) => {
   }
   nextPage(event.deltaY > 0 ? -1 : 1);
 }, { passive: false });
-
 window.addEventListener("keydown", async (event) => {
   if (dom.modalOverlay().style.display !== "none") {
     if (event.key === "Escape") closeModal();
@@ -295,4 +291,8 @@ async function initialize() {
 }
 
 initCards(wheelHandlers); initLowerPing(); initAdvanced();
+initPrimaryNavigation({
+  onLibrary: () => { cancelPendingWrappedNavigation(); returnToBaseWheel(); },
+  onWrapped: openWrapped,
+});
 initialize();

@@ -4,6 +4,7 @@ import { refreshAutoCollections, sortedGames } from "./collections.js";
 import { requestMedia } from "./hero-media.js";
 import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
 import { createIcon, iconSvg, setIcon } from "./icons.js";
+import { openLowerPingGameDialog } from "./lower-ping-game-consent.js";
 
 /// BUG-107: preference values interpolated into HTML must be numeric
 /// (coerced + clamped) and escaped — never raw backend strings.
@@ -69,7 +70,6 @@ export function openSettingsModal() {
     <label class="settings-row">Spin animation <input type="checkbox" id="optSpin" ${state.prefs.spinEnabled ? "checked" : ""}></label>
     <label class="settings-row">Dynamic accent colors <input type="checkbox" id="optAccent" ${state.prefs.accentColors !== false ? "checked" : ""}></label>
     <label class="settings-row">Artwork on wheel slices <input type="checkbox" id="optArtwork" ${state.prefs.slideArtwork !== false ? "checked" : ""}></label>
-    <label class="settings-row">Media Proxy URL <input type="text" id="optProxy" value="${escapeHtml(state.prefs.mediaProxyUrl || "")}" placeholder="https://…"></label>
     <div class="settings-section">Artwork &amp; Metadata — No API Key Needed</div>
     <p class="settings-note">Basic discovery and artwork work with no keys at all: local game detection, Steam CDN artwork for verified Steam games, Wikipedia fallback, executable icons, cached images, and deterministic built-in placeholders. The providers below are optional enrichment only — the launcher is fully usable without them, including offline.</p>
     <div class="settings-section">Optional Providers (API keys)</div>
@@ -144,7 +144,6 @@ export async function saveModal(callbacks) {
         slideArtwork: document.getElementById("optArtwork").checked,
         gameGuardEnabled: !!state.prefs.gameGuardEnabled,
         lowerPingEnabled: !!state.prefs.lowerPingEnabled,
-        mediaProxyUrl: document.getElementById("optProxy").value.trim(),
         displayMode: state.prefs.displayMode || localStorage.getItem("radial-display-mode") || "wheel",
       };
       const nextFeatures = { ...state.features };
@@ -269,6 +268,7 @@ export function showItemMenu(game, x, y, callbacks) {
         callbacks.setPage(0);
       }
     }],
+    ["link", "Lower the Ping! for this game…", () => openLowerPingGameDialog(game)],
     ["settings", "Settings…", openSettingsModal],
   ];
   for (const [icon, label, action] of actions) {

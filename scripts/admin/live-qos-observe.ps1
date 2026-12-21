@@ -12,8 +12,8 @@
      with the VPN external cause, then restores the original name.
   No game, anti-cheat process, or protected app is involved.
 .OUTPUTS
-  docs\BUILD_REPORTS\adaptive\qos-observe-<stamp>.json
-  docs\BUILD_REPORTS\adaptive\tunnel-adapter-<stamp>.json
+  evidence\adaptive\qos-observe-<stamp>.json
+  evidence\adaptive\tunnel-adapter-<stamp>.json
 #>
 param(
     [string]$RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
@@ -24,7 +24,7 @@ param(
     [switch]$SkipTunnel
 )
 $ErrorActionPreference = 'Stop'
-$outDir = Join-Path $RepoRoot 'docs\BUILD_REPORTS\adaptive'
+$outDir = Join-Path $RepoRoot 'evidence\adaptive'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $cli = Join-Path $env:ProgramFiles 'RadialGuard\guard-cli.exe'

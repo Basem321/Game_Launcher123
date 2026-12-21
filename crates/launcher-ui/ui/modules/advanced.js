@@ -1,7 +1,7 @@
 // Collapsed-by-default Advanced sheet: technical opt-ins and Guard /
 // Network Path tools live here so the main Launcher stays simple.
-// Recovery controls inside the panels remain ungated; mutations such as
-// network_path_engine stay explicit opt-ins saved through existing commands.
+// Recovery controls inside the panels remain ungated; opt-ins such as
+// network_path_engine stay explicit and read-only diagnostics need no admin.
 import { invoke, sfx, state } from "./state.js";
 import { openTab } from "./guard-panel.js";
 import { refreshNetworkPathPanel } from "./network-path-panel.js";
@@ -41,8 +41,8 @@ async function saveNetworkPathEngine(box) {
     sfx(wanted ? "toggle_on" : "toggle_off");
     setStatus(
       wanted
-        ? "network_path_engine is on. Simulation start stays gated on this flag; route apply still needs a preview token and elevation."
-        : "network_path_engine is off. Stop simulation and Restore all owned routes remain available.",
+        ? "network_path_engine is on. Read-only local adapter diagnostics are available; no routes, relays, or traffic changes exist."
+        : "network_path_engine is off. Read-only local adapter diagnostics remain available when you opt in.",
     );
     if (state.currentTab === "netpath") await refreshNetworkPathPanel();
   } catch (error) {

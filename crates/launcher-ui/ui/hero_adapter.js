@@ -15,12 +15,17 @@
     null;
   const ALLOWED_COMMANDS = new Set([
     "get_features", "set_features", "get_launcher_settings",
-    "set_launcher_settings", "set_lower_ping_enabled", "get_ui_theme", "get_accent_for_game",
+    "set_launcher_settings", "set_lower_ping_enabled",
+    "lower_ping_local_status", "lower_ping_anti_cheat_status",
+    "lower_ping_set_game_consent",
+    "auto_update_status", "auto_update_check_now", "auto_update_stage_update",
+    "auto_update_rollback", "get_ui_theme", "get_accent_for_game",
     "search_games", "get_theme_override", "export_settings",
     "import_settings", "poll_gamepad", "discover_games", "get_cached_games",
     "load_startup_wheel", "load_sub_wheel", "launch_game",
     "get_pinned_ids", "toggle_pin", "hide_game", "open_game_location",
     "get_play_history", "get_first_seen", "record_first_seen", "get_imported_playtime", "get_local_game_art", "get_card_artwork",
+    "get_hero_artwork", "get_local_source_art",
     "get_game_icon", "get_cached_media", "get_media_credential_status",
     "test_media_connections", "set_media_credentials",
     "search_steam_matches", "search_media_matches", "resolve_game_media",
@@ -30,7 +35,7 @@
     "guard_dry_run", "guard_metrics", "guard_stop", "guard_start",
     "guard_restore_offender", "guard_protect_app", "get_guard_profile",
     "set_guard_profile", "start_voice_recognition", "stop_voice_recognition",
-    "network_path_status", "network_path_capabilities", "network_path_validate_profile", "network_path_save_profile", "network_path_set_secret", "network_path_list_adapters", "network_path_test_peer", "network_path_route_preview", "network_path_route_apply", "network_path_route_restore", "network_path_simulator_start", "network_path_simulator_stop", "network_path_diagnostics",
+    "network_path_status", "network_path_list_adapters", "network_path_diagnostics",
   ]);
 
   let pendingHeroPayload = null;

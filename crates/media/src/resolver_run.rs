@@ -89,15 +89,10 @@ impl<'a> MediaResolver<'a> {
                     self.clock,
                 );
                 // BUG-061: the old condition was a tautology recording
-                // everything. Keyless sources (Steam/Wikipedia/Proxy
-                // without a configured URL) can never produce an
-                // InvalidKey verdict Ã¢â‚¬â€ their 401/403 (e.g. WAF pages)
-                // is a transient Network failure instead.
-                let keyless = match source_name {
-                    "Steam" | "Wikipedia" => true,
-                    "Proxy" => self.creds.media_proxy_url.trim().is_empty(),
-                    _ => false,
-                };
+                // everything. Keyless sources (Steam/Wikipedia) can never
+                // produce an InvalidKey verdict (their 401/403, e.g. WAF
+                // pages, is a transient Network failure instead).
+                let keyless = matches!(source_name, "Steam" | "Wikipedia");
                 let kind = if keyless && kind == MediaFailureKind::InvalidKey {
                     MediaFailureKind::Network
                 } else {

@@ -100,7 +100,6 @@ fn run_settings_field() -> Result<(), String> {
         }
         "displayMode" => snapshot.display_mode = raw.clone(),
         "gameGuardEnabled" => snapshot.game_guard_enabled = raw == "true",
-        "mediaProxyUrl" => snapshot.media_proxy_url = raw.clone(),
         _ => return Err(format!("unsupported settings field {field}")),
     }
     out_line(&format!("READY {pid}"));

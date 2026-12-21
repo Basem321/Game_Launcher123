@@ -102,7 +102,7 @@ fn skips_missing_keys_and_enforces_igdb_rate_limit_and_backoff() {
     let clock = FakeClock::new(1_700_000_000_000);
     let transport = MockTransport::default();
 
-    // Missing keys -> skips Proxy, IGDB, SGDB quietly and hits Local fallback
+    // Missing keys -> skips IGDB and SGDB quietly and hits Local fallback
     let sleep_noop = |ms: i64| clock.advance_ms(ms);
     let mut resolver = MediaResolver::load(
         paths.clone(),

@@ -1,7 +1,6 @@
 pub(crate) mod endpoints;
 pub mod igdb;
 pub mod local;
-pub mod proxy;
 pub mod sgdb;
 pub mod steam;
 pub mod wikipedia;

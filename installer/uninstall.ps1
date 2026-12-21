@@ -126,6 +126,8 @@ if ($svc) {
     }
 
     Assert-NoJournal
+    # P-05 rollback: undo optional -HardenService sidtype/privs before deletion.
+    & sc.exe sidtype $svcName unrestricted 2>&1 | Out-Null
     $deleteOutput = & sc.exe delete $svcName 2>&1
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to delete RadialGuard service (exit=$LASTEXITCODE): $deleteOutput"

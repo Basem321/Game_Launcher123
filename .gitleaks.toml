@@ -1,0 +1,28 @@
+# gitleaks configuration. Real API keys must never be committed; runtime
+# secrets live in the gitignored crates/media/src/Secrets.rs or in DPAPI
+# user-scoped files under %APPDATA%\RadialLauncher.
+title = "Radial Launcher"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented placeholders, fixtures, and generated release metadata"
+regexes = [
+  '''REPLACE_ME''',
+  '''YOUR_[A-Z0-9_]+''',
+  '''EXAMPLE_[A-Z0-9_]+''',
+  '''<[A-Za-z0-9_ -]+>''',
+]
+paths = [
+  '''crates/media/src/Secrets.rs''',
+  '''crates/media/src/Secrets.example.rs''',
+  '''docs/SECRETS.md''',
+  '''docs/RELEASING.md''',
+  '''docs/ZERO_API_KEY_EXPERIENCE.md''',
+  '''tests/fixtures/.*''',
+  '''assets/data/.*''',
+  '''crates/.*/tests/.*''',
+  '''crates/.*/src/.*_tests\.rs''',
+  '''crates/.*/src/.*/tests/.*''',
+]

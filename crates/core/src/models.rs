@@ -117,8 +117,6 @@ pub struct LauncherSettings {
     #[serde(default)]
     pub igdb_client_id: String,
     #[serde(default)]
-    pub media_proxy_url: String,
-    #[serde(default)]
     pub igdb_client_secret_encrypted: String,
     #[serde(default)]
     pub steam_grid_db_api_key_encrypted: String,
@@ -153,7 +151,7 @@ impl Serialize for LauncherSettings {
     where
         S: Serializer,
     {
-        let mut state = serializer.serialize_map(Some(17 + self.extra.len()))?;
+        let mut state = serializer.serialize_map(Some(15 + self.extra.len()))?;
         state.serialize_entry(
             "IgdbCredentialsConfigured",
             &self.igdb_credentials_configured,
@@ -163,7 +161,6 @@ impl Serialize for LauncherSettings {
             &self.steam_grid_db_key_configured,
         )?;
         state.serialize_entry("IgdbClientId", &self.igdb_client_id)?;
-        state.serialize_entry("MediaProxyUrl", &self.media_proxy_url)?;
         state.serialize_entry("SoundsEnabled", &self.sounds_enabled)?;
         state.serialize_entry("SoundVolume", &self.sound_volume)?;
         state.serialize_entry("AccentColors", &self.accent_colors)?;
@@ -180,45 +177,17 @@ impl Serialize for LauncherSettings {
             "SteamGridDbApiKeyEncrypted",
             &self.steam_grid_db_api_key_encrypted,
         )?;
-        state.serialize_entry("HasMediaProxy", &self.has_media_proxy())?;
         state.serialize_entry("HasIgdbCredentials", &self.has_igdb_credentials)?;
         state.serialize_entry("HasSteamGridDbKey", &self.has_steam_grid_db_key)?;
-        // BUG-051: never let a programmatically-built `extra` duplicate
-        // a known serialized key (only HasMediaProxy was filtered).
-        const KNOWN_KEYS_CSV: &str = "IgdbCredentialsConfigured,SteamGridDbKeyConfigured,IgdbClientId,MediaProxyUrl,SoundsEnabled,SoundVolume,AccentColors,SlideArtwork,SpinEnabled,MascotAnimationEnabled,MascotEasterEggVoice,GameGuardEnabled,IgdbClientSecretEncrypted,SteamGridDbApiKeyEncrypted,HasMediaProxy,HasIgdbCredentials,HasSteamGridDbKey";
+        // Legacy keys from removed features (e.g. old proxy/media fields) land in
+        // `extra` via `#[serde(flatten)]` and round-trip untouched.
+        const KNOWN_KEYS_CSV: &str = "IgdbCredentialsConfigured,SteamGridDbKeyConfigured,IgdbClientId,SoundsEnabled,SoundVolume,AccentColors,SlideArtwork,SpinEnabled,MascotAnimationEnabled,MascotEasterEggVoice,GameGuardEnabled,IgdbClientSecretEncrypted,SteamGridDbApiKeyEncrypted,HasIgdbCredentials,HasSteamGridDbKey";
         for (key, value) in &self.extra {
             if !KNOWN_KEYS_CSV.split(',').any(|known| known == key.as_str()) {
                 state.serialize_entry(key, value)?;
             }
         }
         state.end()
-    }
-}
-
-impl LauncherSettings {
-    fn has_media_proxy(&self) -> bool {
-        let value = self.media_proxy_url.trim();
-        if value.is_empty() {
-            return false;
-        }
-        let normalized = if value.ends_with('/') {
-            value.to_owned()
-        } else {
-            format!("{value}/")
-        };
-        let Some((scheme, rest)) = normalized.split_once(':') else {
-            return false;
-        };
-        let mut scheme_chars = scheme.chars();
-        let valid_scheme = scheme_chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-            && scheme_chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-            && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https");
-        valid_scheme
-            && rest.starts_with("//")
-            && rest[2..]
-                .split(['/', '?', '#'])
-                .next()
-                .is_some_and(|host| !host.is_empty() && !host.chars().any(char::is_whitespace))
     }
 }
 
@@ -235,7 +204,6 @@ impl Default for LauncherSettings {
             igdb_credentials_configured: false,
             steam_grid_db_key_configured: false,
             igdb_client_id: String::new(),
-            media_proxy_url: String::new(),
             igdb_client_secret_encrypted: String::new(),
             steam_grid_db_api_key_encrypted: String::new(),
             has_igdb_credentials: false,

@@ -72,8 +72,9 @@ pub(super) fn launch_game_sync(
         crate::playtime::track_launched_game(display_name.clone(), resolved_exe.clone());
     }
 
-    // Post-launch safe helpers only (guard/loopback simulation), never
-    // blocking the launch result and never touching routes or profiles.
+    // Post-launch safe helper only (optional Game Guard notification), never
+    // blocking the launch result and never touching routes, adapters, or
+    // traffic.
     crate::launch_helpers::spawn_post_launch_helpers(resolved_exe);
     Ok(())
 }

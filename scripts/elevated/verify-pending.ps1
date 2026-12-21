@@ -5,7 +5,7 @@
   one administrator session and writes a combined summary.
 .DESCRIPTION
   Requires Release binaries under target\release. The script only orchestrates the
-  existing checks; each check writes its own evidence under docs/BUILD_REPORTS/live/.
+  existing checks; each check writes its own evidence under evidence/live/.
   Pass/fail is decided from each check's evidence file, not from $LASTEXITCODE,
   because the child scripts do not all set an explicit exit code.
   verify-all.ps1 creates a synthetic locked journal for the uninstall-lock branch
@@ -33,7 +33,7 @@ foreach ($exe in @('guard-service.exe', 'guard-cli.exe', 'guard-agent.exe')) {
     }
 }
 
-$liveDir = Join-Path $RepoRoot 'docs\BUILD_REPORTS\live'
+$liveDir = Join-Path $RepoRoot 'evidence\live'
 New-Item -ItemType Directory -Force -Path $liveDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $outFile = Join-Path $liveDir "verify-pending-$stamp.txt"

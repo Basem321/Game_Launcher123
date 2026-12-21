@@ -6,9 +6,8 @@
 //! unknown key. If the second write fails, the first field is explicitly
 //! rolled back to its previously loaded value and verified by reading it
 //! back before reporting failure. OFF only persists
-//! `LowerPingEnabled = false`, verifies it, then stops the loopback
-//! simulation through the ungated sync stop helper; feature flags, Guard
-//! settings, and owned routes are never changed or auto-restored.
+//! `LowerPingEnabled = false`, verifies it; feature flags, Guard
+//! settings, local files, and network adapters are never changed.
 //!
 //! All cooperating writers/readers of `settings.json` and
 //! `features.json` (in this process or in separate OS processes) share
@@ -29,7 +28,6 @@ trait LowerPingStore {
     fn save_settings_lower_ping(&mut self, enabled: bool) -> Result<(), String>;
     fn load_features(&mut self) -> FeaturesConfig;
     fn save_features_network_path(&mut self, enabled: bool) -> Result<(), String>;
-    fn stop_simulation(&mut self) -> Result<(), String>;
 }
 
 struct FileStore {
@@ -85,17 +83,10 @@ impl LowerPingStore for FileStore {
             .map(|_| ())
             .map_err(safe_store_error)
     }
-
-    fn stop_simulation(&mut self) -> Result<(), String> {
-        // Recovery stays ungated: same in-process stop as
-        // `network_path_simulator_stop`, never feature-flag gated.
-        let _ = crate::network_path_commands::simulation::stop_reference_simulation_sync();
-        Ok(())
-    }
 }
 
-/// Authoritative state returned only after every required write (and OFF
-/// stop) succeeded and the stores were read back.
+/// Authoritative state returned only after every required write succeeded
+/// and the stores were read back.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LowerPingState {
@@ -202,13 +193,6 @@ fn update_lower_ping_in<S: LowerPingStore>(
     }
     if enabled && !features.network_path_engine {
         return Err("network_path_engine could not be verified after saving. Saved state may be inconsistent; reload required.".to_owned());
-    }
-    if !enabled {
-        if let Err(error) = store.stop_simulation() {
-            return Err(format!(
-                "LowerPingEnabled was saved Off, but stopping the loopback simulation failed: {error}. Use Advanced -> Network Path -> Stop simulation. Saved settings were not rolled back."
-            ));
-        }
     }
     Ok(LowerPingState {
         lower_ping_enabled: settings.lower_ping_enabled,

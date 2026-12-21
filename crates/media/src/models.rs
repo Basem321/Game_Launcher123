@@ -173,10 +173,6 @@ pub struct MediaCredentials {
     pub igdb_client_id: String,
     pub igdb_client_secret: String,
     pub steam_grid_db_api_key: String,
-    pub media_proxy_url: String,
-    /// Optional shared token for a self-hosted media proxy deployment
-    /// (worker `RADIAL_PROXY_TOKEN`); empty = no auth header sent.
-    pub media_proxy_token: String,
 }
 
 #[derive(Debug, Clone)]

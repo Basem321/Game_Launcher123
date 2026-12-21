@@ -50,7 +50,7 @@ fn redirects_are_followed_only_to_revalidated_allowlisted_https_urls() {
         (START, response(302, Some(NEXT), None, vec![])),
         (NEXT, response(200, None, Some("image/jpeg"), jpeg_body(1))),
     ]);
-    let bytes = download_validated_image(START, None, 4096, &fetch).expect("valid redirect chain");
+    let bytes = download_validated_image(START, 4096, &fetch).expect("valid redirect chain");
     assert_eq!(bytes, jpeg_body(1));
 
     let calls = AtomicUsize::new(0);
@@ -64,7 +64,7 @@ fn redirects_are_followed_only_to_revalidated_allowlisted_https_urls() {
             response(200, None, Some("image/jpeg"), jpeg_body(2)),
         ),
     ]);
-    let result = download_validated_image(START, None, 4096, &|url, max| {
+    let result = download_validated_image(START, 4096, &|url, max| {
         calls.fetch_add(1, Ordering::SeqCst);
         evil(url, max)
     });
@@ -82,7 +82,7 @@ fn redirects_are_followed_only_to_revalidated_allowlisted_https_urls() {
         ),
     ]);
     assert!(
-        download_validated_image(START, None, 4096, &private).is_none(),
+        download_validated_image(START, 4096, &private).is_none(),
         "literal private redirect destination refused"
     );
 
@@ -95,7 +95,7 @@ fn redirects_are_followed_only_to_revalidated_allowlisted_https_urls() {
             vec![],
         ),
     )]);
-    assert!(download_validated_image(START, None, 4096, &http).is_none());
+    assert!(download_validated_image(START, 4096, &http).is_none());
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn redirect_loops_and_excess_hops_terminate() {
         let next = urls.get(index + 1)?;
         Some(response(302, Some(next), None, vec![]))
     };
-    assert!(download_validated_image(urls[0], None, 4096, &fetch).is_none());
+    assert!(download_validated_image(urls[0], 4096, &fetch).is_none());
     assert_eq!(calls.load(Ordering::SeqCst), 4, "original + 3 hops only");
 }
 
@@ -127,7 +127,7 @@ fn size_content_type_and_magic_are_enforced() {
     });
     let fetch = mock(vec![(START, big)]);
     assert!(
-        download_validated_image(START, None, 100, &fetch).is_none(),
+        download_validated_image(START, 100, &fetch).is_none(),
         "oversize body refused before cache/write"
     );
 
@@ -135,30 +135,30 @@ fn size_content_type_and_magic_are_enforced() {
         START,
         response(200, None, Some("text/html"), jpeg_body(5)),
     )]);
-    assert!(download_validated_image(START, None, 4096, &html).is_none());
+    assert!(download_validated_image(START, 4096, &html).is_none());
     let json = mock(vec![(
         START,
         response(200, None, Some("application/json"), jpeg_body(5)),
     )]);
-    assert!(download_validated_image(START, None, 4096, &json).is_none());
+    assert!(download_validated_image(START, 4096, &json).is_none());
 
     let invalid = mock(vec![(
         START,
         response(200, None, Some("image/jpeg"), b"<html>".to_vec()),
     )]);
-    assert!(download_validated_image(START, None, 4096, &invalid).is_none());
+    assert!(download_validated_image(START, 4096, &invalid).is_none());
 
     let not_found = mock(vec![(
         START,
         response(404, None, Some("image/jpeg"), jpeg_body(6)),
     )]);
-    assert!(download_validated_image(START, None, 4096, &not_found).is_none());
+    assert!(download_validated_image(START, 4096, &not_found).is_none());
 }
 
 #[test]
 fn transport_failure_is_a_clean_miss_not_a_panic() {
     let failed = |_: &str, _: u64| None;
-    assert!(download_validated_image(START, None, 4096, &failed).is_none());
+    assert!(download_validated_image(START, 4096, &failed).is_none());
 
     // Unvalidated URL never reaches the transport at all.
     let calls = AtomicUsize::new(0);
@@ -166,14 +166,13 @@ fn transport_failure_is_a_clean_miss_not_a_panic() {
         calls.fetch_add(1, Ordering::SeqCst);
         Some(response(200, None, Some("image/jpeg"), jpeg_body(7)))
     };
-    assert!(download_validated_image("http://example.com/x.jpg", None, 4096, &never).is_none());
+    assert!(download_validated_image("http://example.com/x.jpg", 4096, &never).is_none());
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
     // Credentials embedded in a URL are refused (no secret leak to
     // the transport, sidecar, or logs).
     assert!(download_validated_image(
         "https://user:pass@cdn.akamai.steamstatic.com/x.jpg",
-        None,
         4096,
         &never
     )

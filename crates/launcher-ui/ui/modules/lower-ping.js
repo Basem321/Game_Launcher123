@@ -1,26 +1,30 @@
 // Prominent "Lower the Ping!" master switch for the main Launcher view.
-// Current capability is an experimental safe local network simulation and
-// diagnostics only: it does not route game traffic or guarantee lower ping.
-// ON and OFF both go through one backend transaction
-// (`set_lower_ping_enabled`), which persists settings.json, opts into
-// network_path_engine on ON (preserving every other flag), stops the
-// loopback simulator on OFF through the ungated stop helper, and rolls
-// back a partial ON before reporting failure. Displayed state changes
-// only after backend confirmation; after any failure the authoritative
-// backend state is re-read so degraded/inconsistent state is shown
-// honestly. This switch never applies or restores routes, writes
-// profiles/secrets, changes Guard state, or requests elevation;
-// everything technical lives behind Advanced.
+// Honest Local Anti-Spike Mode: a local switch only. No kernel driver,
+// packet interception, remote relay, VPS, route change, or traffic
+// steering exists, and no base ISP or server ping improvement is claimed.
+// Guard (when running) may reduce local spikes caused by background
+// processes on the same PC; Guard lifecycle stays owned solely by
+// `game_guard_enabled`. ON and OFF go through one backend transaction
+// (`set_lower_ping_enabled`): ON persists LowerPingEnabled then
+// network_path_engine with verify/rollback, OFF persists only
+// LowerPingEnabled=false. Status is read from `lower_ping_local_status`.
 import { invoke, sfx, state } from "./state.js";
 
 export const LOWER_PING_STATUS_OFF =
-  "Off — turn on to run a safe local network simulation and diagnostics when you launch a game";
-export const LOWER_PING_STATUS_ON =
-  "On — runs a safe local network simulation and diagnostics when you launch a game from Radial Launcher; it does not route game traffic or guarantee lower ping";
+  "Off — turn on for Local Anti-Spike Mode: a local switch only. No driver, relay, route, or traffic-steering changes; it does not reduce base ISP or server ping.";
+export const LOWER_PING_STATUS_NEEDS_GUARD =
+  "On — needs Guard: the RadialGuard service is not running, so Local Anti-Spike Mode is not active yet. Nothing is rerouted or intercepted.";
+export const LOWER_PING_STATUS_ACTIVE =
+  "On — Active (Local Anti-Spike): Guard is running and may reduce local spikes from background processes on this PC. No base ISP or server ping improvement is claimed.";
 export const LOWER_PING_STATUS_DEGRADED =
-  "On — but network_path_engine is Off, so the local simulation cannot start. Turn Lower the Ping! off and on again, or enable Network Path controls in Advanced.";
+  "On — but Local Anti-Spike status cannot be verified (network_path_engine is Off or status is unreadable). Turn Lower the Ping! off and on again, or enable Network Path diagnostics in Advanced.";
+export const LOWER_PING_STATUS_BLOCKED =
+  "Blocked by anti-cheat policy for this game — enable Lower the Ping! for it only from the warning dialog in the game menu.";
+export const LOWER_PING_NOTE =
+  "Local Anti-Spike Mode: a local switch only. No kernel driver, packet interception, remote relay, VPS, route change, or traffic simulation is used, and no base ISP or server ping improvement is claimed. Guard (when running) may reduce local spikes caused by background processes on the same PC.";
 
 let busy = false;
+let lastLocalStatus = null;
 
 function showNotice(message) {
   const el = document.getElementById("lowerPingNotice");
@@ -36,37 +40,63 @@ function syncAdvancedToggles() {
   if (guard) guard.checked = state.prefs?.gameGuardEnabled === true;
 }
 
+function localState(on) {
+  if (!on) return { state: "off", text: LOWER_PING_STATUS_OFF };
+  const engineOff = state.features?.network_path_engine !== true;
+  if (engineOff || lastLocalStatus?.degraded === true || !lastLocalStatus) {
+    return { state: "degraded", text: LOWER_PING_STATUS_DEGRADED };
+  }
+  if (lastLocalStatus.blockedByAntiCheat === true) {
+    return { state: "blocked", text: LOWER_PING_STATUS_BLOCKED };
+  }
+  if (lastLocalStatus.guardRunning !== true) {
+    return { state: "needs-guard", text: LOWER_PING_STATUS_NEEDS_GUARD };
+  }
+  return { state: "active", text: LOWER_PING_STATUS_ACTIVE };
+}
+
 export function renderLowerPing() {
   const on = state.prefs?.lowerPingEnabled === true;
-  const degraded = on && state.features?.network_path_engine !== true;
+  const resolved = localState(on);
   const row = document.getElementById("lowerPingRow");
   const toggle = document.getElementById("lowerPingToggle");
   const toggleText = document.getElementById("lowerPingToggleText");
   const status = document.getElementById("lowerPingStatus");
-  if (row) row.dataset.state = degraded ? "degraded" : on ? "on" : "off";
+  if (row) row.dataset.state = resolved.state;
   if (toggle) toggle.setAttribute("aria-checked", String(on));
   if (toggleText) toggleText.textContent = on ? "On" : "Off";
-  if (status) {
-    status.textContent = degraded
-      ? LOWER_PING_STATUS_DEGRADED
-      : on
-        ? LOWER_PING_STATUS_ON
-        : LOWER_PING_STATUS_OFF;
+  if (status) status.textContent = resolved.text;
+  const diag = document.getElementById("lowerPingDiag");
+  if (diag) {
+    const warnings = Array.isArray(lastLocalStatus?.localDiagnostics?.warnings)
+      ? lastLocalStatus.localDiagnostics.warnings
+      : [];
+    const probe = lastLocalStatus?.localDiagnostics?.probeStatus?.status;
+    const parts = [];
+    if (on && probe) parts.push(`Local RTT/jitter/loss probe: ${probe}.`);
+    if (on) parts.push(...warnings);
+    diag.textContent = parts.join(" ");
+    diag.hidden = parts.length === 0;
   }
 }
 
-async function ownedRouteCount() {
+export async function refreshLowerPingLocalStatus() {
+  const on = state.prefs?.lowerPingEnabled === true;
+  if (!on) {
+    lastLocalStatus = null;
+    renderLowerPing();
+    return;
+  }
   try {
-    const status = await invoke("network_path_status", {});
-    const owned = status?.routes?.owned;
-    return Array.isArray(owned) ? owned.length : 0;
-  } catch {
-    return null;
+    const status = await invoke("lower_ping_local_status", {});
+    lastLocalStatus = status && typeof status === "object" ? status : null;
+  } catch (error) {
+    lastLocalStatus = null;
+    renderLowerPing();
+    showNotice(`Could not read Local Anti-Spike status: ${String(error)}`);
+    return;
   }
-}
-
-function routeRemainder(count) {
-  return count === 1 ? "1 owned host route remains" : `${count} owned host routes remain`;
+  renderLowerPing();
 }
 
 async function fetchAuthoritative() {
@@ -103,30 +133,14 @@ async function reconcileFailure(error, previousOn) {
   const degraded = on && auth.features.network_path_engine !== true;
   if (degraded) {
     showNotice(
-      `Lower the Ping! is in an inconsistent state: LowerPingEnabled is On but network_path_engine is Off. ${text} Turn Lower the Ping! off and on again, or enable Network Path controls in Advanced.`,
+      `Lower the Ping! is in an inconsistent state: LowerPingEnabled is On but network_path_engine is Off. ${text} Turn Lower the Ping! off and on again, or enable Network Path diagnostics in Advanced.`,
     );
   } else if (on === previousOn) {
     showNotice(`Could not change Lower the Ping!: ${text}. The saved state remains ${on ? "On" : "Off"}.`);
   } else {
     showNotice(`Could not change Lower the Ping!: ${text}. The saved state is now ${on ? "On" : "Off"}.`);
   }
-}
-
-async function reportRoutes(enabled) {
-  const owned = await ownedRouteCount();
-  if (enabled) {
-    if (owned && owned > 0) {
-      showNotice(`${routeRemainder(owned)} unchanged. Restore them from Advanced → Network Path if needed.`);
-    } else {
-      showNotice("");
-    }
-  } else if (owned === null) {
-    showNotice("Lower the Ping! is off. Owned-route status could not be read; review Advanced → Network Path before assuming no routes remain.");
-  } else if (owned > 0) {
-    showNotice(`${routeRemainder(owned)}. This switch does not change routes; restore owned routes from Advanced → Network Path.`);
-  } else {
-    showNotice("");
-  }
+  if (on) await refreshLowerPingLocalStatus();
 }
 
 function confirmed(result, enabled) {
@@ -163,9 +177,15 @@ async function applyToggle(enabled) {
     state.features = { ...state.features, network_path_engine: true };
   }
   syncAdvancedToggles();
-  renderLowerPing();
   sfx(enabled ? "toggle_on" : "toggle_off");
-  await reportRoutes(enabled);
+  if (enabled) {
+    showNotice("");
+    await refreshLowerPingLocalStatus();
+  } else {
+    lastLocalStatus = null;
+    renderLowerPing();
+    showNotice("");
+  }
 }
 
 export async function toggleLowerPing() {
@@ -196,6 +216,7 @@ export function initLowerPing() {
   document.addEventListener("radial-prefs-loaded", () => {
     renderLowerPing();
     syncAdvancedToggles();
+    refreshLowerPingLocalStatus().catch(() => {});
   });
   renderLowerPing();
   syncAdvancedToggles();

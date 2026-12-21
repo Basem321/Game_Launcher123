@@ -9,7 +9,8 @@
 #>
 param(
     [string]$SourceDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'target\release'),
-    [string]$UserSid
+    [string]$UserSid,
+    [switch]$HardenService
 )
 $ErrorActionPreference = 'Stop'
 
@@ -243,6 +244,7 @@ $cfgObj = @{
 }
 $cfgJson = $cfgObj | ConvertTo-Json -Depth 3
 [System.IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), $cfgJson, [System.Text.UTF8Encoding]::new($false))
+
 New-Item -Path $runKey -Force | Out-Null
 $agentCommand = '"' + $agentExe + '"'
 New-ItemProperty -Path $runKey -Name 'RadialGuardAgent' -Value $agentCommand -PropertyType String -Force | Out-Null
@@ -276,6 +278,17 @@ if (-not $existingSvc) {
 } else {
     $scResult = Invoke-Sc "config $svcName binPath= $binPathQuoted start= delayed-auto DisplayName= `"Radial Guard Service`""
     if ($scResult.ExitCode -ne 0) { throw "sc config failed: $($scResult.Output)" }
+}
+
+# P-05 optional hardening (default off): restrict the service SID type and
+# limit the service token to the privileges Guard actually needs. Rollback
+# is handled in uninstall.ps1 before the service is deleted.
+if ($HardenService) {
+    $sidOut = & sc.exe sidtype $svcName restricted 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "sc sidtype hardening failed: $sidOut" }
+    $privOut = & sc.exe privs $svcName SeChangeNotifyPrivilege/SeDebugPrivilege/SeImpersonatePrivilege 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "sc privs hardening failed: $privOut" }
+    Write-Host "Service hardened: sidtype=restricted, privs=SeChangeNotifyPrivilege/SeDebugPrivilege/SeImpersonatePrivilege" -ForegroundColor DarkGray
 }
 
 $descriptionOut = & sc.exe description $svcName "Pauses or throttles background network hogs while a game is running." 2>&1

@@ -56,7 +56,14 @@ closed.
   wrong desktop, so they are only a fallback when no fresh agent report exists.
 - A persisted idle baseline under `%ProgramData%\RadialGuard\` is trusted for a
   later session when it is younger than 24 hours; otherwise the first session
-  measures only.
+  measures only. The baseline is the last 30 s of idle samples before
+  `GameStarted` (or the saved baseline), never taken from inside the session.
+- Diagnostic-only signals (never mutate anything): default-route/interface-metric
+  changes when multiple interfaces are active, and a one-time DNS lookup timing
+  at session start. Slow DNS is reported as a warning; DNS settings are never
+  changed. There are no user sensitivity modes — constants live in
+  `adaptive/constants.rs`, and the user only has "never touch this app"
+  (`ProtectApp`) and "restore" (`RestoreOffender`).
 
 ### In-session context (agent → service)
 
@@ -91,7 +98,7 @@ for calibration evidence.
 audio sessions (local or freshly reported by the agent), the foreground owner,
 services, other sessions, security tools, and processes whose identity cannot be
 verified. The shipped tunnel-owner list is
-`assets/data/tunnel_processes.json`, backed by generic tunnel/TAP/Wintun adapter
+`assets/data/tunnel_processes.json`, backed by generic VPN/tunnel/TAP adapter
 detection. Browsers are throttled only as a
 whole process and suspended only when the command line proves the
 `network.mojom.NetworkService` utility process. The launcher
@@ -102,12 +109,27 @@ process is never opened, suspended, throttled, or re-prioritized.
 ### Ladder and causal experiment
 
 Only when the median RTT is degraded versus baseline: rank candidates by
-measured bytes and memory, apply a 256 kbps upload throttle, then (for
-download/balanced load only) suspend the proven offender. Every stage has a
-10 s measurement window. If ping does not improve, the action is rolled back
-immediately and the process is remembered as innocent; if ping improves, the
-action is kept until the session ends or RTT stays normal long enough to
-restore gradually.
+measured bytes and memory (`3 × tx + rx`, plus a conviction bonus, an
+innocent penalty, and a recent-start bonus; all in `constants.rs`), apply a
+256 kbps upload throttle, then (for download/balanced load only) suspend the
+proven offender. Every stage has a 10 s measurement window. If ping does not
+improve, the action is rolled back immediately and the process is remembered
+as innocent; if ping improves, the action is kept until the session ends or
+RTT stays normal long enough to restore gradually (with hysteresis against
+flapping). Limits per incident: at most 3 candidates tried, at most 2 active
+actions, 30 s cooldown between experiments. If every experiment fails, nothing
+is left applied and the report records an external cause.
+
+### Memory, decision log, and transparency
+
+- `adaptive_memory.json` under `%ProgramData%\RadialGuard\` stores per-executable
+  conviction/innocence counts (exe name + path hash, no personal paths), capped
+  at 200 entries; innocence expires after 10 minutes. A corrupt file is treated
+  as empty (this is an optimization, not a security control).
+- The decision report sent with `Status` records time, exe, action, ping
+  before/after, bytes, reason, and any session tunings. The Guard panel shows
+  active actions with Restore / "never touch" controls, external-cause notes,
+  and the first-suspension notification.
 
 ### Tuning gate
 
@@ -118,7 +140,10 @@ A/B runs and at least 10% p95 improvement. The registry/value allowlist is
 hardcoded; `TCPNoDelay`, EEE/power-saving changes, adapter restarts, and any
 game priority/affinity change are forbidden. Tuning is written only by
 `scripts/admin/calibrate-tuning.ps1` after the user measurement scripts produce
-a report.
+a report. Removed/forbidden candidates: `TCPNoDelay` on the interface (no effect
+on application sockets), EEE or NIC power-saving changes during a session
+(would need a one-time installer action with explicit owner approval), any
+`Restart-NetAdapter`/link reset, and any game priority or affinity change.
 
 ### Journal, rollback, and UI
 
@@ -138,7 +163,7 @@ problems; it records such causes instead of acting. It installs no kernel
 driver, performs no adapter reset, opens no handle to the game or anti-cheat
 processes, and never kills a process. Live tuning and anti-cheat-game tests
 require explicit owner approval and are listed in
-`docs/BUILD_REPORTS/PENDING_APPROVALS.md`.
+`docs/LIVE_CHECKLIST.md` (approval log).
 
 ## Microsoft references
 

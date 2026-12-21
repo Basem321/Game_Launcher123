@@ -55,7 +55,6 @@ const TUNNEL_OWNER_PREFIXES: &[&str] = &[
     "nordvpn",
     "expressvpn",
     "hamachi",
-    "wintun",
     "tap-windows",
     "v2ray",
     "xray",

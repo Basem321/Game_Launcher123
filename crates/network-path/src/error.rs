@@ -1,4 +1,4 @@
-//! Structured, secret-free errors shared by transport, commands, and tests.
+//! Structured, secret-free error for read-only adapter diagnostics.
 
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
@@ -15,25 +15,6 @@ impl EngineError {
             code: code.into(),
             message: message.into(),
         }
-    }
-
-    pub fn invalid(message: impl Into<String>) -> Self {
-        Self::new("InvalidConfiguration", message)
-    }
-
-    pub fn rejected(message: impl Into<String>) -> Self {
-        Self::new("Rejected", message)
-    }
-
-    pub fn io(context: &str, error: &std::io::Error) -> Self {
-        Self::new("SocketError", format!("{context}: {error}"))
-    }
-
-    pub fn remote_disabled() -> Self {
-        Self::new(
-            "RemoteModeDisabled",
-            "custom non-loopback peers require a production authenticated handshake; only the local simulator is enabled",
-        )
     }
 }
 

@@ -2,11 +2,19 @@
 
 mod agent_bridge;
 mod artwork_commands;
+mod artwork_dims;
+mod artwork_hero;
+mod artwork_ladder;
+mod artwork_local;
+mod artwork_queue;
 mod audio;
+mod auto_update;
+mod auto_update_verify;
 mod command_manifest;
 mod features;
 mod first_seen;
 mod guard_commands;
+mod guard_probe;
 mod icon_commands;
 mod json_store;
 mod launch_helpers;
@@ -15,14 +23,17 @@ mod launcher_settings;
 mod legacy_theme;
 mod library_commands;
 mod lower_ping_commands;
+mod lower_ping_consent;
+mod lower_ping_consent_commands;
+mod lower_ping_consent_store;
 mod media_commands;
 #[path = "media_dpapi.rs"]
 mod media_dpapi;
+mod media_health;
 mod network_path_commands;
-mod network_path_routes;
-mod network_path_store;
 mod p8_features;
 mod playtime;
+mod self_test;
 mod settings_commands;
 mod settings_fields;
 mod settings_tx;
@@ -122,6 +133,13 @@ fn main() {
             settings_commands::get_launcher_settings,
             settings_commands::set_launcher_settings,
             lower_ping_commands::set_lower_ping_enabled,
+            lower_ping_consent_commands::lower_ping_local_status,
+            lower_ping_consent_commands::lower_ping_anti_cheat_status,
+            lower_ping_consent_commands::lower_ping_set_game_consent,
+            auto_update::auto_update_status,
+            auto_update::auto_update_check_now,
+            auto_update::auto_update_stage_update,
+            auto_update::auto_update_rollback,
             settings_commands::get_ui_theme,
             settings_commands::get_accent_for_game,
             settings_commands::search_games,
@@ -144,6 +162,8 @@ fn main() {
             library_commands::get_imported_playtime,
             library_commands::get_local_game_art,
             artwork_commands::get_card_artwork,
+            artwork_hero::get_hero_artwork,
+            artwork_local::get_local_source_art,
             icon_commands::get_game_icon,
             media_commands::get_cached_media,
             media_commands::get_media_credential_status,
@@ -173,18 +193,8 @@ fn main() {
             voice_commands::start_voice_recognition,
             voice_commands::stop_voice_recognition,
             network_path_commands::network_path_status,
-            network_path_commands::network_path_capabilities,
-            network_path_commands::network_path_validate_profile,
-            network_path_commands::network_path_save_profile,
-            network_path_commands::network_path_set_secret,
             network_path_commands::network_path_list_adapters,
-            network_path_commands::network_path_test_peer,
-            network_path_commands::routes::network_path_route_preview,
-            network_path_commands::routes::network_path_route_apply,
-            network_path_commands::routes::network_path_route_restore,
-            network_path_commands::simulation::network_path_simulator_start,
-            network_path_commands::simulation::network_path_simulator_stop,
-            network_path_commands::simulation::network_path_diagnostics
+            network_path_commands::network_path_diagnostics
         ])
         .run(tauri::generate_context!())
         .expect("error while running Radial Launcher Tauri UI");

@@ -68,6 +68,8 @@ mod resolve;
 #[path = "artwork_thumb.rs"]
 mod thumb;
 
+pub(crate) use resolve::{safe_download_image_classified, RemoteFailure};
+
 /// Normalized-derivative path for a verified original, falling
 /// back to the original itself when generation is unavailable.
 /// Derivatives live under `artwork/thumbnails/` inside the

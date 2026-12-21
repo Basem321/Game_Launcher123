@@ -1,0 +1,405 @@
+{
+  "description": "100 synthetic games whose Steam artwork all 404; used to verify retry policy (no 24h cache for 429/network).",
+  "games": [
+    {
+      "appId": "9900001",
+      "name": "Fixture Game 001"
+    },
+    {
+      "appId": "9900002",
+      "name": "Fixture Game 002"
+    },
+    {
+      "appId": "9900003",
+      "name": "Fixture Game 003"
+    },
+    {
+      "appId": "9900004",
+      "name": "Fixture Game 004"
+    },
+    {
+      "appId": "9900005",
+      "name": "Fixture Game 005"
+    },
+    {
+      "appId": "9900006",
+      "name": "Fixture Game 006"
+    },
+    {
+      "appId": "9900007",
+      "name": "Fixture Game 007"
+    },
+    {
+      "appId": "9900008",
+      "name": "Fixture Game 008"
+    },
+    {
+      "appId": "9900009",
+      "name": "Fixture Game 009"
+    },
+    {
+      "appId": "9900010",
+      "name": "Fixture Game 010"
+    },
+    {
+      "appId": "9900011",
+      "name": "Fixture Game 011"
+    },
+    {
+      "appId": "9900012",
+      "name": "Fixture Game 012"
+    },
+    {
+      "appId": "9900013",
+      "name": "Fixture Game 013"
+    },
+    {
+      "appId": "9900014",
+      "name": "Fixture Game 014"
+    },
+    {
+      "appId": "9900015",
+      "name": "Fixture Game 015"
+    },
+    {
+      "appId": "9900016",
+      "name": "Fixture Game 016"
+    },
+    {
+      "appId": "9900017",
+      "name": "Fixture Game 017"
+    },
+    {
+      "appId": "9900018",
+      "name": "Fixture Game 018"
+    },
+    {
+      "appId": "9900019",
+      "name": "Fixture Game 019"
+    },
+    {
+      "appId": "9900020",
+      "name": "Fixture Game 020"
+    },
+    {
+      "appId": "9900021",
+      "name": "Fixture Game 021"
+    },
+    {
+      "appId": "9900022",
+      "name": "Fixture Game 022"
+    },
+    {
+      "appId": "9900023",
+      "name": "Fixture Game 023"
+    },
+    {
+      "appId": "9900024",
+      "name": "Fixture Game 024"
+    },
+    {
+      "appId": "9900025",
+      "name": "Fixture Game 025"
+    },
+    {
+      "appId": "9900026",
+      "name": "Fixture Game 026"
+    },
+    {
+      "appId": "9900027",
+      "name": "Fixture Game 027"
+    },
+    {
+      "appId": "9900028",
+      "name": "Fixture Game 028"
+    },
+    {
+      "appId": "9900029",
+      "name": "Fixture Game 029"
+    },
+    {
+      "appId": "9900030",
+      "name": "Fixture Game 030"
+    },
+    {
+      "appId": "9900031",
+      "name": "Fixture Game 031"
+    },
+    {
+      "appId": "9900032",
+      "name": "Fixture Game 032"
+    },
+    {
+      "appId": "9900033",
+      "name": "Fixture Game 033"
+    },
+    {
+      "appId": "9900034",
+      "name": "Fixture Game 034"
+    },
+    {
+      "appId": "9900035",
+      "name": "Fixture Game 035"
+    },
+    {
+      "appId": "9900036",
+      "name": "Fixture Game 036"
+    },
+    {
+      "appId": "9900037",
+      "name": "Fixture Game 037"
+    },
+    {
+      "appId": "9900038",
+      "name": "Fixture Game 038"
+    },
+    {
+      "appId": "9900039",
+      "name": "Fixture Game 039"
+    },
+    {
+      "appId": "9900040",
+      "name": "Fixture Game 040"
+    },
+    {
+      "appId": "9900041",
+      "name": "Fixture Game 041"
+    },
+    {
+      "appId": "9900042",
+      "name": "Fixture Game 042"
+    },
+    {
+      "appId": "9900043",
+      "name": "Fixture Game 043"
+    },
+    {
+      "appId": "9900044",
+      "name": "Fixture Game 044"
+    },
+    {
+      "appId": "9900045",
+      "name": "Fixture Game 045"
+    },
+    {
+      "appId": "9900046",
+      "name": "Fixture Game 046"
+    },
+    {
+      "appId": "9900047",
+      "name": "Fixture Game 047"
+    },
+    {
+      "appId": "9900048",
+      "name": "Fixture Game 048"
+    },
+    {
+      "appId": "9900049",
+      "name": "Fixture Game 049"
+    },
+    {
+      "appId": "9900050",
+      "name": "Fixture Game 050"
+    },
+    {
+      "appId": "9900051",
+      "name": "Fixture Game 051"
+    },
+    {
+      "appId": "9900052",
+      "name": "Fixture Game 052"
+    },
+    {
+      "appId": "9900053",
+      "name": "Fixture Game 053"
+    },
+    {
+      "appId": "9900054",
+      "name": "Fixture Game 054"
+    },
+    {
+      "appId": "9900055",
+      "name": "Fixture Game 055"
+    },
+    {
+      "appId": "9900056",
+      "name": "Fixture Game 056"
+    },
+    {
+      "appId": "9900057",
+      "name": "Fixture Game 057"
+    },
+    {
+      "appId": "9900058",
+      "name": "Fixture Game 058"
+    },
+    {
+      "appId": "9900059",
+      "name": "Fixture Game 059"
+    },
+    {
+      "appId": "9900060",
+      "name": "Fixture Game 060"
+    },
+    {
+      "appId": "9900061",
+      "name": "Fixture Game 061"
+    },
+    {
+      "appId": "9900062",
+      "name": "Fixture Game 062"
+    },
+    {
+      "appId": "9900063",
+      "name": "Fixture Game 063"
+    },
+    {
+      "appId": "9900064",
+      "name": "Fixture Game 064"
+    },
+    {
+      "appId": "9900065",
+      "name": "Fixture Game 065"
+    },
+    {
+      "appId": "9900066",
+      "name": "Fixture Game 066"
+    },
+    {
+      "appId": "9900067",
+      "name": "Fixture Game 067"
+    },
+    {
+      "appId": "9900068",
+      "name": "Fixture Game 068"
+    },
+    {
+      "appId": "9900069",
+      "name": "Fixture Game 069"
+    },
+    {
+      "appId": "9900070",
+      "name": "Fixture Game 070"
+    },
+    {
+      "appId": "9900071",
+      "name": "Fixture Game 071"
+    },
+    {
+      "appId": "9900072",
+      "name": "Fixture Game 072"
+    },
+    {
+      "appId": "9900073",
+      "name": "Fixture Game 073"
+    },
+    {
+      "appId": "9900074",
+      "name": "Fixture Game 074"
+    },
+    {
+      "appId": "9900075",
+      "name": "Fixture Game 075"
+    },
+    {
+      "appId": "9900076",
+      "name": "Fixture Game 076"
+    },
+    {
+      "appId": "9900077",
+      "name": "Fixture Game 077"
+    },
+    {
+      "appId": "9900078",
+      "name": "Fixture Game 078"
+    },
+    {
+      "appId": "9900079",
+      "name": "Fixture Game 079"
+    },
+    {
+      "appId": "9900080",
+      "name": "Fixture Game 080"
+    },
+    {
+      "appId": "9900081",
+      "name": "Fixture Game 081"
+    },
+    {
+      "appId": "9900082",
+      "name": "Fixture Game 082"
+    },
+    {
+      "appId": "9900083",
+      "name": "Fixture Game 083"
+    },
+    {
+      "appId": "9900084",
+      "name": "Fixture Game 084"
+    },
+    {
+      "appId": "9900085",
+      "name": "Fixture Game 085"
+    },
+    {
+      "appId": "9900086",
+      "name": "Fixture Game 086"
+    },
+    {
+      "appId": "9900087",
+      "name": "Fixture Game 087"
+    },
+    {
+      "appId": "9900088",
+      "name": "Fixture Game 088"
+    },
+    {
+      "appId": "9900089",
+      "name": "Fixture Game 089"
+    },
+    {
+      "appId": "9900090",
+      "name": "Fixture Game 090"
+    },
+    {
+      "appId": "9900091",
+      "name": "Fixture Game 091"
+    },
+    {
+      "appId": "9900092",
+      "name": "Fixture Game 092"
+    },
+    {
+      "appId": "9900093",
+      "name": "Fixture Game 093"
+    },
+    {
+      "appId": "9900094",
+      "name": "Fixture Game 094"
+    },
+    {
+      "appId": "9900095",
+      "name": "Fixture Game 095"
+    },
+    {
+      "appId": "9900096",
+      "name": "Fixture Game 096"
+    },
+    {
+      "appId": "9900097",
+      "name": "Fixture Game 097"
+    },
+    {
+      "appId": "9900098",
+      "name": "Fixture Game 098"
+    },
+    {
+      "appId": "9900099",
+      "name": "Fixture Game 099"
+    },
+    {
+      "appId": "9900100",
+      "name": "Fixture Game 100"
+    }
+  ]
+}

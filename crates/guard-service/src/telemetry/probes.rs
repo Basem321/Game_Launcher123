@@ -21,7 +21,6 @@ const TUNNEL_NAMES: &[&str] = &[
     "wireguard",
     "tailscale",
     "zerotier",
-    "wintun",
     "tap-windows",
     "openvpn",
     "warp",

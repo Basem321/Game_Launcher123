@@ -4,6 +4,7 @@ members = [
     "crates/discovery",
     "crates/media",
     "crates/network-path",
+    "crates/release-sign",
     "crates/ipc",
     "crates/guard-service",
     "crates/guard-cli",

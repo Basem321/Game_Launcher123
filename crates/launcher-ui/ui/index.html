@@ -20,8 +20,31 @@
       <img class="brand-icon" src="./brand-icon.png" alt="" draggable="false" />
       <span class="brand-word" aria-hidden="true"><span class="brand-line-top">RADIAL</span><span class="brand-line-bottom">LAUNCHER</span></span>
     </a>
+    <nav class="primary-nav" aria-label="Primary navigation">
+      <button
+        type="button"
+        class="primary-nav-link active"
+        data-primary-view="library"
+        aria-current="page"
+        aria-label="Library"
+        title="Library"
+      >
+        <span class="icon" data-icon="library" aria-hidden="true"></span>
+        <span class="primary-nav-label">Library</span>
+      </button>
+      <button
+        type="button"
+        class="primary-nav-link"
+        data-primary-view="wrapped"
+        aria-label="Gaming Wrapped"
+        title="Gaming Wrapped"
+      >
+        <span class="icon" data-icon="activity" aria-hidden="true"></span>
+        <span class="primary-nav-label">Gaming Wrapped</span>
+      </button>
+    </nav>
     <div class="top-right">
-      <button class="sec-btn advanced-btn" id="advancedBtn" type="button" title="Advanced Guard and Network Path controls" aria-haspopup="dialog" aria-controls="advancedOverlay">
+      <button class="sec-btn advanced-btn" id="advancedBtn" type="button" title="Advanced Guard and Network Path controls" aria-label="Advanced" aria-haspopup="dialog" aria-controls="advancedOverlay">
         <span class="icon" data-icon="more" aria-hidden="true"></span><span>Advanced</span>
       </button>
       <button class="win-btn settings-btn" id="settingsBtn" title="Launcher settings" aria-label="Launcher settings">
@@ -137,8 +160,9 @@
         <div class="lower-ping-row" id="lowerPingRow" data-state="off">
           <div class="lower-ping-copy">
             <div class="lower-ping-heading" id="lowerPingLabel">Lower the Ping!</div>
-            <p class="lower-ping-status" id="lowerPingStatus" aria-live="polite">Off — turn on to run a safe local network simulation and diagnostics when you launch a game</p>
-            <p class="lower-ping-note" id="lowerPingNote">Experimental network feature. Currently runs a safe local simulation and diagnostics; it does not yet route game traffic or guarantee lower ping. No drivers or packet interception; Advanced shows detailed boundaries.</p>
+            <p class="lower-ping-status" id="lowerPingStatus" aria-live="polite">Off — turn on for Local Anti-Spike Mode: a local switch only. No driver, relay, route, or traffic-steering changes; it does not reduce base ISP or server ping.</p>
+            <p class="lower-ping-note" id="lowerPingNote">Local Anti-Spike Mode: a local switch only. No kernel driver, packet interception, remote relay, VPS, route change, or traffic simulation is used, and no base ISP or server ping improvement is claimed. Guard (when running) may reduce local spikes caused by background processes on the same PC.</p>
+            <p class="lower-ping-diag" id="lowerPingDiag" hidden></p>
             <p class="lower-ping-notice" id="lowerPingNotice" aria-live="polite" hidden></p>
           </div>
           <button type="button" class="lower-ping-toggle" id="lowerPingToggle" role="switch" aria-checked="false" aria-labelledby="lowerPingLabel" aria-describedby="lowerPingStatus lowerPingNote">
@@ -188,8 +212,8 @@
           <h3>Technical opt-ins</h3>
           <label class="settings-row"><span>Network Path controls <small>(network_path_engine)</small></span><input type="checkbox" id="advancedNetworkPathEngine"></label>
           <label class="settings-row"><span>Game Guard notifications <small>(GameGuardEnabled)</small></span><input type="checkbox" id="advancedGuardNotifications"></label>
-          <p class="settings-note">Off by default. Recovery actions below (Stop simulation, Restore all owned routes, Stop Guard) stay available even when a feature is off.</p>
-          <p class="settings-note" id="advancedBoundaryNote">Boundaries: loopback-only relay/simulation; no packet interception, WinDivert, Wintun, TAP, Npcap, WFP, or drivers; custom remote peers and live multipath are unavailable; FEC is disabled; no DNS, firewall, default-route, adapter, or system-proxy change. Owned host-route apply is explicit, token-gated, and requires elevation; restore stays available.</p>
+          <p class="settings-note">Off by default. Recovery actions below (Stop Guard) stay available even when a feature is off.</p>
+          <p class="settings-note" id="advancedBoundaryNote">Boundaries: read-only local diagnostics only. No packet interception, kernel driver, remote relay, VPS, route change, DNS, firewall, adapter reset, or system-proxy change; no traffic is steered and no ping improvement is claimed.</p>
           <p class="settings-note advanced-technical-status" id="advancedTechnicalStatus" aria-live="polite" hidden></p>
         </section>
 
@@ -233,7 +257,7 @@
               <button class="sec-btn refresh-btn" id="netpathRefreshBtn" type="button" title="Refresh Network Path status"><span class="icon" data-icon="refresh" aria-hidden="true"></span> Refresh</button>
             </div>
           </div>
-          <p class="panel-sub" id="netpathBoundary">User-mode explicit integration only: no packet interception, driver, DNS, firewall, adapter reset, or game-launch change. Custom remote peers and live multipath are unavailable; simulation is deterministic and loopback-only.</p>
+          <p class="panel-sub" id="netpathBoundary">Read-only diagnostics only: no packet interception, kernel driver, remote relay, route, DNS, firewall, adapter reset, game-process access, or game-launch change. No traffic is steered and no ping improvement is claimed.</p>
           <div class="panel-summary" id="netpathSummaryBox" data-tone="idle">
             <span class="icon panel-summary-icon" id="netpathSummaryIcon" data-icon="link" aria-hidden="true"></span>
             <span id="netpathSummary" aria-live="polite">Loading Network Path status...</span>

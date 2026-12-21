@@ -13,13 +13,13 @@
   3) Power: write a synthetic CoreParking journal record, set CPMINCORES=90 as a
      fixture, force-kill/restart, and verify the actuator restored the original
      AC value from the journal.
-  Writes docs\BUILD_REPORTS\live\rollback-<timestamp>.json and a transcript.
+  Writes evidence\live\rollback-<timestamp>.json and a transcript.
 #>
 param(
     [string]$RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 )
 $ErrorActionPreference = 'Stop'
-$liveDir = Join-Path $RepoRoot 'docs\BUILD_REPORTS\live'
+$liveDir = Join-Path $RepoRoot 'evidence\live'
 New-Item -ItemType Directory -Force -Path $liveDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $logPath = Join-Path $liveDir "rollback-$stamp.log"

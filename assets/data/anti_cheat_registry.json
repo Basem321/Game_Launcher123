@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "providers": [
+    {
+      "id": "vanguard",
+      "name": "Riot Vanguard",
+      "processes": ["vgc", "vgk", "vgtray"],
+      "folder_markers": ["vanguard", "riot vanguard"],
+      "executable_markers": ["valorant", "vanguard"],
+      "warning": "Riot Vanguard is a kernel-level anti-cheat. Third-party network relays, helpers, or launch modifications can violate its policy and may cause account bans. Enable Lower the Ping! for this game only if you accept that risk."
+    },
+    {
+      "id": "easy_anti_cheat",
+      "name": "Easy Anti-Cheat",
+      "processes": ["easyanticheat", "easyanticheat_eos", "easyanticheat_launcher"],
+      "folder_markers": ["easyanticheat", "easyanticheat_eos"],
+      "executable_markers": ["easyanticheat", "start_protected_game"],
+      "warning": "Easy Anti-Cheat may block or flag third-party network relays or launch helpers. Enable Lower the Ping! for this game only if you accept the risk of anti-cheat action."
+    },
+    {
+      "id": "battleye",
+      "name": "BattlEye",
+      "processes": ["beservice", "battleye", "battleye_launcher"],
+      "folder_markers": ["battleye"],
+      "executable_markers": ["battleye", "beservice"],
+      "warning": "BattlEye may block or flag third-party network relays or launch helpers. Enable Lower the Ping! for this game only if you accept the risk of anti-cheat action."
+    },
+    {
+      "id": "ea_anticheat",
+      "name": "EA anti-cheat",
+      "processes": ["eaanticheat", "eaaac", "eaanticheat_service"],
+      "folder_markers": ["eaanticheat", "ea anti-cheat"],
+      "executable_markers": ["eaanticheat", "eaaac"],
+      "warning": "EA anti-cheat may block or flag third-party network relays or launch helpers. Enable Lower the Ping! for this game only if you accept the risk of anti-cheat action."
+    },
+    {
+      "id": "ricochet",
+      "name": "Ricochet",
+      "processes": ["ricochet", "rcsvc"],
+      "folder_markers": ["ricochet"],
+      "executable_markers": ["ricochet"],
+      "warning": "Ricochet may block or flag third-party network relays or launch helpers. Enable Lower the Ping! for this game only if you accept the risk of anti-cheat action."
+    },
+    {
+      "id": "equ8",
+      "name": "EQU8",
+      "processes": ["equ8", "equ8_client", "equ8_service"],
+      "folder_markers": ["equ8"],
+      "executable_markers": ["equ8"],
+      "warning": "EQU8 may block or flag third-party network relays or launch helpers. Enable Lower the Ping! for this game only if you accept the risk of anti-cheat action."
+    },
+    {
+      "id": "faceit",
+      "name": "FACEIT Anti-Cheat",
+      "processes": ["faceit", "faceitclient", "faceitservice"],
+      "folder_markers": ["faceit"],
+      "executable_markers": ["faceit"],
+      "warning": "FACEIT Anti-Cheat may block or flag third-party network relays or launch helpers. Enable Lower the Ping! for this game only if you accept the risk of anti-cheat action."
+    },
+    {
+      "id": "nprotect_gameguard",
+      "name": "nProtect GameGuard",
+      "processes": ["gameguard", "npggsvc", "nprotect"],
+      "folder_markers": ["gameguard", "nprotect"],
+      "executable_markers": ["gameguard", "nprotect"],
+      "warning": "nProtect GameGuard may block or flag third-party network relays or launch helpers. Enable Lower the Ping! for this game only if you accept the risk of anti-cheat action."
+    },
+    {
+      "id": "xigncode3",
+      "name": "XignCode3",
+      "processes": ["xigncode", "xigncode3", "xxd-0"],
+      "folder_markers": ["xigncode", "xigncode3"],
+      "executable_markers": ["xigncode", "xigncode3"],
+      "warning": "XignCode3 may block or flag third-party network relays or launch helpers. Enable Lower the Ping! for this game only if you accept the risk of anti-cheat action."
+    },
+    {
+      "id": "mhyprot",
+      "name": "mhyprot",
+      "processes": ["mhyprot", "mhyprot2", "mhyprot3"],
+      "folder_markers": ["mhyprot"],
+      "executable_markers": ["mhyprot"],
+      "warning": "mhyprot may block or flag third-party network relays or launch helpers. Enable Lower the Ping! for this game only if you accept the risk of anti-cheat action."
+    }
+  ]
+}

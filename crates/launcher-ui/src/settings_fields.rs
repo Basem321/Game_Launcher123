@@ -11,7 +11,7 @@ use crate::launcher_settings::{normalize_display_mode, LauncherSettings};
 use serde_json::Value;
 use std::path::Path;
 
-const SETTINGS_FIELDS: [&str; 15] = [
+const SETTINGS_FIELDS: [&str; 14] = [
     "soundsEnabled",
     "soundVolume",
     "muted",
@@ -25,7 +25,6 @@ const SETTINGS_FIELDS: [&str; 15] = [
     "slideArtwork",
     "gameGuardEnabled",
     "lowerPingEnabled",
-    "mediaProxyUrl",
     "displayMode",
 ];
 
@@ -62,7 +61,6 @@ fn settings_storage_key(field: &str) -> Result<&'static str, String> {
         "slideArtwork" => Ok("SlideArtwork"),
         "gameGuardEnabled" => Ok("GameGuardEnabled"),
         "lowerPingEnabled" => Ok("LowerPingEnabled"),
-        "mediaProxyUrl" => Ok("MediaProxyUrl"),
         "displayMode" => Ok("DisplayMode"),
         _ => Err(format!("unknown settings field: {field}")),
     }
@@ -83,7 +81,6 @@ fn settings_field_value(settings: &LauncherSettings, field: &str) -> Result<Valu
         "slideArtwork" => Value::Bool(settings.slide_artwork),
         "gameGuardEnabled" => Value::Bool(settings.game_guard_enabled),
         "lowerPingEnabled" => Value::Bool(settings.lower_ping_enabled),
-        "mediaProxyUrl" => Value::String(settings.media_proxy_url.trim().to_owned()),
         "displayMode" => Value::String(normalize_display_mode(&settings.display_mode)),
         _ => return Err(format!("unknown settings field: {field}")),
     };

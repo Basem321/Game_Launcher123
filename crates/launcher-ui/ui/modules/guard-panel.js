@@ -2,7 +2,7 @@ import { displayedDetailsGame, invoke, sfx, state } from "./state.js";
 import { escapeHtml } from "./theme.js";
 import { cycleCollection, goBackWheel, openTimeline, openWrapped, setPage } from "./navigation.js";
 import { applyAutoCollection } from "./collections.js";
-import { setIcon } from "./icons.js"; import { refreshNetworkPathPanel } from "./network-path-panel.js";
+import { setIcon } from "./icons.js"; import { refreshNetworkPathPanel } from "./network-path-panel.js"; import { syncPrimaryNav } from "./primary-navigation.js";
 const setSummaryState = (icon, tone) => { const b = document.getElementById("panelSummaryBox"); if (b) b.dataset.tone = tone; setIcon(document.getElementById("panelSummaryIcon"), icon); };
 // One notification per suspension action id, per UI run.
 const notifiedSuspensions = new Set();
@@ -13,7 +13,6 @@ function guardErrorSound() {
   lastGuardErrorAt = now;
   sfx("guard_error");
 }
-
 document.addEventListener("click", async (event) => {
   const restore = event.target.closest("[data-guard-restore]");
   const protect = event.target.closest("[data-guard-protect]");
@@ -32,7 +31,6 @@ document.addEventListener("click", async (event) => {
   }
   await refreshGuardPanel();
 });
-
 // Manual start hint: selected game's exe basename (service adopts its
 // PID if running) or a synthetic manual hint like the tray toggle.
 function guardStartHint() {
@@ -81,7 +79,7 @@ export async function openTab(tab) { if (state.spinInProgress) return;
   // Every top-level and Guard nav click plays the one-shot click sound
   // (never a loop), including re-clicking the already active section.
   sfx("button_click");
-  document.querySelectorAll(".nav-tab").forEach((button) => {
+  document.querySelectorAll(".advanced-nav .nav-tab").forEach((button) => {
     const active = tab === "launcher" ? button.dataset.tab === "launcher" : isNet ? button.dataset.tab === "netpath" : button.dataset.tab === "guard";
     button.classList.toggle("active", active);
     // BUG-124: plain nav buttons use aria-current, not tab semantics.
@@ -195,7 +193,6 @@ export async function refreshGuardPanel(tab = state.currentTab) {
     if (interactive) structured.innerHTML = `<p class="guard-warn">${escapeHtml(out.textContent)}</p>`;
   }
 }
-
 function renderGuardStatusHtml(s) {
   const list = (title, items) => items?.length
     ? `<h4>${escapeHtml(title)}</h4><ul>${items.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>` : "";
@@ -206,7 +203,6 @@ function renderGuardStatusHtml(s) {
     <div><strong>Rollback Pending:</strong> ${s.rollback_pending ? "Yes (use guard-cli recover)" : "No"}</div>
   </div>${renderAdaptiveHtml(s.adaptive)}${list("Applied Changes", s.changes)}${list("Warnings", s.warnings)}`;
 }
-
 const ms = (value) => (value == null ? "—" : `${Number(value).toFixed(0)} ms`);
 
 function renderAdaptiveHtml(a) {
@@ -257,22 +253,22 @@ function renderGuardTelemetryHtml(m) {
 // Launcher pill always returns to the base hub wheel; action pills own
 // .active while their wheel is showing.
 function markActiveNav(predicate) {
-  document.querySelectorAll(".nav-tab").forEach((b) => { const on = predicate(b); b.classList.toggle("active", on); if (b.dataset.tab) { if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); } });
+  document.querySelectorAll(".advanced-nav .nav-tab").forEach((b) => { const on = predicate(b); b.classList.toggle("active", on); if (b.dataset.tab) { if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); } });
 }
 export function returnToBaseWheel() {
   while (state.wheelHistory.length && goBackWheel()) { /* unwind to hub */ }
   if (state.autoCollections.length > 1 && state.collectionCursor !== 0) applyAutoCollection(0, setPage);
 }
-export function syncNavAfterBack() { if (!state.wheelHistory.length) markActiveNav((b) => b.dataset.tab === "launcher"); }
+export function syncNavAfterBack() { syncPrimaryNav(); if (!state.wheelHistory.length) markActiveNav((b) => b.dataset.tab === "launcher"); }
 
 document.querySelectorAll("[data-guard-section]").forEach((button) => button.addEventListener("click", () => openTab(button.dataset.guardSection)));
-document.querySelectorAll(".nav-tab").forEach((button) => button.addEventListener("click", () => {
+document.querySelectorAll(".advanced-nav .nav-tab").forEach((button) => button.addEventListener("click", () => {
   if (button.dataset.navAction) return;
   // No press click here: the panel transition sound in openTab is the feedback.
   if (button.dataset.tab === "launcher") returnToBaseWheel();
   openTab(button.dataset.tab);
 }));
-document.querySelectorAll("[data-nav-action]").forEach((button) => button.addEventListener("click", () => {
+document.querySelectorAll(".advanced-nav [data-nav-action]").forEach((button) => button.addEventListener("click", () => {
   // No press click either: the destination wheel's own sound is the feedback.
   if (state.spinInProgress) return;
   const action = button.dataset.navAction; markActiveNav((b) => b.dataset.navAction === action);
@@ -285,7 +281,7 @@ document.querySelectorAll("[data-nav-action]").forEach((button) => button.addEve
 let lastHoverEl = null;
 document.addEventListener("pointerover", (event) => {
   const menuBtn = event.target.closest?.(".item-menu button");
-  const el = menuBtn || event.target.closest?.(".nav-tab, .guard-subtab, .guard-pill, .sec-btn, .play-btn, .surprise-btn, .win-btn, .lower-ping-toggle");
+  const el = menuBtn || event.target.closest?.(".advanced-nav .nav-tab, .guard-subtab, .guard-pill, .sec-btn, .play-btn, .surprise-btn, .win-btn, .lower-ping-toggle, .primary-nav-link");
   if (el === lastHoverEl) return;
   lastHoverEl = el;
   if (el) sfx(menuBtn ? "menu_item_hover" : "button_hover");

@@ -44,19 +44,14 @@ fn launcher_settings_round_trip_unknown_fields_without_overwriting_them() {
 }
 
 #[test]
-fn media_proxy_matches_http_scheme_validation() {
-    let mut settings = LauncherSettings::default();
-    for value in [
-        "ftp://proxy.example",
-        "file:///tmp/proxy",
-        "http:/proxy",
-        "http://",
-    ] {
-        settings.media_proxy_url = value.into();
-        assert!(!settings.has_media_proxy(), "accepted {value}");
-    }
-    for value in ["http://proxy.example", "https://proxy.example/path"] {
-        settings.media_proxy_url = value.into();
-        assert!(settings.has_media_proxy(), "rejected {value}");
-    }
+fn legacy_media_proxy_keys_are_tolerated_and_round_trip_via_extra() {
+    let raw =
+        r#"{"SoundVolume":0.5,"LegacyProxyUrl":"https://legacy.example","HasLegacyProxy":true}"#;
+    let settings: LauncherSettings = serde_json::from_str(raw).unwrap();
+    assert_eq!(settings.sound_volume, 0.5);
+    let written = serde_json::to_value(settings).unwrap();
+    assert_eq!(written["LegacyProxyUrl"], "https://legacy.example");
+    assert_eq!(written["HasLegacyProxy"], true);
+    assert!(written.get("media_proxy_url").is_none());
+    assert_eq!(written.as_object().unwrap().len(), 15 + 2);
 }
