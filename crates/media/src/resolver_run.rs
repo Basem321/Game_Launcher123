@@ -11,6 +11,9 @@ impl<'a> MediaResolver<'a> {
         self.cache.remove(cache_key);
         self.failures.clear_for_game(unique_id);
         let _ = save_media_cache(&self.paths.cache_file, &self.cache);
+        if self.resolved_ids.remove(cache_key) {
+            let _ = self.resolved_ids.save(&self.paths.resolved_ids_file);
+        }
         let uid = unique_id.to_owned();
         let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
             cache.clear_for_game(&uid);
@@ -32,6 +35,9 @@ impl<'a> MediaResolver<'a> {
         self.failures.clear_for_game(unique_id);
         let _ = save_overrides(&self.paths.overrides_file, &self.overrides);
         let _ = save_media_cache(&self.paths.cache_file, &self.cache);
+        if self.resolved_ids.remove(cache_key) {
+            let _ = self.resolved_ids.save(&self.paths.resolved_ids_file);
+        }
         let uid = unique_id.to_owned();
         let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
             cache.clear_for_game(&uid);

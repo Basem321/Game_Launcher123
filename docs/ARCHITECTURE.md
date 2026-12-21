@@ -5,7 +5,11 @@ Rust workspace (the former C#/.NET implementation is preserved only in the
 compatible — see `docs/DECISIONS.md` and the schema invariants below).
 
 The build is 100% local and $0 cost (`D-LOCAL-ONLY`): no VPS, remote relay
-server, kernel/TUN driver, hosted media proxy, or paid certificate exists.
+server, kernel/TUN driver, or paid certificate exists. The only hosted
+component is the optional free-plan Cloudflare media metadata Worker in
+`proxy/` (`D15`, [`docs/PROXY.md`](PROXY.md)), which holds the IGDB and
+SteamGridDB keys so the launcher ships none; the app works keyless when it is
+off or unreachable.
 
 ## 1. Crate layer hierarchy
 
@@ -31,9 +35,14 @@ flowchart TD
 - **`radial-discovery`**: read-only game providers (Steam, Epic, GOG, Xbox, EA,
   Ubisoft, Battle.net, Registry, FolderScan, Manual) + source-priority dedup.
   Depends on core; Windows helpers are read-only (registry reads, `IShellLinkW`).
-- **`radial-media`**: artwork/metadata resolution (Steam → optional IGDB →
-  optional SteamGridDB → Wikipedia → Local fallback), caches with TTLs, failure
-  cache. Blocking `ureq` transport; no UI types exposed; no hosted proxy.
+- **`radial-media`**: artwork/metadata resolution. Online media service
+  (IGDB via Worker → SteamGridDB via Worker, `online.rs`, `worker_client.rs`,
+  `worker_parse*.rs`, `sources/worker*.rs`) → keyless Steam → per-field
+  best-image selection (`artwork_select.rs`) → Wikipedia when still no image
+  → Local fallback; caches with TTLs, permanent resolved ids
+  (`resolved_ids.rs` → `media_ids.json`), failure cache. Blocking `ureq`
+  transport (`transport.rs`); no UI types exposed; no provider secret in the
+  client (Worker-only).
 - **`radial-ipc`**: length-framed JSON over `\\.\pipe\RadialGuard`,
   `RadialGuardAgent`, `RadialGuardEvents` with SDDL DACLs. Clients never pass
   PIDs, paths, or commands to the service.
@@ -92,10 +101,13 @@ flowchart TD
         ↓
 [DetectedGame] → [library.json cache (schema v2) in %APPDATA%\RadialLauncher]
         ↓
-[media: MediaResolver pipeline] → [Cache\cache.json, cache_failures.json,
-                                    overrides.json, steam_resolution_cache.json]
+[media: MediaResolver pipeline: IGDB/SGDB via Worker → Steam keyless →
+ Wikipedia → Local] → [Cache\cache.json, cache_failures.json, overrides.json,
+ steam_resolution_cache.json, media_ids.json, install_id.txt]
         ↓
 [launcher-ui: wheel render + hero.html via updateHero/stopVideo contract]
+        ↓
+[optional proxy/ Cloudflare Worker: D1 cache, KV token, SQLite DO gates]
 ```
 
 ## 3. "Where do I add X?" quick reference
@@ -118,15 +130,19 @@ flowchart TD
    `%APPDATA%\RadialLauncher\` (`library.json` v2, `settings.json`,
    `overrides.json`, `cache_failures.json`, `Cache\cache.json`,
    `steam_resolution_cache.json`, `pins.json`, `hidden.json`,
-   `launch_history.json`, `accent_cache.json`, `features.json`) and
+   `launch_history.json`, `accent_cache.json`, `features.json`,
+   `media_ids.json`, `install_id.txt`) and
    `Documents\Game Groups\_playtime.json` / `_launches.json` never change
    shape; new settings go in new files. `settings.json` adds `LowerPingEnabled`
-   (bool, default false; missing/legacy files load false) while preserving
-   unknown keys and `GameGuardEnabled`; IPC/UI expose `lowerPingEnabled` in
-   camelCase. Removed keys from earlier versions (`lower_ping_remote`,
-   `lower_ping_steering`, legacy media-proxy fields, etc.) are ignored on load
-   and preserved untouched on field-scoped writes. Secrets in `settings.json` stay
-   DPAPI-wrapped (`dpapi:v1:` prefix, bare base64 still readable). Legacy
+   (bool, default false; missing/legacy files load false), `OnlineMediaEnabled`
+   (bool, default true) and optional `MediaProxyUrl` (public Worker URL)
+   while preserving unknown keys and `GameGuardEnabled`; IPC/UI expose
+   `lowerPingEnabled` / `onlineMediaEnabled` in camelCase. Removed keys from
+   earlier versions (`lower_ping_remote`, `lower_ping_steering`, legacy
+   media-proxy fields, etc.) are ignored on load and preserved untouched on
+   field-scoped writes. Legacy `keys.json`/DPAPI credential fields stay
+   readable only for the hidden developer own-key path
+   (`RADIAL_MEDIA_DEV_OWN_KEYS=1`), never written by the UI. Legacy
    `network_path*.json` files are presence-checked only and never parsed,
    written, or deleted.
 2. **Hero message contract**: `window.updateHero(...)`, `window.stopVideo()`,
@@ -134,16 +150,22 @@ flowchart TD
    frame stay identical.
 3. **No heavy frameworks**: no DI containers; `guard-service` uses no async
    runtime; UI is framework-free static JS.
-4. **Secret privacy**: keys only in gitignored `crates/media/src/Secrets.rs`,
-   env vars, or DPAPI settings — never logged or committed. There is no hosted
-   proxy and no compile-time key is required (`docs/SECRETS.md`).
+4. **Secret privacy**: provider keys live only as Worker secrets
+   (`wrangler secret put`), never in the client binary, UI, logs, or commits.
+   `crates/media/src/Secrets.rs` stays untracked and empty; the legacy
+   direct-key path is developer-only behind `RADIAL_MEDIA_DEV_OWN_KEYS=1`.
+   `RADIAL_DISTRIBUTION=1` builds run `tools/check-distribution-secrets.ps1`
+   and `tools/check-committed-secrets.mjs` (`docs/SECRETS.md`,
+   `docs/PROXY.md`).
 5. **Guard safety**: deny list always wins; `journal.json` fsynced before any
    OS mutation; rollback LIFO; the game/anti-cheat process is never opened,
    suspended, throttled, or killed.
 6. **Local-only safety**: user-mode only — no kernel or TUN/TAP driver,
    WinDivert, Npcap, WFP callouts, DLL injection, API hooking, game-memory access,
    game-process handles, default-route/DNS/firewall/adapter changes, VPS/remote
-   relay, hosted proxy, or traffic simulation. Network Path commands are
+   relay, hosted traffic proxy, or traffic simulation. The optional
+   free-plan media metadata Worker (`proxy/`) is not a traffic proxy: it only
+   answers metadata/art requests and never carries game traffic. Network Path commands are
    read-only diagnostics (adapters, warnings, `probeStatus: not_run`). Game
    launch records and Guard policy are never modified. Post-launch auto-run
    only sends `GameStarted` when `game_guard_enabled` is on. The Lower the

@@ -59,7 +59,7 @@ pub(crate) fn health_json_in(data_dir: &Path) -> Value {
             })
         })
         .unwrap_or(0);
-    let credentials = crate::media_commands::media_credentials::load_media_credentials();
+    let online = crate::media_online::load_online_config_readonly_in(data_dir);
     let retries = hero_retries(&hero);
     let backoff_active = retries
         .iter()
@@ -80,9 +80,10 @@ pub(crate) fn health_json_in(data_dir: &Path) -> Value {
         "heroRetries": retries,
         "heroBackoffActive": backoff_active,
         "providers": {
-            "igdbConfigured": !credentials.igdb_client_id.trim().is_empty()
-                && !credentials.igdb_client_secret.trim().is_empty(),
-            "steamGridDbConfigured": !credentials.steam_grid_db_api_key.trim().is_empty(),
+            "onlineMediaEnabled": online.enabled,
+            "onlineMediaConfigured": !online.worker_url.is_empty(),
+            "igdbViaOnlineService": online.worker_active(),
+            "steamGridDbViaOnlineService": online.worker_active(),
         },
         "wideLadder": [
             "library_hero.jpg",
@@ -98,7 +99,7 @@ pub(crate) fn health_json_in(data_dir: &Path) -> Value {
             "notFoundLongCache": "24h",
             "rateLimitedOrNetworkLongCache": false
         },
-        "note": "Read-only media health summary. Provider fields are booleans; no keys, tokens, or secret-bearing URLs are included."
+        "note": "Read-only media health summary. Provider fields are booleans; no keys, tokens, install ids, or secret-bearing URLs are included."
     })
 }
 

@@ -1,8 +1,18 @@
 # Builds the Rust workspace (Release) and stages dist\Setup.exe sources.
 # If Inno Setup 6 (ISCC.exe) is available, also compiles dist\Setup.exe;
 # otherwise it warns loudly and leaves the staged binaries in dist\stage.
+# -MediaProxyUrl (or RADIAL_MEDIA_PROXY_URL) bakes the public media Worker
+# URL into release builds; it is not a secret and may be empty.
+param(
+    [string]$MediaProxyUrl = $env:RADIAL_MEDIA_PROXY_URL
+)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+
+if (-not [string]::IsNullOrWhiteSpace($MediaProxyUrl)) {
+    $env:RADIAL_MEDIA_PROXY_URL = $MediaProxyUrl.Trim()
+    Write-Host "Baking public media Worker URL into the release build (not a secret)." -ForegroundColor DarkGray
+}
 
 # Public distribution builds must not embed developer API keys. With
 # RADIAL_DISTRIBUTION=1 the build fails if compile-time key defaults are
@@ -11,6 +21,10 @@ if ($env:RADIAL_DISTRIBUTION -eq '1') {
     & (Join-Path $root 'tools\check-distribution-secrets.ps1')
     if ($LASTEXITCODE -ne 0) {
         throw "Distribution secrets check failed; refusing to build a distribution artifact with embedded API keys."
+    }
+    node (Join-Path $root 'tools\check-committed-secrets.mjs')
+    if ($LASTEXITCODE -ne 0) {
+        throw "Committed key-like secret detected; refusing to build a distribution artifact."
     }
 }
 

@@ -1,9 +1,16 @@
+pub mod artwork_select;
 pub mod cache;
 pub mod failure_cache;
 pub mod models;
+pub mod online;
+pub mod resolved_ids;
 pub mod resolver;
 pub mod sources;
 pub mod time;
+pub mod transport;
+pub mod worker_client;
+pub mod worker_parse;
+pub(crate) mod worker_parse_sgdb;
 
 #[cfg(test)]
 mod api_client_resolver_tests;
@@ -31,6 +38,8 @@ pub fn default_credentials() -> MediaCredentials {
 /// DPAPI-encrypted user settings (which the launcher applies afterwards and
 /// which always win): `RADIAL_IGDB_CLIENT_ID`, `RADIAL_IGDB_CLIENT_SECRET`,
 /// `RADIAL_STEAMGRIDDB_API_KEY`. Empty values never clear a credential.
+/// These are a developer-only own-key path; normal builds use the online
+/// media service and ship with no keys.
 fn apply_env_overrides(
     credentials: &mut MediaCredentials,
     lookup: impl Fn(&str) -> Option<String>,

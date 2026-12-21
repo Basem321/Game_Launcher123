@@ -12,13 +12,14 @@ fn valid_media_url(url: &str) -> bool {
         || lower.starts_with("data:image/")
 }
 
+/// Merge `src` into `dst`: metadata prefers the first source (IGDB first),
+/// while portrait/wide image candidates accumulate from every source so
+/// `artwork_select::select_best_artwork` can pick per field by resolution.
 pub(super) fn merge_into(dst: &mut MediaResult, src: MediaResult) {
     let src_has_image = src.has_image();
     let src_has_video = src.has_video();
     let first_source = dst.source.is_empty();
-    if !first_source {
-        // keep existing source attribution
-    } else {
+    if first_source {
         dst.source = src.source.clone();
     }
     // BUG-080: the first source's canonical title wins over the raw
@@ -32,6 +33,12 @@ pub(super) fn merge_into(dst: &mut MediaResult, src: MediaResult) {
     if dst.igdb_game_id.is_empty() {
         dst.igdb_game_id = src.igdb_game_id;
     }
+    if dst.igdb_url.is_empty()
+        && src.igdb_url.starts_with("https://")
+        && valid_media_url(&src.igdb_url)
+    {
+        dst.igdb_url = src.igdb_url;
+    }
     if dst.steam_grid_db_game_id.is_empty() {
         dst.steam_grid_db_game_id = src.steam_grid_db_game_id;
     }
@@ -41,6 +48,9 @@ pub(super) fn merge_into(dst: &mut MediaResult, src: MediaResult) {
     if dst.description.is_empty() {
         dst.description = src.description;
     }
+    if dst.cover_url.is_empty() && valid_media_url(&src.cover_url) {
+        dst.cover_url = src.cover_url.clone();
+    }
     if !dst.has_image() && src_has_image {
         if valid_media_url(&src.hero_url) {
             dst.hero_url = src.hero_url;
@@ -48,16 +58,20 @@ pub(super) fn merge_into(dst: &mut MediaResult, src: MediaResult) {
         if valid_media_url(&src.poster_url) {
             dst.poster_url = src.poster_url;
         }
-        if valid_media_url(&src.cover_url) {
-            dst.cover_url = src.cover_url;
-        }
-        dst.image_source = src.image_source;
-        dst.background_candidates = src
-            .background_candidates
-            .into_iter()
-            .filter(|c| valid_media_url(&c.url))
-            .collect();
     }
+    if dst.image_source.is_empty() && src_has_image {
+        dst.image_source = src.image_source;
+    }
+    dst.background_candidates.extend(
+        src.background_candidates
+            .into_iter()
+            .filter(|c| valid_media_url(&c.url)),
+    );
+    dst.portrait_candidates.extend(
+        src.portrait_candidates
+            .into_iter()
+            .filter(|c| valid_media_url(&c.url)),
+    );
     if dst.logo_url.is_empty() && valid_media_url(&src.logo_url) {
         dst.logo_url = src.logo_url;
     }
@@ -88,5 +102,14 @@ pub(super) fn merge_into(dst: &mut MediaResult, src: MediaResult) {
                 dst.video_source = src.video_source;
             }
         }
+    }
+    if dst.igdb_lookup_result.is_empty() {
+        dst.igdb_lookup_result = src.igdb_lookup_result;
+    }
+    if dst.steam_lookup_result.is_empty() {
+        dst.steam_lookup_result = src.steam_lookup_result;
+    }
+    if dst.steam_grid_db_lookup_result.is_empty() {
+        dst.steam_grid_db_lookup_result = src.steam_grid_db_lookup_result;
     }
 }

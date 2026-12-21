@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Shared fixtures for media pipeline integration tests.
 
 use radial_media::models::{HttpResponse, HttpTransport};
@@ -121,3 +122,5 @@ pub fn test_dir(name: &str) -> PathBuf {
         .join("../../artifacts/test-data/rust-media")
         .join(name)
 }
+
+pub mod online;

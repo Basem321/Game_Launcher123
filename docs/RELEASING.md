@@ -3,7 +3,10 @@
 Releases are produced by `.github/workflows/release.yml` on version tags
 (`v*`) or by manually dispatching the workflow with an existing tag. Releases
 are **free local builds**: there is no paid code-signing certificate, no VPS,
-no hosted proxy, and no paid service.
+no hosted traffic proxy, and no paid service. The optional media metadata
+Worker (`proxy/`, `docs/PROXY.md`) runs on the Cloudflare free plan; its public
+URL can be baked with `build.ps1 -MediaProxyUrl <url>` and the build works
+keyless without it.
 
 ## Versioning
 
@@ -32,8 +35,10 @@ if `dist\Setup.exe` is absent. No DLL or helper binary is downloaded or staged.
 1. Checks out the tagged commit and runs the same format, clippy, and
    release-test gates as CI.
 2. Installs Inno Setup 6 and runs `build.ps1` with `RADIAL_DISTRIBUTION=1`,
-   which first runs `tools/check-distribution-secrets.ps1` and fails the
-   build if developer API keys are embedded in `crates/media/src/Secrets.rs`.
+   which first runs `tools/check-distribution-secrets.ps1` (fails if
+   developer API keys are embedded in `crates/media/src/Secrets.rs`) and
+   `tools/check-committed-secrets.mjs` (fails if a key-like string is
+   committed anywhere in the repository).
 3. Verifies every required artifact exists (`Setup.exe`, `launcher-ui.exe`,
    `guard-service.exe`, `guard-cli.exe`, `guard-agent.exe`).
 4. Writes `dist\SHA256SUMS.txt` containing the lowercase SHA-256 of

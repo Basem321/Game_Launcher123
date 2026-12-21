@@ -18,7 +18,7 @@ export const state = {
   playHistory: {},
   firstSeen: {},
   importedPlaytime: {},
-  mediaCredentialStatus: { igdbCredentialsConfigured: false, steamGridDbKeyConfigured: false },
+  mediaServiceStatus: { onlineEnabled: true, workerConfigured: false, workerHost: "", installIdTail: "", circuitOpen: false },
   pinnedIds: [],
   features: {},
   prefs: {},

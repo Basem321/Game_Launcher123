@@ -69,7 +69,7 @@ pub(crate) fn resolve_igdb_with_endpoints(
     if let Some(id) = override_id.map(str::trim).filter(|s| !s.is_empty()) {
         if let Ok(num_id) = id.parse::<u64>() {
             let query = format!(
-                "fields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id;\nwhere id = {num_id};"
+                "fields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id,url;\nwhere id = {num_id};"
             );
             // BUG-062: the override path gets the same 401-refresh
             // treatment as the candidate path.
@@ -102,7 +102,7 @@ pub(crate) fn resolve_igdb_with_endpoints(
         }
         let escaped = escape_igdb_query(&clean);
         let query = format!(
-            "search \"{escaped}\";\nfields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id;\nwhere version_parent = null;\nlimit 5;"
+            "search \"{escaped}\";\nfields name,summary,genres.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id,url;\nwhere version_parent = null;\nlimit 5;"
         );
         let resp = match post_games_with_refresh(
             state, &query, creds, &mut token, clock, sleep_fn, transport, endpoints,

@@ -133,13 +133,16 @@ fn persist_remote_bytes(
 ) -> Option<String> {
     let (original, _ext) = super::cache::store_original(dir, stem, bytes)?;
     let file_name = original.file_name()?.to_str()?;
-    super::cache::write_sidecar(
+    let (width, height) = crate::artwork_dims::image_dimensions(bytes).unwrap_or((0, 0));
+    super::cache::write_sidecar_sized(
         dir,
         stem,
         match_key,
         source_label,
         &redacted_url(url),
         file_name,
+        width,
+        height,
     )?;
     Some(super::card_artwork_path(dir, stem, &original))
 }
@@ -197,6 +200,12 @@ pub(crate) fn prioritized_remote_attempts(
         }
         attempts.push(("Resolver", cover.to_owned()));
     }
+    for candidate in &media.portrait_candidates {
+        let url = candidate.url.trim();
+        if is_remote_candidate(url) && !attempts.iter().any(|(_, existing)| existing == url) {
+            attempts.push(("Resolver", url.to_owned()));
+        }
+    }
     for (_, url) in crate::artwork_ladder::steam_portrait_ladder(effective_app_id) {
         if !url.ends_with("/header.jpg") && !attempts.iter().any(|(_, e)| e == &url) {
             attempts.push(("Steam", url));
@@ -231,8 +240,8 @@ pub(super) fn resolve_card_artwork(
 ) -> Result<String, String> {
     let lock = super::cache::stem_lock(stem);
     let _association_guard = lock.lock().unwrap_or_else(|p| p.into_inner());
-    let (credentials, start_revision) = super::capture_credentials_snapshot();
-    let has_sgdb_key = !credentials.steam_grid_db_api_key.trim().is_empty();
+    let (_credentials, start_revision) = super::capture_credentials_snapshot();
+    let has_online_media = crate::media_online::load_online_config().worker_active();
 
     if let Some(local) = local_groups_art(name) {
         return Ok(super::card_artwork_path(dir, stem, &local));
@@ -252,35 +261,19 @@ pub(super) fn resolve_card_artwork(
     } else {
         media.app_id.trim()
     };
-    let can_upgrade_portrait = super::steam_capsule_url(effective_app_id).is_some() || has_sgdb_key;
+    let can_upgrade_portrait =
+        super::steam_capsule_url(effective_app_id).is_some() || has_online_media;
     if can_upgrade_portrait && super::cache::is_legacy_landscape_sidecar(dir, stem, &match_key) {
         super::cache::invalidate(dir, stem);
     }
     if let Some(derivative) = cached_derivative(dir, stem, &match_key) {
         return Ok(derivative);
     }
-    if super::fail_record_blocks_retry(dir, stem, start_revision, has_sgdb_key) {
+    if super::fail_record_blocks_retry(dir, stem, start_revision, has_online_media) {
         return Err("no verified artwork available (recently failed)".to_owned());
     }
 
-    let sgdb_grid = if has_sgdb_key {
-        media
-            .steam_grid_db_game_id
-            .trim()
-            .parse::<u64>()
-            .ok()
-            .and_then(|id| {
-                super::sgdb::sgdb_grid_url_for_id(id, &credentials.steam_grid_db_api_key)
-            })
-            .or_else(|| {
-                (!name.trim().is_empty())
-                    .then(|| super::sgdb::sgdb_grid_url(name, &credentials.steam_grid_db_api_key))
-                    .flatten()
-            })
-    } else {
-        None
-    };
-    for (source, url) in prioritized_remote_attempts(&media, effective_app_id, sgdb_grid) {
+    for (source, url) in prioritized_remote_attempts(&media, effective_app_id, None) {
         if let Some(found) =
             artwork_from_remote_candidate(dir, stem, &match_key, source, &url, &safe_download_image)
         {
@@ -289,7 +282,7 @@ pub(super) fn resolve_card_artwork(
         }
     }
 
-    super::write_fail_record_guarded(dir, stem, has_sgdb_key, start_revision);
+    super::write_fail_record_guarded(dir, stem, has_online_media, start_revision);
     Err("no verified artwork available".to_owned())
 }
 

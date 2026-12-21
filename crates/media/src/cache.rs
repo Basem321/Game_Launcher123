@@ -29,6 +29,7 @@ pub struct MediaPaths {
     pub failure_cache_file: PathBuf,
     pub overrides_file: PathBuf,
     pub resolution_cache_file: PathBuf,
+    pub resolved_ids_file: PathBuf,
     pub log_file: PathBuf,
 }
 
@@ -43,6 +44,7 @@ impl MediaPaths {
             failure_cache_file: data_dir.join("cache_failures.json"),
             overrides_file: data_dir.join("overrides.json"),
             resolution_cache_file: data_dir.join("steam_resolution_cache.json"),
+            resolved_ids_file: data_dir.join("media_ids.json"),
             log_file: data_dir.join("logs").join("media_lookup.log"),
             data_dir,
         }

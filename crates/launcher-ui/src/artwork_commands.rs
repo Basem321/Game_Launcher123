@@ -27,17 +27,6 @@ pub(crate) use cache::{
     override_match_key_in as override_artwork_match_in, stem_lock as artwork_stem_lock,
 };
 
-pub(super) fn agent() -> &'static ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .timeout_connect(std::time::Duration::from_secs(5))
-            .timeout_read(std::time::Duration::from_secs(15))
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-    })
-}
-
 /// Steam vertical capsule URL for a usable AppID, else None.
 /// AppID 480 (Spacewar) is rejected numerically so "0480" cannot slip.
 pub(crate) fn steam_capsule_url(app_id: &str) -> Option<String> {

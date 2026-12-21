@@ -1,6 +1,6 @@
 ﻿# Codebase Map (CODEMAP)
 
-Generated on: 2026-12-21 09:58:53 (Rust source: 308)
+Generated on: 2026-12-21 14:52:16 (Rust source: 324)
 
 | File | Lines | Purpose | Key Public APIs |
 | :--- | :---: | :--- | :--- |
@@ -181,16 +181,17 @@ Generated on: 2026-12-21 09:58:53 (Rust source: 308)
 | `crates/ipc/src/wire_tests.rs` | 244 | wire_tests | `-` |
 | `crates/launcher-ui/src/agent_bridge.rs` | 298 | agent_bridge | `send_to_agent, SingleInstanceGuard, try_acquire` |
 | `crates/launcher-ui/src/agent_bridge_tests.rs` | 92 | agent_bridge_tests | `-` |
-| `crates/launcher-ui/src/artwork_cache.rs` | 262 | Authoritative card-artwork cache association (BUG-A). | `stem_lock, ArtworkSidecar, read_sidecar, is_legacy_landscape_sidecar, store_original` |
+| `crates/launcher-ui/src/artwork_cache.rs` | 283 | Authoritative card-artwork cache association (BUG-A). | `stem_lock, ArtworkSidecar, read_sidecar, is_legacy_landscape_sidecar, store_original` |
 | `crates/launcher-ui/src/artwork_cache_tests.rs` | 222 | Regression tests for the authoritative artwork association | `-` |
-| `crates/launcher-ui/src/artwork_commands.rs` | 163 | Cards-view artwork: verified portrait downloads cached under | `agent, steam_capsule_url, steam_header_url, image_extension, cache_stem` |
+| `crates/launcher-ui/src/artwork_commands.rs` | 152 | Cards-view artwork: verified portrait downloads cached under | `steam_capsule_url, steam_header_url, image_extension, cache_stem, artwork_dir` |
 | `crates/launcher-ui/src/artwork_commands_tests.rs` | 194 | artwork_commands_tests | `-` |
 | `crates/launcher-ui/src/artwork_dims.rs` | 123 | Pure image-dimension parsing for artwork validation (PNG, JPEG, GIF, | `image_dimensions, is_wide_dimensions` |
 | `crates/launcher-ui/src/artwork_dims_tests.rs` | 64 | artwork_dims_tests | `-` |
 | `crates/launcher-ui/src/artwork_download.rs` | 259 | Validated remote artwork downloads: HTTPS-only, host | `is_remote_candidate, validate_remote_image_url, RemoteResponse, ClassifiedResponse, ClassifiedFetch` |
 | `crates/launcher-ui/src/artwork_download_tests.rs` | 181 | Deterministic transport-mock tests for the single remote-image | `-` |
 | `crates/launcher-ui/src/artwork_failcache.rs` | 299 | Artwork negative-cache records, made atomic against credential | `fail_record_lock, ArtworkConfigGuard, lock_artwork_config, should_skip_retry, now_ms` |
-| `crates/launcher-ui/src/artwork_hero.rs` | 246 | Keyless wide hero artwork cache with backoff-aware retry. | `resolve_hero_artwork_with, get_hero_artwork` |
+| `crates/launcher-ui/src/artwork_hero.rs` | 256 | Keyless wide hero artwork cache with backoff-aware retry. | `resolve_hero_artwork_with, resolve_hero_artwork_with_candidates, get_hero_artwork` |
+| `crates/launcher-ui/src/artwork_hero_fetch.rs` | 52 | Network fetchers for wide hero artwork (Steam store media + throttled | `fetch_store_real, throttle_hero_fetch` |
 | `crates/launcher-ui/src/artwork_hero_tests.rs` | 228 | artwork_hero_tests | `-` |
 | `crates/launcher-ui/src/artwork_ladder.rs` | 182 | Keyless Steam artwork ladder (no API key, no scraping): | `StoreMedia, steam_cdn_url, steam_header_url, steam_logo_url, steam_portrait_ladder` |
 | `crates/launcher-ui/src/artwork_ladder_tests.rs` | 188 | artwork_ladder_tests | `-` |
@@ -200,9 +201,9 @@ Generated on: 2026-12-21 09:58:53 (Rust source: 308)
 | `crates/launcher-ui/src/artwork_queue.rs` | 174 | Pure pacing/retry policy for keyless artwork fetches. | `RetryKind, label, long_cache_allowed, from_status, backoff_ms` |
 | `crates/launcher-ui/src/artwork_queue_tests.rs` | 69 | artwork_queue_tests | `-` |
 | `crates/launcher-ui/src/artwork_race_tests.rs` | 178 | Deterministic artwork invalidation race tests at the | `-` |
-| `crates/launcher-ui/src/artwork_resolve.rs` | 298 | Unified card-artwork resolution: ONE backend pipeline for | `validated_local_file, ordered_resolver_candidates, thumb_from_local_candidates, artwork_from_remote_candidate, cached_derivative` |
+| `crates/launcher-ui/src/artwork_resolve.rs` | 291 | Unified card-artwork resolution: ONE backend pipeline for | `validated_local_file, ordered_resolver_candidates, thumb_from_local_candidates, artwork_from_remote_candidate, cached_derivative` |
 | `crates/launcher-ui/src/artwork_resolve_tests.rs` | 244 | artwork_resolve_tests | `-` |
-| `crates/launcher-ui/src/artwork_sgdb.rs` | 150 | SteamGridDB API v2 client for card artwork (extracted from | `select_grid_url, strict_title_key, unique_strict_match_id, sgdb_grid_url_for_id, sgdb_grid_url` |
+| `crates/launcher-ui/src/artwork_sgdb.rs` | 65 | Pure SteamGridDB artwork helpers (grid ranking + strict title identity). | `select_grid_url, strict_title_key, unique_strict_match_id` |
 | `crates/launcher-ui/src/artwork_thumb.rs` | 276 | Normalized card-artwork derivatives with strict resource limits. | `set_read_hook_for_test, ensure_card_thumbnail` |
 | `crates/launcher-ui/src/artwork_thumb_cache.rs` | 107 | On-disk derivative cache helpers: bounded source reads, exact | `thumb_base, read_source_bounded, existing_thumbnail, write_atomic` |
 | `crates/launcher-ui/src/artwork_thumb_safety_tests.rs` | 241 | Adversarial image-safety tests for the thumbnail pipeline: | `-` |
@@ -214,7 +215,7 @@ Generated on: 2026-12-21 09:58:53 (Rust source: 308)
 | `crates/launcher-ui/src/auto_update.rs` | 244 | Conservative auto-update: check-only by default behind `auto_update_check` | `AutoUpdateSettings, settings_path, load_settings, UpdateFetcher, HttpsFetcher` |
 | `crates/launcher-ui/src/auto_update_tests.rs` | 198 | auto_update_tests | `-` |
 | `crates/launcher-ui/src/auto_update_verify.rs` | 132 | Pure verification helpers for conservative auto-update: canonical manifest | `ManifestBody, canonical_bytes, parse_version, verify_manifest_bytes, verify_installer_sha256` |
-| `crates/launcher-ui/src/command_manifest.rs` | 101 | Canonical Tauri custom-command list (BUG-104, backend enforcement). | `allow_permission` |
+| `crates/launcher-ui/src/command_manifest.rs` | 100 | Canonical Tauri custom-command list (BUG-104, backend enforcement). | `allow_permission` |
 | `crates/launcher-ui/src/command_manifest_tests.rs` | 237 | BUG-104 regression tests: the Tauri backend ACL â€” not the | `-` |
 | `crates/launcher-ui/src/features.rs` | 239 | features | `FeaturesConfig, resolve_data_dir, default_path, lock_core_flags, load_from` |
 | `crates/launcher-ui/src/first_seen.rs` | 179 | First-seen registry for Cards View sorting. | `merge_first_seen, get_first_seen, record_first_seen` |
@@ -226,7 +227,7 @@ Generated on: 2026-12-21 09:58:53 (Rust source: 308)
 | `crates/launcher-ui/src/launch_helpers.rs` | 101 | Post-launch safe helper for the Game Guard `GameStarted` notification. | `LaunchAutoRunPlan, plan_launch_auto_run, GuardGameStarted, guard_exe_basename, run_post_launch_helpers` |
 | `crates/launcher-ui/src/launch_helpers_tests.rs` | 129 | launch_helpers_tests | `-` |
 | `crates/launcher-ui/src/launch_target.rs` | 159 | Backend validation of launch-target shapes (BUG-087/088/104). | `is_shell_target, validate_shell_target, validate_file_target, explorer_exe_path` |
-| `crates/launcher-ui/src/launcher_settings.rs` | 156 | launcher_settings | `LauncherSettings, normalize_display_mode, sounds_audible, category_volume, load` |
+| `crates/launcher-ui/src/launcher_settings.rs` | 169 | launcher_settings | `LauncherSettings, normalize_display_mode, sounds_audible, category_volume, load` |
 | `crates/launcher-ui/src/launcher_settings_tests.rs` | 131 | launcher_settings_tests | `-` |
 | `crates/launcher-ui/src/legacy_theme.rs` | 165 | legacy_theme | `LegacyUiTheme, load, sound_path, sound_path_with_root, groups_root` |
 | `crates/launcher-ui/src/library_commands.rs` | 298 | library_commands | `trusted_launch, discover_games, get_cached_games, game_visible, discover_games_sync` |
@@ -254,24 +255,26 @@ Generated on: 2026-12-21 09:58:53 (Rust source: 308)
 | `crates/launcher-ui/src/lower_ping_cross_process_tests.rs` | 35 | Genuine separate-OS-process tests for the settings/features | `-` |
 | `crates/launcher-ui/src/lower_ping_file_concurrency_tests.rs` | 228 | lower_ping_file_concurrency_tests | `-` |
 | `crates/launcher-ui/src/main.rs` | 201 | main | `-` |
-| `crates/launcher-ui/src/media_commands.rs` | 289 | media_commands | `media_credentials, MediaCredentialStatus, SteamSearchHit, MediaSearchHit, MediaConnectionTest` |
-| `crates/launcher-ui/src/media_credentials.rs` | 221 | media_credentials | `dpapi_unprotect_failures, clear_legacy_keys, load_media_credentials` |
-| `crates/launcher-ui/src/media_dpapi.rs` | 136 | media_dpapi | `protect_dpapi, unprotect_dpapi` |
-| `crates/launcher-ui/src/media_health.rs` | 111 | Read-only media health summary (`--media-health`): counts cached artwork, | `health_json_in, health_json` |
-| `crates/launcher-ui/src/media_health_tests.rs` | 62 | media_health_tests | `-` |
+| `crates/launcher-ui/src/media_commands.rs` | 101 | media_commands | `media_credentials, SteamSearchHit, MediaSearchHit, get_cached_media, search_steam_matches` |
+| `crates/launcher-ui/src/media_credentials.rs` | 204 | media_credentials | `clear_legacy_keys, load_media_credentials` |
+| `crates/launcher-ui/src/media_dpapi.rs` | 142 | media_dpapi | `protect_dpapi, unprotect_dpapi` |
+| `crates/launcher-ui/src/media_health.rs` | 112 | Read-only media health summary (`--media-health`): counts cached artwork, | `health_json_in, health_json` |
+| `crates/launcher-ui/src/media_health_tests.rs` | 64 | media_health_tests | `-` |
 | `crates/launcher-ui/src/media_legacy_keys.rs` | 99 | Read-only parser for the legacy plaintext `keys.json` credential file. | `LegacyKeys, parse_legacy_keys` |
+| `crates/launcher-ui/src/media_online.rs` | 156 | Online media service configuration, per-install id and status commands. | `resolve_worker_url, load_online_config_readonly_in, load_online_config_in, load_online_config, reset_install_id_in` |
+| `crates/launcher-ui/src/media_online_tests.rs` | 98 | media_online_tests | `-` |
 | `crates/launcher-ui/src/media_override.rs` | 91 | Fix Match persistence + positive-artwork-association | `persist_override` |
-| `crates/launcher-ui/src/media_resolve.rs` | 236 | media_resolve | `set_media_credentials_sync, save_game_override_sync, resolve_card_media_sync, resolve_media_for_game, create_media_resolver` |
+| `crates/launcher-ui/src/media_resolve.rs` | 240 | media_resolve | `set_media_credentials_sync, save_game_override_sync, resolve_card_media_sync, resolve_media_for_game, create_media_resolver` |
 | `crates/launcher-ui/src/media_resolve_tests.rs` | 278 | Credential-save ordering tests (FIX 3): persistence first, | `-` |
-| `crates/launcher-ui/src/media_search.rs` | 188 | media_search | `search_steam_matches_sync, search_media_matches_sync, search_igdb_matches, search_sgdb_matches` |
+| `crates/launcher-ui/src/media_search.rs` | 118 | media_search | `search_steam_matches_sync, search_media_matches_sync` |
 | `crates/launcher-ui/src/network_path_commands.rs` | 94 | Read-only Tauri diagnostics for local network adapters. No command | `feature_enabled, run_blocking, status_payload, probe_status, diagnostics_payload` |
 | `crates/launcher-ui/src/network_path_commands_tests.rs` | 130 | network_path_commands_tests | `-` |
 | `crates/launcher-ui/src/p8_features.rs` | 183 | p8_features | `contrast_safe_accent, filter_games_by_query, ThemeOverride, load_theme_override, ExportBundle` |
 | `crates/launcher-ui/src/playtime.rs` | 242 | Background playtime tracker behind `features.playtime_lastplayed`. | `track_launched_game, process_matches_target, merge_playtime_file, merge_playtime_map` |
 | `crates/launcher-ui/src/self_test.rs` | 69 | `--self-test`: prints a single JSON document to stdout and exits. It never | `self_test_json` |
-| `crates/launcher-ui/src/settings_commands.rs` | 259 | settings_commands | `get_features_sync, set_features_sync, get_features, set_features, get_launcher_settings_sync` |
+| `crates/launcher-ui/src/settings_commands.rs` | 270 | settings_commands | `get_features_sync, set_features_sync, get_features, set_features, get_launcher_settings_sync` |
 | `crates/launcher-ui/src/settings_concurrency_tests.rs` | 192 | settings_concurrency_tests | `-` |
-| `crates/launcher-ui/src/settings_fields.rs` | 202 | Field-scoped persistence for `LauncherSettings` and `FeaturesConfig`. | `save_fields, save_all, save_lower_ping_enabled, save_fields_to, save_all_to` |
+| `crates/launcher-ui/src/settings_fields.rs` | 205 | Field-scoped persistence for `LauncherSettings` and `FeaturesConfig`. | `save_fields, save_all, save_lower_ping_enabled, save_fields_to, save_all_to` |
 | `crates/launcher-ui/src/settings_tx.rs` | 237 | Shared serialization boundary for `settings.json` and `features.json`. | `SettingsTransactionGuard, was_abandoned, lock_settings_transaction, lock_settings_transaction_at_dir, try_lock_settings_transaction` |
 | `crates/launcher-ui/src/shell_cli.rs` | 257 | Early-exit CLI flags mirroring the established CLI surface: | `handle_early_flags` |
 | `crates/launcher-ui/src/sound_commands.rs` | 161 | sound_commands | `play_sound, audio_loop_start, audio_loop_stop, audio_loop_fade_stop, audio_loop_speed` |
@@ -285,28 +288,41 @@ Generated on: 2026-12-21 09:58:53 (Rust source: 308)
 | `crates/media/src/api_client_resolver_tests.rs` | 80 | api_client_resolver_tests | `-` |
 | `crates/media/src/api_client_support.rs` | 158 | Test-only helpers for the real-Ureq provider integration tests. | `TestUreqTransport, with_timeout, CapturedReq, MockReply, spawn_mock_http` |
 | `crates/media/src/api_client_tests.rs` | 265 | api_client_tests | `-` |
-| `crates/media/src/cache.rs` | 237 | cache | `resolve_media_data_dir, MediaPaths, from_env, from_dir, load_media_cache` |
+| `crates/media/src/artwork_select.rs` | 297 | Per-field best-artwork selection across IGDB, SteamGridDB and Steam. | `is_wide_valid, is_portrait_valid, wide_rank, portrait_rank, select_best_artwork` |
+| `crates/media/src/cache.rs` | 239 | cache | `resolve_media_data_dir, MediaPaths, from_env, from_dir, load_media_cache` |
 | `crates/media/src/failure_cache.rs` | 299 | failure_cache | `MediaFailureKind, as_str, from_str, ttl_ms, FailureEntry` |
 | `crates/media/src/failure_cache_concurrency_tests.rs` | 294 | Deterministic transaction-overlap tests: blocking inside the | `-` |
 | `crates/media/src/failure_cache_lock_tests.rs` | 244 | Transaction lock-boundary proofs (FIX 4): production-path | `-` |
 | `crates/media/src/failure_cache_tests.rs` | 262 | failure_cache_tests | `-` |
-| `crates/media/src/lib.rs` | 83 | lib | `cache, failure_cache, models, resolver, sources` |
-| `crates/media/src/models.rs` | 261 | models | `GameMediaImageCandidate, SteamMediaAlternative, MediaResult, has_image, has_video` |
-| `crates/media/src/resolver.rs` | 255 | resolver | `MediaResolver, load, on_credentials_changed, resolve` |
-| `crates/media/src/resolver_merge.rs` | 92 | Field-wise merge used by the ordered media source pipeline. | `merge_into` |
-| `crates/media/src/resolver_run.rs` | 111 | resolver_run | `with_endpoints, on_rescan_game, on_fix_match, run_source` |
+| `crates/media/src/lib.rs` | 92 | lib | `artwork_select, cache, failure_cache, models, online` |
+| `crates/media/src/models.rs` | 189 | models | `GameMediaImageCandidate, SteamMediaAlternative, MediaResult, has_image, has_video` |
+| `crates/media/src/online.rs` | 182 | Online media service configuration (public Worker URL + install id). | `OnlineMediaConfig, worker_active, normalize_worker_url, valid_install_id, generate_install_id` |
+| `crates/media/src/resolved_ids.rs` | 114 | Permanently stored resolved provider ids per game, so later runs call | `ResolvedIdsEntry, ResolvedIds, load, save, get` |
+| `crates/media/src/resolver.rs` | 254 | resolver | `MediaResolver, load, on_credentials_changed, resolve` |
+| `crates/media/src/resolver_merge.rs` | 115 | Field-wise merge used by the ordered media source pipeline. | `merge_into` |
+| `crates/media/src/resolver_online.rs` | 190 | Online media service chain (IGDB first, SteamGridDB art second) plus the | `with_online, with_developer_keys, remember_resolved_ids, resolve_igdb_source, resolve_sgdb_source` |
+| `crates/media/src/resolver_run.rs` | 117 | resolver_run | `with_endpoints, on_rescan_game, on_fix_match, run_source` |
 | `crates/media/src/Secrets.example.rs` | 3 | Secrets.example | `-` |
 | `crates/media/src/Secrets.rs` | 3 | Secrets | `-` |
 | `crates/media/src/sources/endpoints.rs` | 47 | / Base URLs for external media providers. | `ProviderEndpoints, for_mock_base` |
 | `crates/media/src/sources/igdb.rs` | 221 | igdb | `resolve_igdb, resolve_igdb_with_endpoints, escape_igdb_query` |
-| `crates/media/src/sources/igdb_mapper.rs` | 114 | igdb_mapper | `map_igdb_game` |
+| `crates/media/src/sources/igdb_mapper.rs` | 144 | igdb_mapper | `map_igdb_game` |
 | `crates/media/src/sources/igdb_state.rs` | 169 | igdb_state | `IgdbClientState, invalidate_token, ensure_token, ensure_token_at, post_with_rate_limit` |
 | `crates/media/src/sources/local.rs` | 13 | local | `build_local_fallback` |
-| `crates/media/src/sources/mod.rs` | 96 | mod | `endpoints, igdb, local, sgdb, steam` |
+| `crates/media/src/sources/mod.rs` | 98 | mod | `endpoints, igdb, local, sgdb, steam` |
 | `crates/media/src/sources/sgdb.rs` | 216 | sgdb | `resolve_sgdb, resolve_sgdb_with_endpoints` |
-| `crates/media/src/sources/steam.rs` | 262 | steam | `resolve_steam, resolve_steam_with_endpoints` |
+| `crates/media/src/sources/steam.rs` | 293 | steam | `resolve_steam, resolve_steam_with_endpoints` |
 | `crates/media/src/sources/wikipedia.rs` | 104 | wikipedia | `resolve_wikipedia, resolve_wikipedia_with_endpoints` |
+| `crates/media/src/sources/worker.rs` | 297 | IGDB/SteamGridDB resolution through the media Worker (public URL + install id only). | `resolve_worker_igdb, resolve_worker_sgdb` |
+| `crates/media/src/sources/worker_search.rs` | 108 | Fix Match search helpers through the online media service Worker. | `WorkerSearchHit, search_igdb, search_sgdb` |
+| `crates/media/src/sources/worker_sgdb_tests.rs` | 111 | worker_sgdb_tests | `-` |
+| `crates/media/src/sources/worker_tests.rs` | 237 | worker_tests | `-` |
 | `crates/media/src/time.rs` | 160 | time | `Clock, SystemClock, FakeClock, new, advance_ms` |
+| `crates/media/src/transport.rs` | 134 | HTTP transport abstraction shared by the media providers. | `HttpResponse, HttpTransport, UreqTransport, map_ureq` |
+| `crates/media/src/worker_client.rs` | 290 | Worker HTTP client with short timeouts, jittered exponential backoff, | `WorkerErrorKind, WorkerError, is_skip, failure_kind, CircuitBreaker` |
+| `crates/media/src/worker_client_tests.rs` | 250 | worker_client_tests | `-` |
+| `crates/media/src/worker_parse.rs` | 238 | Normalization of media Worker JSON into bounded client models. | `WorkerCandidate, schema_ok, bounded_text, numeric_id, valid_igdb_image_id` |
+| `crates/media/src/worker_parse_sgdb.rs` | 128 | SteamGridDB Worker payload parsing (host allowlist + bounded candidates). | `allowed_sgdb_url, parse_sgdb_match, parse_sgdb_art` |
 | `crates/network-path/src/adapters/mod.rs` | 231 | Read-only Windows adapter discovery and change signatures. | `AdapterAddress, AdapterInfo, AdapterSnapshot, from_adapters, enumerate_adapters` |
 | `crates/network-path/src/adapters/windows.rs` | 155 | Windows IP Helper read-only adapter enumeration (`GetAdaptersAddresses`). | `enumerate` |
 | `crates/network-path/src/error.rs` | 29 | Structured, secret-free error for read-only adapter diagnostics. | `EngineError, new, Result` |

@@ -88,12 +88,9 @@ export function setBackdrop(value) {
   const apply = (candidate, probe) => {
     // Ignore stale loads: a newer hover/selection already superseded this one.
     if (request !== state.backdropRequest) return;
-    // Only genuinely wide artwork may become the backdrop; narrow/local
-    // covers fall back to the dark background instead of stretching wide.
-    if (probe.naturalHeight > 0 && probe.naturalWidth / probe.naturalHeight < 1.3) {
-      fail();
-      return;
-    }
+    // Only genuinely wide, high-resolution artwork may become the backdrop
+    // (460x215 Steam headers fall back to the designed background).
+    if (probe.naturalWidth < 1280 || probe.naturalHeight <= 0 || probe.naturalWidth / probe.naturalHeight < 1.3) { fail(); return; }
     const front = state.activeBackdrop === "A" ? layerA : layerB;
     const next = state.activeBackdrop === "A" ? "B" : "A";
     const nextElement = next === "A" ? layerA : layerB;
@@ -111,8 +108,7 @@ export function setBackdrop(value) {
     probe.onload = () => apply(candidates[index], probe);
     probe.onerror = () => {
       if (request !== state.backdropRequest) return;
-      if (index + 1 < candidates.length) tryCandidate(index + 1);
-      else fail();
+      if (index + 1 < candidates.length) tryCandidate(index + 1); else fail();
     };
     probe.src = candidates[index];
   };
@@ -234,6 +230,10 @@ export function updateHero(game, media) {
     videoType: media.VideoType || "",
     videoIds: media.VideoIds || [],
     source: media.Source || "",
+    igdbUrl: media.IgdbUrl || "",
+    igdbGameId: media.IgdbGameId || "",
+    sgdbGameId: media.SteamGridDbGameId || "",
+    imageSource: media.ImageSource || "",
   });
 }
 

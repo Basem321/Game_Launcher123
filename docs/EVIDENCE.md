@@ -33,6 +33,25 @@ proven. Nothing here claims a base ISP or server ping improvement.
   planner and source contracts, navigation, cards, dropdowns, sounds, line
   limits. `test-lower-ping.mjs` and `test-network-path-panel.mjs` assert zero
   relay/VPS/kernel-driver/hosted-proxy-deployment references remain.
+  `test-media-service.mjs` asserts no key dialog anywhere, the online media
+  toggle + disclosure + install-id reset, attribution links, removed
+  key-bearing commands, the low-res backdrop guard, and no secrets in deploy
+  files. `test-no-committed-secrets.mjs` proves the committed-secret scanner
+  detects planted synthetic values and ignores placeholders.
+- Online media Worker (`cd proxy && node --test test/*.test.mjs`): mocked
+  fetch/storage tests for routing/404/methods, validation and injection,
+  normalization, cache hit/miss/stale/negative, coalescing, token refresh on
+  401, upstream 429/5xx, token bucket/queue, per-IP/install limits, daily
+  budget, maintenance, SGDB host filtering, and no secret/token in responses
+  or errors. No live network call is made.
+- Online media client (mock transport): IGDB-first merge and stored-id reuse,
+  IGDB no match → keyless Steam, IGDB without art keeps metadata and fills art
+  from Steam, per-field best image across IGDB/SteamGridDB/Steam, low-res
+  rejection, Steam AppID exact match, title gate, Fix Match override, SGDB
+  host allowlist, `Retry-After` backoff, 10-minute circuit breaker, toggle off
+  / empty URL = zero Worker calls, and a 100-game fixture where the Worker
+  answers 503 and every game still resolves (50 keyless Steam, 50 designed
+  fallback, fewer than 20 Worker calls).
 - Source line limits (`tools/check-line-limits.ps1`): all Rust and
   non-vendored JS files under `crates/` are ≤ 299 lines.
 - Distribution secrets check (`tools/check-distribution-secrets.ps1`): passes
@@ -48,8 +67,11 @@ proven. Nothing here claims a base ISP or server ping improvement.
   `crates/steering` are gone; `Cargo.lock` no longer contains `x25519-dalek`
   and `cargo tree -i chrono` prints nothing; no runtime code, build/install
   script, or active doc references the removed relay server, steering helper,
-  TUN driver, hosted-proxy deployment, or relay-setup artifacts (outside
-  historical notes in `docs/DECISIONS.md`).
+  TUN driver, or relay-setup artifacts (outside historical notes in
+  `docs/DECISIONS.md`). The only hosted component reintroduced afterwards is
+  the free-plan media metadata Worker (`proxy/`, `D15`, `docs/PROXY.md`).
+- Committed-secret scan (`node tools/check-committed-secrets.mjs`): PASS on
+  the tree; never prints values.
 
 ## Owner review follow-up (2026-12-20, updated 2026-12-21)
 
@@ -145,5 +167,11 @@ Installed binaries matched `target\release` byte-for-byte
   anti-cheat-protected game with explicit per-game consent.
 - Clean-VM installer run with `-HardenService`, optional free local Ed25519
   update key generation, and media health on a real library.
+- Deploying the media Worker was completed by the owner on 2026-12-21
+  (`https://radial-media.kmr402050.workers.dev`); `proxy/smoke.mjs` resolved
+  31/63 titles fully before the unpaced burst hit the per-IP `429` limit, with
+  3 transient `503`s and 3 warm-pass network errors. Numbers are in
+  `docs/PROXY.md` → Measured results and `proxy/smoke.json`; a paced full run
+  and the key rotation are still owner work.
 
 See `docs/LIVE_CHECKLIST.md` for the exact owner steps and approvals.

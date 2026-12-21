@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub const FAILURE_CACHE_SCHEMA: i32 = 2;
 pub const NOT_FOUND_TTL_MS: i64 = 7 * 24 * 3_600_000;
-pub const RETRYABLE_TTL_MS: i64 = 24 * 3_600_000;
+/// Transient failures (network, 429, 503) block retries for 2 hours at most, never 24 hours.
+pub const RETRYABLE_TTL_MS: i64 = 2 * 3_600_000;
 pub const NOT_A_GAME_TTL_MS: i64 = 30 * 24 * 3_600_000;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaFailureKind {
     NotFound,

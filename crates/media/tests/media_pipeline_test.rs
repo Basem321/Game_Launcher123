@@ -110,7 +110,8 @@ fn skips_missing_keys_and_enforces_igdb_rate_limit_and_backoff() {
         &clock,
         &transport,
         &sleep_noop,
-    );
+    )
+    .with_developer_keys(true);
     let res = resolver.resolve("FS_1", "Game One", None);
     assert_eq!(res.source, "Local");
     let log = fs::read_to_string(&paths.log_file).unwrap();

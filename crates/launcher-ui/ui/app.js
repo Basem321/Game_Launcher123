@@ -35,20 +35,15 @@ document.getElementById("modalBody").addEventListener("click", async (event) => 
     invoke("play_sound", { event: selectedHover }).catch(() => {});
     return;
   }
-  if (event.target.closest("[data-test-connections]")) {
-    const statusEl = document.getElementById("providerTestStatus");
-    statusEl.textContent = "Testing media provider keys…";
+  if (event.target.closest("[data-reset-install-id]")) {
+    const statusEl = document.getElementById("installIdStatus");
     try {
-      const result = await invoke("test_media_connections", {
-        igdbClientId: document.getElementById("optIgdbId").value.trim(),
-        igdbClientSecret: document.getElementById("optIgdbSecret").value.trim(),
-        steamGridDbApiKey: document.getElementById("optSgdbKey").value.trim(),
-      });
-      statusEl.textContent = `IGDB: ${result.igdbMessage} | SteamGridDB: ${result.steamGridDbMessage}`;
-      sfx(result.igdbOk && result.steamGridDbOk ? "notification_success" : "notification_warning");
+      state.mediaServiceStatus = await invoke("reset_media_install_id", {});
+      if (statusEl) statusEl.textContent = `Install ID reset (now ends …${state.mediaServiceStatus.installIdTail || "----"}).`;
+      sfx("notification_success");
     } catch (error) {
       sfx("notification_error");
-      statusEl.textContent = `Connection test failed: ${String(error)}`;
+      if (statusEl) statusEl.textContent = `Could not reset install ID: ${String(error)}`;
     }
     return;
   }
@@ -238,12 +233,12 @@ window.addEventListener("keyup", (event) => {
 
 async function initialize() {
   try {
-    [state.prefs, state.features, state.pinnedIds, state.playHistory, state.importedPlaytime, state.mediaCredentialStatus, state.uiTheme] = await Promise.all([
+    [state.prefs, state.features, state.pinnedIds, state.playHistory, state.importedPlaytime, state.mediaServiceStatus, state.uiTheme] = await Promise.all([
       invoke("get_launcher_settings", {}), invoke("get_features", {}), invoke("get_pinned_ids", {}), invoke("get_play_history", {}),
-      invoke("get_imported_playtime", {}), invoke("get_media_credential_status", {}), invoke("get_ui_theme", {}),
+      invoke("get_imported_playtime", {}), invoke("get_media_service_status", {}), invoke("get_ui_theme", {}),
     ]);
     state.prefs ||= {}; state.features ||= {}; state.pinnedIds ||= []; state.playHistory ||= {};
-    state.importedPlaytime ||= {}; state.mediaCredentialStatus ||= { igdbCredentialsConfigured: false, steamGridDbKeyConfigured: false }; applyUiTheme(state.uiTheme);
+    state.importedPlaytime ||= {}; state.mediaServiceStatus ||= { onlineEnabled: true, workerConfigured: false, workerHost: "", installIdTail: "", circuitOpen: false }; applyUiTheme(state.uiTheme);
     document.dispatchEvent(new CustomEvent("radial-prefs-loaded"));
     const savedHover = localStorage.getItem("radial-hover-sound"); state.hoverSound = ["game_hover", "ui_hover", "button_hover", "menu_item_hover"].includes(savedHover) ? savedHover : "game_hover";
     document.body.classList.toggle("cinematic-mode", !!state.features.cinematic_mode); if (state.prefs.startupSoundEnabled !== false) sfx("application_startup"); sfx("loading_start");
