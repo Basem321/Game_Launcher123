@@ -87,7 +87,7 @@ button:disabled { cursor: progress; }
   background-size: cover;
   background-repeat: no-repeat;
   filter: saturate(1.05);
-  transition: opacity .28s ease;
+  transition: opacity .4s cubic-bezier(.22, 1, .36, 1);
 }
 .game-backdrop::after {
   position: absolute;
@@ -818,3 +818,200 @@ body.cards-mode .hint-bar, body.cards-mode #pageBtn, body.cards-mode .surprise-b
 .game-backdrop.is-blurred { filter: blur(26px) saturate(1.15) brightness(.72); transform: scale(1.12); }
 .hero-fallback-designed { width: 100%; height: 100%; display: grid; place-items: center; border-radius: inherit; background-size: cover; background-position: center; }
 .hero-fallback-monogram { font-size: clamp(36px, 6vw, 68px); font-weight: 800; letter-spacing: .04em; color: rgba(255,255,255,.9); text-shadow: 0 6px 24px rgba(0,0,0,.45); }
+
+/* --- Radial Cinematic Experience (progressive 2.5D enhancement) ---
+   Reuses existing artwork and live --accent tokens; lightweight CSS only. */
+:root {
+  --parallax-bg-x: 0px;
+  --parallax-bg-y: 0px;
+  --parallax-glow-x: 0px;
+  --parallax-glow-y: 0px;
+  --parallax-fg-x: 0px;
+  --parallax-fg-y: 0px;
+  --backdrop-base-scale: 1;
+}
+.game-backdrop {
+  transform: translate3d(var(--parallax-bg-x), var(--parallax-bg-y), 0) scale(var(--backdrop-base-scale));
+}
+.game-backdrop.is-blurred { --backdrop-base-scale: 1.12; }
+.ambient-glow-left {
+  transform: translate3d(var(--parallax-glow-x), var(--parallax-glow-y), 0) rotate(-24deg);
+}
+.ambient-glow-bottom {
+  transform: translate3d(calc(var(--parallax-glow-x) * -0.7), calc(var(--parallax-glow-y) * -0.7), 0) rotate(-8deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  body:not(.cinematic-effects-off) .game-backdrop:not(.is-blurred) {
+    --backdrop-base-scale: 1.015;
+  }
+}
+
+.cinematic-vignette {
+  position: fixed;
+  inset: -6px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 78% 72% at 50% 44%, transparent 38%, rgba(5, 6, 11, 0.38) 100%),
+    radial-gradient(ellipse 46% 36% at 6% 18%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 72%),
+    radial-gradient(ellipse 44% 34% at 96% 88%, color-mix(in srgb, var(--accent-bright) 9%, transparent), transparent 70%);
+  transform: translate3d(var(--parallax-fg-x), var(--parallax-fg-y), 0);
+}
+.cinematic-vignette::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 52% 40% at 14% 84%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 70%),
+    radial-gradient(ellipse 48% 36% at 88% 12%, color-mix(in srgb, var(--accent-bright) 8%, transparent), transparent 72%);
+  opacity: 0.7;
+  animation: cinematicAmbientBreath 36s ease-in-out infinite;
+}
+@keyframes cinematicAmbientBreath {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.96; }
+}
+
+/* Minimal fixed-count atmospheric motes (6 elements, zero blur/shadow). */
+.cinematic-particles {
+  position: fixed;
+  inset: -4px;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  transform: translate3d(var(--parallax-fg-x), var(--parallax-fg-y), 0);
+}
+.cinematic-mote {
+  position: absolute;
+  border-radius: 50%;
+  opacity: 0;
+  background: rgba(245, 247, 250, 0.42);
+  animation: cinematicMoteDrift 28s linear infinite;
+}
+.cinematic-mote:nth-child(1) { left: 12%; top: 76%; width: 2px; height: 2px; animation-duration: 24s; animation-delay: -4s; }
+.cinematic-mote:nth-child(2) { left: 27%; top: 88%; width: 1.5px; height: 1.5px; background: color-mix(in srgb, var(--accent-bright) 68%, white); animation-duration: 30s; animation-delay: -11s; }
+.cinematic-mote:nth-child(3) { left: 46%; top: 82%; width: 2px; height: 2px; animation-duration: 34s; animation-delay: -19s; }
+.cinematic-mote:nth-child(4) { left: 68%; top: 90%; width: 2.5px; height: 2.5px; background: color-mix(in srgb, var(--accent) 55%, white); animation-duration: 26s; animation-delay: -7s; }
+.cinematic-mote:nth-child(5) { left: 81%; top: 78%; width: 1.5px; height: 1.5px; animation-duration: 32s; animation-delay: -15s; }
+.cinematic-mote:nth-child(6) { left: 91%; top: 86%; width: 2px; height: 2px; background: color-mix(in srgb, var(--accent-bright) 62%, white); animation-duration: 36s; animation-delay: -22s; }
+@keyframes cinematicMoteDrift {
+  0% { opacity: 0; transform: translate3d(0, 0, 0); }
+  14% { opacity: 0.2; }
+  50% { opacity: 0.24; transform: translate3d(16px, -38vh, 0); }
+  86% { opacity: 0.14; }
+  100% { opacity: 0; transform: translate3d(-10px, -74vh, 0); }
+}
+
+/* Cards View 2.5D hover depth (precision pointers only; wheel untouched). */
+.game-tile {
+  transition: transform .2s cubic-bezier(.22, 1, .36, 1), border-color .18s ease, box-shadow .2s ease;
+}
+.game-tile .tile-art::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  opacity: var(--tile-glare-opacity, 0);
+  background: radial-gradient(circle at var(--tile-glare-x, 50%) var(--tile-glare-y, 50%), color-mix(in srgb, var(--accent-bright) 14%, rgba(255, 255, 255, 0.08)), transparent 58%);
+  transition: opacity .2s ease;
+}
+.game-tile .tile-art-img {
+  transition: transform .2s cubic-bezier(.22, 1, .36, 1);
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 761px) {
+  body:not(.cinematic-effects-off) .game-tile:hover {
+    transform: perspective(900px) translateY(-3px) rotateX(var(--tile-rx, 0deg)) rotateY(var(--tile-ry, 0deg));
+  }
+  body:not(.cinematic-effects-off) .game-tile[data-tilting="1"] {
+    will-change: transform;
+  }
+  body:not(.cinematic-effects-off) .game-tile:hover .tile-art-img {
+    transform: scale(1.025);
+  }
+}
+
+/* Restrained view / Wrapped / Details Panel selection transitions. */
+@keyframes cinematicViewEnter {
+  from { opacity: 0.01; transform: translate3d(0, 5px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes cinematicWrappedEnter {
+  from { opacity: 0.25; transform: scale(0.986); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes cinematicDetailsPulse {
+  0% { opacity: 0.72; }
+  45% { opacity: 1; }
+  100% { opacity: 0.72; }
+}
+body:not(.cinematic-effects-off) .cards-view.is-view-entering,
+body:not(.cinematic-effects-off) .wheel-stage.is-view-entering {
+  animation: cinematicViewEnter .19s cubic-bezier(.22, 1, .36, 1);
+}
+body:not(.cinematic-effects-off) .wheel-wrap.is-wrapped-entering {
+  animation: cinematicWrappedEnter .22s cubic-bezier(.22, 1, .36, 1);
+}
+body:not(.cinematic-effects-off) .game-card.is-selection-pulse::before {
+  animation: cinematicDetailsPulse .42s ease-out 1;
+}
+
+/* Restrained button micro-interactions (no idle animation, no bounce). */
+.play-btn, .surprise-btn, .primary-nav-link, .view-switch-btn, .advanced-btn {
+  transition-timing-function: cubic-bezier(.22, 1, .36, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  body:not(.cinematic-effects-off) .surprise-btn:hover {
+    transform: translateY(-1px) scale(1.012);
+  }
+  body:not(.cinematic-effects-off) .play-btn:hover {
+    transform: translateY(-1px) scale(1.015);
+  }
+  body:not(.cinematic-effects-off) .advanced-btn:hover {
+    transform: scale(1.012);
+    border-color: color-mix(in srgb, var(--accent) 42%, rgba(255,255,255,.22));
+    box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  body:not(.cinematic-effects-off) .view-switch-btn:not(.active):hover,
+  body:not(.cinematic-effects-off) .primary-nav-link:not(.active):hover {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+}
+
+/* Paused (window hidden) and opt-out states keep the static scene intact. */
+body.cinematic-paused .cinematic-vignette::before,
+body.cinematic-paused .cinematic-mote {
+  animation-play-state: paused;
+}
+body.cinematic-effects-off .cinematic-vignette::before,
+body.cinematic-effects-off .cinematic-mote {
+  animation: none;
+  opacity: 0;
+}
+body.cinematic-effects-off .cinematic-particles {
+  display: none;
+}
+body.cinematic-effects-off .game-backdrop {
+  transform: scale(var(--backdrop-base-scale));
+}
+body.cinematic-effects-off .ambient-glow-left { transform: rotate(-24deg); }
+body.cinematic-effects-off .ambient-glow-bottom { transform: rotate(-8deg); }
+body.cinematic-effects-off .cinematic-vignette { transform: none; }
+body.cinematic-effects-off .game-tile .tile-art::after { opacity: 0; }
+@media (max-width: 760px) {
+  .cinematic-particles { display: none; }
+  .game-tile:hover .tile-art-img { transform: none; }
+  .game-tile .tile-art::after { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinematic-particles { display: none; }
+  .cinematic-vignette { transform: none; }
+  .cinematic-vignette::before { animation: none; opacity: 0.7; }
+  .game-backdrop { --backdrop-base-scale: 1; transform: scale(var(--backdrop-base-scale)); }
+  .game-backdrop.is-blurred { --backdrop-base-scale: 1.12; }
+  .ambient-glow-left { transform: rotate(-24deg); }
+  .ambient-glow-bottom { transform: rotate(-8deg); }
+  .game-tile:hover { transform: translateY(-3px); }
+  .game-tile:hover .tile-art-img { transform: none; }
+  .game-tile .tile-art::after { opacity: 0; }
+}

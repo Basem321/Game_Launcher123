@@ -25,6 +25,9 @@ pub struct LauncherSettings {
     /// "Use online media service" toggle (default on). Off = keyless only.
     #[serde(default = "default_online_media")]
     pub online_media_enabled: bool,
+    /// Subtle background depth, ambient motion, and card hover effects (default on).
+    #[serde(default = "default_cinematic_effects")]
+    pub cinematic_effects: bool,
 }
 
 fn default_display_mode() -> String {
@@ -32,6 +35,10 @@ fn default_display_mode() -> String {
 }
 
 fn default_online_media() -> bool {
+    true
+}
+
+fn default_cinematic_effects() -> bool {
     true
 }
 
@@ -63,6 +70,7 @@ impl Default for LauncherSettings {
             lower_ping_enabled: false,
             display_mode: default_display_mode(),
             online_media_enabled: default_online_media(),
+            cinematic_effects: default_cinematic_effects(),
         }
     }
 }
@@ -120,6 +128,7 @@ impl LauncherSettings {
             "OnlineMediaEnabled",
             &mut settings.online_media_enabled,
         );
+        read_bool(obj, "CinematicEffects", &mut settings.cinematic_effects);
         // Legacy keys from removed features (e.g. old proxy/media fields) are ignored.
         if let Some(mode) = obj.get("DisplayMode").and_then(Value::as_str) {
             settings.display_mode = normalize_display_mode(mode);

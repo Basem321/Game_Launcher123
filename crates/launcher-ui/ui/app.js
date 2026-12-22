@@ -1,4 +1,4 @@
-﻿import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./modules/state.js";
+import { PAGE_SIZE, currentPageGames, displayedDetailsGame, dom, invoke, sfx, state } from "./modules/state.js";
 import { pollGamepad } from "./modules/gamepad.js";
 import { applyUiTheme, applyWheelStyle } from "./modules/theme.js";
 import { applyAutoCollection, buildAutoCollections, sortedGames } from "./modules/collections.js";
@@ -13,6 +13,7 @@ import { initCards } from "./modules/cards.js";
 import { initLowerPing } from "./modules/lower-ping.js";
 import { initAdvanced } from "./modules/advanced.js";
 import { initPrimaryNavigation } from "./modules/primary-navigation.js";
+import { initCinematicScene } from "./modules/cinematic-scene.js";
 const wheelHandlers = {
   setPage,
   launchSelected,
@@ -285,7 +286,7 @@ async function initialize() {
   }
 }
 
-initCards(wheelHandlers); initLowerPing(); initAdvanced();
+initCards(wheelHandlers); initLowerPing(); initAdvanced(); initCinematicScene({ state });
 initPrimaryNavigation({
   onLibrary: () => { cancelPendingWrappedNavigation(); returnToBaseWheel(); },
   onWrapped: openWrapped,

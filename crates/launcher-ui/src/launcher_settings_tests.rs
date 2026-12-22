@@ -129,3 +129,32 @@ fn corrupt_settings_file_is_refused_and_not_overwritten() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cinematic_effects_defaults_on_and_round_trips() {
+    assert!(LauncherSettings::default().cinematic_effects);
+    let dir = test_dir("cinematic-effects");
+    fs::write(
+        dir.join("settings.json"),
+        r#"{"SoundsEnabled":true,"UnknownFutureKey":9}"#,
+    )
+    .unwrap();
+    let legacy = LauncherSettings::load(&dir);
+    assert!(
+        legacy.cinematic_effects,
+        "legacy files default CinematicEffects on"
+    );
+
+    let mut off = legacy;
+    off.cinematic_effects = false;
+    off.save_fields(&dir, &["cinematicEffects".to_owned()])
+        .unwrap();
+    let raw = fs::read_to_string(dir.join("settings.json")).unwrap();
+    assert!(raw.contains("\"CinematicEffects\": false"), "raw: {raw}");
+    assert!(raw.contains("\"UnknownFutureKey\": 9"), "raw: {raw}");
+    assert!(!LauncherSettings::load(&dir).cinematic_effects);
+
+    let json = serde_json::to_value(LauncherSettings::default()).unwrap();
+    assert_eq!(json.get("cinematicEffects"), Some(&Value::Bool(true)));
+    let _ = fs::remove_dir_all(&dir);
+}

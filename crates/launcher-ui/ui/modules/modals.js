@@ -5,6 +5,7 @@ import { requestMedia } from "./hero-media.js";
 import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
 import { createIcon, iconSvg, setIcon } from "./icons.js";
 import { openLowerPingGameDialog } from "./lower-ping-game-consent.js";
+import { setCinematicEffectsEnabled } from "./cinematic-scene.js";
 
 /// BUG-107: preference values interpolated into HTML must be numeric
 /// (coerced + clamped) and escaped — never raw backend strings.
@@ -81,6 +82,8 @@ export function openSettingsModal() {
     <label class="settings-row">Spin animation <input type="checkbox" id="optSpin" ${state.prefs.spinEnabled ? "checked" : ""}></label>
     <label class="settings-row">Dynamic accent colors <input type="checkbox" id="optAccent" ${state.prefs.accentColors !== false ? "checked" : ""}></label>
     <label class="settings-row">Artwork on wheel slices <input type="checkbox" id="optArtwork" ${state.prefs.slideArtwork !== false ? "checked" : ""}></label>
+    <label class="settings-row">Cinematic effects <input type="checkbox" id="optCinematicEffects" ${state.prefs.cinematicEffects !== false ? "checked" : ""}></label>
+    <p class="settings-note">Subtle background depth, ambient motion, and card hover effects. Automatically respects Reduced Motion.</p>
     <div class="settings-section">Artwork &amp; Metadata</div>
     <p class="settings-note">No API keys are needed. Game titles (and Steam App IDs when known) are sent to the public media service to fetch artwork and info; when the service is off or unavailable, keyless sources are used: Steam store data and artwork, Wikipedia, local icons, cached images, and built-in placeholders.</p>
     <label class="settings-row">Use online media service <input type="checkbox" id="optOnlineMedia" ${state.prefs.onlineMediaEnabled !== false ? "checked" : ""}></label>
@@ -152,6 +155,7 @@ export async function saveModal(callbacks) {
         lowerPingEnabled: !!state.prefs.lowerPingEnabled,
         displayMode: state.prefs.displayMode || localStorage.getItem("radial-display-mode") || "wheel",
         onlineMediaEnabled: document.getElementById("optOnlineMedia").checked,
+        cinematicEffects: document.getElementById("optCinematicEffects")?.checked !== false,
       };
       const nextFeatures = { ...state.features };
       document.querySelectorAll("[data-feature]").forEach((input) => {
@@ -171,6 +175,7 @@ export async function saveModal(callbacks) {
       }
       state.prefs = mergedPrefs;
       state.features = mergedFeatures;
+      if (changedPrefs.includes("cinematicEffects")) setCinematicEffectsEnabled(state.prefs.cinematicEffects !== false);
       if (changedPrefs.includes("onlineMediaEnabled")) {
         state.mediaServiceStatus = await invoke("get_media_service_status", {}).catch(() => state.mediaServiceStatus);
       }
