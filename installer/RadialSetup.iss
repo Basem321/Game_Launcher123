@@ -57,8 +57,18 @@ Source: "{#StageDir}\guard-agent.exe"; DestDir: "{tmp}\RadialGuardStage"; Flags:
 Source: "install.ps1"; DestDir: "{tmp}\RadialGuardStage"; DestName: "RadialGuard.Install.ps1"; Flags: ignoreversion
 Source: "uninstall.ps1"; DestDir: "{app}"; DestName: "RadialGuard.Uninstall.ps1"; Flags: ignoreversion
 
+; Desktop shortcut so users can start the launcher without browsing to
+; %ProgramFiles%\RadialGuard. Checked by default on a fresh install; upgrades
+; keep the user's previous choice (checkedonce). In silent mode Inno performs
+; every task that is not flagged unchecked, so unattended installs still get it.
+; {autodesktop} resolves to the all-users desktop because PrivilegesRequired=admin,
+; so the icon appears for every account and Inno removes it on uninstall.
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
+
 [Icons]
 Name: "{group}\Radial Launcher"; Filename: "{app}\launcher-ui.exe"; IconFilename: "{app}\launcher-ui.exe"; Comment: "Radial Launcher"
+Name: "{autodesktop}\Radial Launcher"; Filename: "{app}\launcher-ui.exe"; IconFilename: "{app}\launcher-ui.exe"; Comment: "Radial Launcher"; Tasks: desktopicon
 
 [Code]
 function WebView2RuntimePresent: Boolean;

@@ -212,7 +212,11 @@ One elevated `Setup.exe` (Inno Setup, `installer/RadialSetup.iss`) installs
 into `%ProgramFiles%\RadialGuard`, then runs the bundled
 `RadialGuard.Install.ps1` for ACLs, `%ProgramData%` config, service
 registration (LocalSystem, delayed-auto, failure restarts), per-user Run key,
-and Explorer "Open Radial Menu" keys. Optional `-HardenService` applies
+and Explorer "Open Radial Menu" keys. The wizard's Select Additional Tasks
+page offers **Create a desktop shortcut** (checked by default; `checkedonce`
+keeps upgrades faithful to the user's choice) that places `Radial Launcher.lnk`
+for `{app}\launcher-ui.exe` on the all-users desktop (`{autodesktop}`), which
+Inno removes on uninstall. Optional `-HardenService` applies
 `sc sidtype`/`sc privs` hardening and is rolled back by the uninstaller.
 Uninstall runs `RadialGuard.Uninstall.ps1` first and refuses to continue while
 a rollback journal remains. Build with `build.ps1` (stages `dist\stage\`,

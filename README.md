@@ -163,8 +163,11 @@ cd Game_Launcher123
 
 - **Installer:** run `dist\Setup.exe` produced by `build.ps1`. It needs one
   administrator prompt, installs the launcher plus the optional RadialGuard
-  service/agent, and registers the Explorer **Open Radial Menu** entries. It is
-  a free unsigned local build; `SHA256SUMS.txt` carries its hash.
+  service/agent, offers a **Create a desktop shortcut** task (checked by
+  default, so you can start Radial Launcher from the desktop instead of
+  browsing to `%ProgramFiles%\RadialGuard`), and registers the Explorer
+  **Open Radial Menu** entries. It is a free unsigned local build;
+  `SHA256SUMS.txt` carries its hash.
 - **Build from source:**
 
   ```powershell
