@@ -92,6 +92,14 @@ uses Levenshtein similarity and rejects Spacewar (AppID 480) everywhere, and
   Advanced, Settings, minimize, and close.
 - **Hero backdrop** streaming trailers (Steam HLS, MP4, YouTube) without
   writing video to disk; images/logos are cached with a 20 MB per-file cap.
+- **Cinematic Experience** (progressive CSS/JS enhancement, toggleable via
+  Settings → *Cinematic effects*, default on): subtle 2.5D parallax on the
+  existing backdrop/ambient layers, gentle card hover tilt on precision
+  pointers, restrained ambient lighting using live accent tokens, 6 fixed
+  atmospheric motes, and smooth view/selection transitions — zero WebGL or
+  extra artwork fetches, Wheel and Details Panel stay fixed, and Reduced
+  Motion / hidden windows pause effects automatically. See
+  [`docs/CINEMATIC_EXPERIENCE_DESIGN.md`](docs/CINEMATIC_EXPERIENCE_DESIGN.md).
 - **Advanced** dialog (collapsed by default) holds Guard controls and read-only
   Network Path diagnostics.
 
@@ -254,6 +262,7 @@ Guard data (`config.json`, `catalog.json`, `profiles.json`, `journal.json`,
 | [`docs/LOWER_PING_DESIGN.md`](docs/LOWER_PING_DESIGN.md) | Local Anti-Spike Mode, Guard coordination, local diagnostics, consent |
 | [`docs/GUARD_DESIGN.md`](docs/GUARD_DESIGN.md) | Game Guard and Adaptive Bandwidth Guard v3 |
 | [`docs/AUTO_UPDATE_DESIGN.md`](docs/AUTO_UPDATE_DESIGN.md) | Conservative auto-update design |
+| [`docs/CINEMATIC_EXPERIENCE_DESIGN.md`](docs/CINEMATIC_EXPERIENCE_DESIGN.md) | Progressive 2.5D ambient scene, parallax, card hover, transitions, opt-out |
 | [`docs/ZERO_API_KEY_EXPERIENCE.md`](docs/ZERO_API_KEY_EXPERIENCE.md) | Keyless artwork ladder, online media service toggle, fallbacks |
 | [`docs/PROXY.md`](docs/PROXY.md) | IGDB-first online media Worker: architecture, endpoints, limits, privacy, attribution |
 | [`docs/SECRETS.md`](docs/SECRETS.md) | Secret storage, Worker-only keys, distribution checks |

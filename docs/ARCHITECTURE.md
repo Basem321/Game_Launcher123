@@ -87,7 +87,16 @@ flowchart TD
   `LowerPingEnabled=false` on OFF. `launch_helpers.rs` runs a safe post-launch
   helper only after a successful launch: a Guard `GameStarted` notification
   only when legacy `game_guard_enabled` is on; failures are logged and never
-  block/fail launch, and no routes/profiles/secrets are touched.
+  block/fail launch, and no routes/profiles/secrets are touched. The progressive
+  **Cinematic Experience** layer (`ui/modules/cinematic-scene.js`,
+  `docs/CINEMATIC_EXPERIENCE_DESIGN.md`) reuses `#gameBackdropA`/`#gameBackdropB`,
+  existing ambient glows, and live `--accent` tokens for bounded 2.5D parallax
+  (`±4 px` backdrop, `±5 px` glows, `±2 px` vignette and 6 fixed motes),
+  single-card hover tilt (`±1.5°`, precision pointers only), and brief
+  view/Wrapped/selection transitions without touching `#wheelSvg` or
+  `#rightCard`; controlled by the separate `CinematicEffects` setting (default
+  `true`, distinct from `features.cinematic_mode`), paused when hidden, and
+  disabled on `prefers-reduced-motion: reduce` / narrow viewports.
 - **`guard-service` / `guard-agent` / `guard-cli`**: service (LocalSystem,
   journaled actuators, ETW demand-gated), per-user-session agent (detector,
   tray, session context), and CLI. See `docs/GUARD_DESIGN.md`.
