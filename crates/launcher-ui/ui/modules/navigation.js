@@ -9,6 +9,7 @@ import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js
 import { setButtonContent } from "./icons.js";
 import { bumpOrbitArrow } from "./orbit-arrow.js";
 import { isWrappedWheel, syncPrimaryNav } from "./primary-navigation.js";
+import { resetLaunchIgnition, triggerLaunchIgnition } from "./launch-fx.js";
 
 function wheelHandlers() {
   return {
@@ -112,6 +113,7 @@ export async function launchGame(game) {
   launchInProgress = true;
   const button = document.getElementById("playBtn");
   button.disabled = true;
+  const clearZoom = triggerLaunchIgnition(button);
   try {
   sfx("game_launch");
   window.RadialBridge.stopVideo();
@@ -126,8 +128,9 @@ export async function launchGame(game) {
       steamAppId: game.SteamAppId || "",
     });
     sfx("game_launch_success");
-    setTimeout(() => invoke("window_control", { action: "close" }).catch(() => {}), 130);
+    setTimeout(() => { clearZoom(); invoke("window_control", { action: "close" }).catch(() => {}); }, 220);
   } catch (error) {
+    resetLaunchIgnition(clearZoom);
     sfx("game_launch_failed");
     dom.descEl().textContent = `Could not launch ${game.Name}: ${String(error)}`;
     setButtonContent(button, { icon: "play", label: "Play Game" });
@@ -203,7 +206,7 @@ export async function rescanLibrary() {
   if (spinContextLocked()) return;
   const button = document.getElementById("rescanBtn");
   button.disabled = true;
-  setButtonContent(button, { icon: "loader", label: "Scanning…", busy: true, ariaLabel: "Scanning installed games" });
+  setButtonContent(button, { icon: "refresh", label: "Scanning…", busy: true, ariaLabel: "Scanning installed games" });
   sfx("library_refresh");
   try {
     const found = await invoke("discover_games", {});

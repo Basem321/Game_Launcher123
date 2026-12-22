@@ -141,15 +141,16 @@ export function fallbackHueFor(key) {
 function buildTile(game, idx) {
   const tile = h("article", "game-tile"); tile.dataset.idx = String(idx); tile.dataset.key = gameKey(game);
   tile.tabIndex = 0; tile.setAttribute("role", "button"); tile.setAttribute("aria-label", `Select ${game.Name || "game"}`);
-  const media = mediaFor(game), art = h("div", "tile-art");
+  const media = mediaFor(game), art = h("div", "tile-art tile-media-clip");
+  const bg = h("img", "tile-art-bg"); bg.alt = ""; bg.draggable = false; bg.hidden = true; bg.setAttribute("aria-hidden", "true");
+  const vignette = h("span", "tile-art-vignette"); vignette.hidden = true; vignette.setAttribute("aria-hidden", "true");
+  const glare = h("span", "tile-glare"); glare.setAttribute("aria-hidden", "true");
   const img = h("img", "tile-art-img"); img.alt = ""; img.draggable = false; img.hidden = true; img.loading = "lazy";
   const placeholder = h("div", "tile-placeholder", initials(game.Name));
   const hue = fallbackHueFor(gameKey(game)); placeholder.style.background = `linear-gradient(160deg, hsl(${hue} 42% 27%), hsl(${(hue + 45) % 360} 48% 15%))`;
   img.addEventListener("error", () => artworkImageFailed(game, img, tile, handlers));
-  img.addEventListener("load", () => artworkImageLoaded(game, img));
-  // No direct rendering: artwork arrives only via the unified
-  // backend command (see ensureArtwork), keeping one pipeline.
-  art.append(img, placeholder);
+  img.addEventListener("load", () => artworkImageLoaded(game, img, tile));
+  art.append(bg, vignette, img, placeholder, glare);
   if (isPinned(game)) { const pin = h("span", "tile-pin"); pin.append(createIcon("pin"), document.createTextNode("Pinned")); art.appendChild(pin); }
   // No developer/publisher field exists in the data model, so the
   // subtitle shows genre only (source labels like "Steam"/
@@ -168,12 +169,8 @@ function buildTile(game, idx) {
   menuBtn.addEventListener("click", (e) => { e.stopPropagation(); selectGame(game); const r = menuBtn.getBoundingClientRect(); openMenu(game, r.left, r.bottom + 4); });
   const actions = h("div", "tile-actions", null); actions.append(play, menuBtn);
   const body = h("div", "tile-body", null); body.append(h("h3", null, game.Name || "Unknown game"), sub, meta, actions);
-  tile.append(art, body);
+  const inner = h("div", "tile-inner", null); inner.append(art, body); tile.appendChild(inner);
   tile.addEventListener("click", () => { sfx("button_click"); selectGame(game); }); tile.addEventListener("focus", () => selectGame(game));
-  // Hover/focus selects like the wheel's hover preview: standing on
-  // a card shows that game on the right. The movement guard keeps
-  // scroll-induced mouseenter (cursor stationary) from thrashing
-  // the selection while the grid scrolls under the pointer.
   tile.addEventListener("mouseenter", (e) => { if (!e.movementX && !e.movementY) return; sfx("button_hover"); selectGame(game); });
   tile.addEventListener("contextmenu", (e) => { e.preventDefault(); selectGame(game); openMenu(game, e.clientX, e.clientY); });
   tile.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === tile) { e.preventDefault(); e.stopPropagation(); sfx("button_click"); selectGame(game); } });

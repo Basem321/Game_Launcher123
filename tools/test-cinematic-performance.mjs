@@ -21,7 +21,8 @@ test("no heavy rendering dependencies, Canvas, WebGL, WebGPU, or setInterval add
   }
   assert.ok(!sceneJs.includes("setInterval"), "no setInterval for parallax");
   assert.ok(!sceneJs.includes("fetch(") && !sceneJs.includes("XMLHttpRequest"), "no network calls in scene controller");
-  assert.ok(!html.includes("<canvas"), "no canvas particle system in index.html");
+  const canvases = html.match(/<canvas\b[^>]*>/gi) || [];
+  assert.ok(canvases.every((tag) => tag.includes('id="lowerPingPulse"')), "only the hairline Lower the Ping! pulse canvas is allowed");
   if (pkg) {
     for (const dep of ["three", "babylon", "playcanvas", "lottie", "gsap", "framer-motion"]) {
       assert.ok(!pkg.toLowerCase().includes(dep), `no animation dependency in package.json: ${dep}`);

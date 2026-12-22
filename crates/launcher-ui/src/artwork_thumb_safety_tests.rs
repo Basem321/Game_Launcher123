@@ -228,7 +228,7 @@ fn metadata_must_name_the_exact_derivative_file() {
 
     // Path traversal in metadata must never resolve outside.
     let outside = dir.parent().unwrap().join("outside-derivative.png");
-    overwrite_image(&outside, 440, 550);
+    overwrite_image(&outside, 440, 660);
     let mut value: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&meta).unwrap()).unwrap();
     value["file"] = serde_json::json!("../outside-derivative.png");

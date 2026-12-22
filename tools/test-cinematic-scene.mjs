@@ -159,7 +159,7 @@ test("parallax offsets are strictly clamped within bounds", () => {
   assert.equal(PARALLAX_LIMITS.fg, 2);
 });
 
-test("card tilt is clamped to ±1.5 deg and handles invalid rects", () => {
+test("card tilt is clamped to ±6 deg and handles invalid rects", () => {
   const rect = { left: 100, top: 100, width: 200, height: 300 };
   const cornerA = computeCardTilt(100, 100, rect);
   const cornerB = computeCardTilt(300, 400, rect);
@@ -168,9 +168,9 @@ test("card tilt is clamped to ±1.5 deg and handles invalid rects", () => {
 
   assert.equal(mid.rx, 0);
   assert.equal(mid.ry, 0);
-  assert.equal(CARD_TILT_LIMIT_DEG, 1.5);
+  assert.equal(CARD_TILT_LIMIT_DEG, 6);
   for (const r of [cornerA, cornerB, outside]) {
-    assert.ok(Math.abs(r.rx) <= 1.5 && Math.abs(r.ry) <= 1.5);
+    assert.ok(Math.abs(r.rx) <= 6 && Math.abs(r.ry) <= 6);
     assert.ok(r.gx >= 0 && r.gx <= 100 && r.gy >= 0 && r.gy <= 100);
   }
   assert.deepEqual(computeCardTilt(50, 50, { width: 0, height: 0 }), { rx: 0, ry: 0, gx: 50, gy: 50 });

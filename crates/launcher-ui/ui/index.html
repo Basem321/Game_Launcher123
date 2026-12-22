@@ -7,11 +7,14 @@
   <link rel="icon" type="image/png" href="./brand-icon.png" />
   <title>Radial Launcher</title>
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./fx-polish.css" />
   <script src="./assets/icons.js"></script>
 </head>
 <body>
   <div class="game-backdrop" id="gameBackdropA" aria-hidden="true"></div>
   <div class="game-backdrop" id="gameBackdropB" aria-hidden="true"></div>
+  <div class="ambient-hero-wash" id="ambientHeroWash" aria-hidden="true"></div>
+  <div class="horizon-grid-wrap" aria-hidden="true"><div class="horizon-grid-plane"></div></div>
   <div class="cinematic-vignette" id="cinematicVignette" aria-hidden="true"></div>
   <div class="cinematic-particles" id="cinematicParticles" aria-hidden="true">
     <span class="cinematic-mote"></span>
@@ -85,30 +88,32 @@
       <div class="cards-controls" id="cardsControls" hidden>
         <div class="cards-search">
           <span class="icon cards-search-icon" data-icon="search" aria-hidden="true"></span>
-          <input id="cardSearch" type="search" placeholder="Search your games…" aria-label="Search games" autocomplete="off" />
+          <input id="cardSearch" type="search" placeholder="Search games..." aria-label="Search games" autocomplete="off" />
           <button type="button" id="cardSearchClear" class="cards-search-clear" aria-label="Clear search" hidden>
             <span class="icon" data-icon="close" aria-hidden="true"></span>
           </button>
         </div>
         <select id="cardSort" data-dd-icon="sort" aria-label="Sort games by" title="First Seen is when Radial Launcher first recorded the game — the library has no historical install date.">
-          <option value="recent">Sort by: Recently Played</option>
-          <option value="most">Sort by: Most Played</option>
-          <option value="least">Sort by: Least Played</option>
-          <option value="nameAsc">Sort by: Name A–Z</option>
-          <option value="nameDesc">Sort by: Name Z–A</option>
-          <option value="seenNew">Sort by: First Seen — Newest First</option>
-          <option value="seenOld">Sort by: First Seen — Oldest First</option>
+          <option value="recent">Sort: Recent</option>
+          <option value="most">Sort: Most Played</option>
+          <option value="least">Sort: Least Played</option>
+          <option value="nameAsc">Sort: A–Z</option>
+          <option value="nameDesc">Sort: Z–A</option>
+          <option value="seenNew">Sort: First Seen (New)</option>
+          <option value="seenOld">Sort: First Seen (Old)</option>
         </select>
         <select id="cardTime" data-dd-icon="filter" aria-label="Time filter" title="Filter by last played date. This is not playtime earned in the period; lifetime playtime is shown on each card.">
           <option value="all">Time: All Time</option>
           <option value="today">Time: Today</option>
-          <option value="7d">Time: Last 7 Days</option>
-          <option value="30d">Time: Last 30 Days</option>
+          <option value="7d">Time: 7 Days</option>
+          <option value="30d">Time: 30 Days</option>
         </select>
-        <button type="button" class="sec-btn cards-clear-btn" id="cardClearFilters">
-          <span class="icon" data-icon="close" aria-hidden="true"></span> Clear Filters
-        </button>
-        <span class="cards-count" id="cardsCount" aria-live="polite"></span>
+        <div class="cards-meta-row">
+          <button type="button" class="sec-btn cards-clear-btn" id="cardClearFilters">
+            <span class="icon" data-icon="close" aria-hidden="true"></span> Clear Filters
+          </button>
+          <span class="cards-count" id="cardsCount" aria-live="polite"></span>
+        </div>
       </div>
       <div class="cards-view" id="cardsView" hidden>
         <div class="cards-grid" id="cardsGrid"></div>
@@ -144,7 +149,6 @@
         <div class="hint-bar" id="hintBar"><span class="icon hint-mouse" data-icon="mouse" aria-hidden="true"></span><span>Tab · Collections&nbsp; / &nbsp;Scroll · Page&nbsp; / &nbsp;S · Spin&nbsp; / &nbsp;Right-click · Pin&nbsp; / &nbsp;Esc · Back</span></div>
         <div class="wheel-actions">
           <button class="surprise-btn" id="spinBtn"><span class="icon" data-icon="sparkles" aria-hidden="true"></span> Surprise Me</button>
-          <button class="sec-btn utility-btn" id="rescanBtn" title="Rescan installed games" aria-label="Rescan installed games"><span class="icon" data-icon="refresh" aria-hidden="true"></span><span class="btn-label">Rescan</span></button>
           <button class="sec-btn page-btn" id="pageBtn" title="Next page"><span class="btn-label" id="pageLabel">Page 1/1</span><span class="icon" data-icon="chevron-right" aria-hidden="true"></span></button>
         </div>
       </div>
@@ -153,9 +157,13 @@
     <section class="card game-card details-locked" id="rightCard" aria-live="polite">
       <div id="tab-launcher" class="launcher-panel">
         <h1 class="game-title" id="gameTitle">Loading…</h1>
-        <div class="artwork-box">
+        <div class="artwork-box" id="artworkBox">
           <iframe id="heroFrame" src="./hero.html" title="Game artwork and trailer" allowfullscreen></iframe>
           <div class="artwork-fallback" id="heroFallback">Loading game media…</div>
+          <span class="hud-reticle tl" aria-hidden="true"></span>
+          <span class="hud-reticle tr" aria-hidden="true"></span>
+          <span class="hud-reticle bl" aria-hidden="true"></span>
+          <span class="hud-reticle br" aria-hidden="true"></span>
         </div>
         <div class="game-summary-row" id="gameSummaryRow">
           <p class="game-desc" id="gameDesc">Select a game on the wheel to inspect or launch.</p>
@@ -168,15 +176,22 @@
         </div>
         <div class="lower-ping-row" id="lowerPingRow" data-state="off" title="Local Anti-Spike Mode coordinates with RadialGuard to reduce local spikes from background apps. No base ISP or server ping improvement is claimed.">
           <div class="lower-ping-copy">
-            <div class="lower-ping-heading" id="lowerPingLabel">Lower the Ping!</div>
+            <div class="lower-ping-heading-row">
+              <span class="lower-ping-led" aria-hidden="true"></span>
+              <div class="lower-ping-heading" id="lowerPingLabel">Lower the Ping!</div>
+            </div>
             <p class="lower-ping-status" id="lowerPingStatus" aria-live="polite">Off — Local Anti-Spike Mode (local switch only; no base ISP or server ping claim).</p>
             <p class="lower-ping-note" id="lowerPingNote">Local Anti-Spike Mode: no base ISP or server ping improvement is claimed; no driver, relay, route, or traffic change.</p>
+            <canvas class="lower-ping-pulse" id="lowerPingPulse" height="26" aria-hidden="true"></canvas>
             <p class="lower-ping-notice" id="lowerPingNotice" aria-live="polite" hidden></p>
           </div>
-          <button type="button" class="lower-ping-toggle" id="lowerPingToggle" role="switch" aria-checked="false" aria-labelledby="lowerPingLabel" aria-describedby="lowerPingStatus lowerPingNote">
-            <span class="lower-ping-track" aria-hidden="true"><span class="lower-ping-thumb"></span></span>
-            <span class="lower-ping-toggle-text" id="lowerPingToggleText">Off</span>
-          </button>
+          <div class="lower-ping-toggle-wrap">
+            <span class="lower-ping-radar" aria-hidden="true"></span>
+            <button type="button" class="lower-ping-toggle" id="lowerPingToggle" role="switch" aria-checked="false" aria-labelledby="lowerPingLabel" aria-describedby="lowerPingStatus lowerPingNote">
+              <span class="lower-ping-track" aria-hidden="true"><span class="lower-ping-thumb"></span></span>
+              <span class="lower-ping-toggle-text" id="lowerPingToggleText">Off</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -185,9 +200,10 @@
   <footer class="statusbar" aria-label="Library status">
     <span class="status-item"><span class="icon status-icon" data-icon="all-games" aria-hidden="true"></span><span id="statusGames">Discovering games…</span></span>
     <span class="status-sep" aria-hidden="true"></span>
-    <span class="status-item"><span class="icon status-icon" data-icon="link" aria-hidden="true"></span><span id="statusSources">Local library</span></span>
+    <span class="status-item"><span class="status-led" aria-hidden="true"></span><span class="icon status-icon" data-icon="link" aria-hidden="true"></span><span id="statusSources">Local library</span></span>
     <span class="status-sep" aria-hidden="true"></span>
     <span class="status-item"><span class="icon status-icon" data-icon="history" aria-hidden="true"></span><span id="statusUpdated">Library loaded</span></span>
+    <button class="sec-btn footer-rescan-btn" id="rescanBtn" type="button" title="Rescan installed games" aria-label="Rescan installed games"><span class="icon" data-icon="refresh" aria-hidden="true"></span><span class="btn-label">Rescan</span></button>
   </footer>
 
   <div id="advancedOverlay" class="advanced-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="advancedTitle" aria-hidden="true">

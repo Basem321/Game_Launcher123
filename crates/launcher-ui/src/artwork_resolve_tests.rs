@@ -106,7 +106,7 @@ fn local_candidates_require_trusted_roots_and_first_valid_wins() {
     let thumb = thumb_from_local_candidates(&base, "game", &candidates, &roots).unwrap();
     assert!(thumb.contains("thumbnails"), "{thumb}");
     let decoded = image::load_from_memory(&std::fs::read(&thumb).unwrap()).unwrap();
-    assert_eq!((decoded.width(), decoded.height()), (440, 550));
+    assert_eq!((decoded.width(), decoded.height()), (440, 660));
     // Original inside file untouched.
     assert!(inside_file.is_file());
     let _ = std::fs::remove_dir_all(&base);
@@ -124,7 +124,7 @@ fn remote_candidate_stores_original_and_redacts_sidecar_url() {
     };
     let result = artwork_from_remote_candidate(&dir, "game", "steam:1", "Resolver", url, &download)
         .expect("remote candidate normalized");
-    assert!(result.contains("game-card-v4."), "{result}");
+    assert!(result.contains("game-card-v5."), "{result}");
     assert!(
         std::path::Path::new(&result).is_file(),
         "derivative file exists: {result}"
@@ -201,7 +201,7 @@ fn corrupt_cached_original_is_quarantined_not_served() {
     .unwrap();
     let derivative = cached_derivative(&dir, stem, match_key).expect("valid cached derivative");
     let decoded = image::load_from_memory(&std::fs::read(&derivative).unwrap()).unwrap();
-    assert_eq!((decoded.width(), decoded.height()), (440, 550));
+    assert_eq!((decoded.width(), decoded.height()), (440, 660));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

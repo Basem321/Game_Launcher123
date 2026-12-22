@@ -4,8 +4,8 @@
 // moves interactive foreground controls, never fetches media, no idle loop.
 
 export const PARALLAX_LIMITS = Object.freeze({ bg: 4, glow: 5, fg: 2 });
-export const CARD_TILT_LIMIT_DEG = 1.5;
-export const POINTER_MIN_INTERVAL_MS = 33; // ~30 updates/sec cap
+export const CARD_TILT_LIMIT_DEG = 6;
+export const POINTER_MIN_INTERVAL_MS = 16; // rAF cadence on active hover only
 export const MAX_PARTICLES = 6;
 const NARROW_VIEWPORT_MAX = 760;
 
@@ -29,15 +29,16 @@ export function computeParallaxOffsets(clientX, clientY, width, height) {
   };
 }
 
-export function computeCardTilt(clientX, clientY, rect) {
+export function computeCardTilt(clientX, clientY, rect, limitDeg = CARD_TILT_LIMIT_DEG) {
   const w = Number(rect?.width) || 0;
   const h = Number(rect?.height) || 0;
   if (w <= 0 || h <= 0) return { rx: 0, ry: 0, gx: 50, gy: 50 };
   const px = clamp((Number(clientX) - (Number(rect.left) || 0)) / w, 0, 1);
   const py = clamp((Number(clientY) - (Number(rect.top) || 0)) / h, 0, 1);
+  const cap = Math.max(0, Number(limitDeg) || 0);
   return {
-    rx: round2(clamp((0.5 - py) * 2 * CARD_TILT_LIMIT_DEG, -CARD_TILT_LIMIT_DEG, CARD_TILT_LIMIT_DEG)),
-    ry: round2(clamp((px - 0.5) * 2 * CARD_TILT_LIMIT_DEG, -CARD_TILT_LIMIT_DEG, CARD_TILT_LIMIT_DEG)),
+    rx: round2(clamp((0.5 - py) * 2 * cap, -cap, cap)),
+    ry: round2(clamp((px - 0.5) * 2 * cap, -cap, cap)),
     gx: round2(px * 100),
     gy: round2(py * 100),
   };
@@ -93,6 +94,8 @@ export function createCinematicController({ state, doc = globalThis.document, wi
     tile.style?.setProperty("--tile-rx", "0deg");
     tile.style?.setProperty("--tile-ry", "0deg");
     tile.style?.setProperty("--tile-glare-opacity", "0");
+    const glare = tile.querySelector?.(".tile-glare");
+    if (glare?.style) glare.style.transform = "translate3d(-40%, -40%, 0)";
     if (tile.dataset) delete tile.dataset.tilting;
   }
 
@@ -156,12 +159,15 @@ export function createCinematicController({ state, doc = globalThis.document, wi
     if (tile && tile.isConnected !== false) {
       if (activeTile && activeTile !== tile) resetTile(activeTile);
       activeTile = tile;
-      const t = computeCardTilt(pointer.x, pointer.y, tile.getBoundingClientRect?.());
+      const subtle = doc?.documentElement?.dataset?.fx === "subtle";
+      const t = computeCardTilt(pointer.x, pointer.y, tile.getBoundingClientRect?.(), subtle ? 3 : CARD_TILT_LIMIT_DEG);
       tile.style?.setProperty("--tile-rx", `${t.rx}deg`);
       tile.style?.setProperty("--tile-ry", `${t.ry}deg`);
       tile.style?.setProperty("--tile-glare-x", `${t.gx}%`);
       tile.style?.setProperty("--tile-glare-y", `${t.gy}%`);
-      tile.style?.setProperty("--tile-glare-opacity", "0.95");
+      tile.style?.setProperty("--tile-glare-opacity", subtle ? "0.45" : "0.9");
+      const glare = tile.querySelector?.(".tile-glare");
+      if (glare?.style) glare.style.transform = `translate3d(${(t.gx - 50) * 0.65}%, ${(t.gy - 50) * 0.65}%, 0)`;
       if (tile.dataset) tile.dataset.tilting = "1";
     } else if (activeTile) {
       clearActiveTile();

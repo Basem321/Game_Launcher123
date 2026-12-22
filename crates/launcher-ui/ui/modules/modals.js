@@ -6,21 +6,15 @@ import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js
 import { createIcon, iconSvg, setIcon } from "./icons.js";
 import { openLowerPingGameDialog } from "./lower-ping-game-consent.js";
 import { setCinematicEffectsEnabled } from "./cinematic-scene.js";
+import { setFxMode } from "./fx-controller.js";
 
 /// BUG-107: preference values interpolated into HTML must be numeric
 /// (coerced + clamped) and escaped — never raw backend strings.
-function clamp01(value, fallback) {
-  const n = Number(value);
-  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
-}
-
-/// BUG-123: modal focus management — move focus in on open, trap Tab
-/// inside the overlay, restore it on close.
+function clamp01(value, fallback) { const n = Number(value); return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback; }
 let modalReturnFocus = null;
 function focusModalFirst() {
   modalReturnFocus = document.activeElement;
-  const first = dom.modalOverlay().querySelector("button, input, select, [tabindex]");
-  first?.focus();
+  dom.modalOverlay().querySelector("button, input, select, [tabindex]")?.focus();
 }
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Tab") return;
@@ -83,6 +77,11 @@ export function openSettingsModal() {
     <label class="settings-row">Dynamic accent colors <input type="checkbox" id="optAccent" ${state.prefs.accentColors !== false ? "checked" : ""}></label>
     <label class="settings-row">Artwork on wheel slices <input type="checkbox" id="optArtwork" ${state.prefs.slideArtwork !== false ? "checked" : ""}></label>
     <label class="settings-row">Cinematic effects <input type="checkbox" id="optCinematicEffects" ${state.prefs.cinematicEffects !== false ? "checked" : ""}></label>
+    <label class="settings-row">Visual effects <select id="optVisualEffects" style="background:#191d26;color:#fff;padding:5px;border-radius:6px;">
+      <option value="full" ${(state.prefs.visualEffects || "full") === "full" ? "selected" : ""}>Full (3D &amp; Pulse)</option>
+      <option value="subtle" ${state.prefs.visualEffects === "subtle" ? "selected" : ""}>Subtle</option>
+      <option value="off" ${state.prefs.visualEffects === "off" ? "selected" : ""}>Off (Static)</option>
+    </select></label>
     <p class="settings-note">Subtle background depth, ambient motion, and card hover effects. Automatically respects Reduced Motion.</p>
     <div class="settings-section">Artwork &amp; Metadata</div>
     <p class="settings-note">No API keys are needed. Game titles (and Steam App IDs when known) are sent to the public media service to fetch artwork and info; when the service is off or unavailable, keyless sources are used: Steam store data and artwork, Wikipedia, local icons, cached images, and built-in placeholders.</p>
@@ -156,6 +155,7 @@ export async function saveModal(callbacks) {
         displayMode: state.prefs.displayMode || localStorage.getItem("radial-display-mode") || "wheel",
         onlineMediaEnabled: document.getElementById("optOnlineMedia").checked,
         cinematicEffects: document.getElementById("optCinematicEffects")?.checked !== false,
+        visualEffects: document.getElementById("optVisualEffects")?.value || (document.getElementById("optCinematicEffects")?.checked === false ? "off" : "full"),
       };
       const nextFeatures = { ...state.features };
       document.querySelectorAll("[data-feature]").forEach((input) => {
@@ -176,6 +176,7 @@ export async function saveModal(callbacks) {
       state.prefs = mergedPrefs;
       state.features = mergedFeatures;
       if (changedPrefs.includes("cinematicEffects")) setCinematicEffectsEnabled(state.prefs.cinematicEffects !== false);
+      if (changedPrefs.includes("visualEffects")) setFxMode(state.prefs.visualEffects);
       if (changedPrefs.includes("onlineMediaEnabled")) {
         state.mediaServiceStatus = await invoke("get_media_service_status", {}).catch(() => state.mediaServiceStatus);
       }

@@ -14,6 +14,8 @@ import { initLowerPing } from "./modules/lower-ping.js";
 import { initAdvanced } from "./modules/advanced.js";
 import { initPrimaryNavigation } from "./modules/primary-navigation.js";
 import { initCinematicScene } from "./modules/cinematic-scene.js";
+import { initFxController } from "./modules/fx-controller.js";
+import { initLowerPingPulse } from "./modules/lower-ping-pulse.js";
 const wheelHandlers = {
   setPage,
   launchSelected,
@@ -286,7 +288,7 @@ async function initialize() {
   }
 }
 
-initCards(wheelHandlers); initLowerPing(); initAdvanced(); initCinematicScene({ state });
+initCards(wheelHandlers); initLowerPing(); initAdvanced(); initLowerPingPulse(); initFxController({ state, invoke }); initCinematicScene({ state });
 initPrimaryNavigation({
   onLibrary: () => { cancelPendingWrappedNavigation(); returnToBaseWheel(); },
   onWrapped: openWrapped,

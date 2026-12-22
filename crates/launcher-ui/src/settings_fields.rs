@@ -7,11 +7,13 @@
 
 use crate::features::FeaturesConfig;
 use crate::json_store::update_json_object;
-use crate::launcher_settings::{normalize_display_mode, LauncherSettings};
+use crate::launcher_settings::{
+    normalize_display_mode, normalize_visual_effects, LauncherSettings,
+};
 use serde_json::Value;
 use std::path::Path;
 
-const SETTINGS_FIELDS: [&str; 16] = [
+const SETTINGS_FIELDS: [&str; 17] = [
     "soundsEnabled",
     "soundVolume",
     "muted",
@@ -28,6 +30,7 @@ const SETTINGS_FIELDS: [&str; 16] = [
     "displayMode",
     "onlineMediaEnabled",
     "cinematicEffects",
+    "visualEffects",
 ];
 
 const FEATURE_FIELDS: [&str; 15] = [
@@ -66,6 +69,7 @@ fn settings_storage_key(field: &str) -> Result<&'static str, String> {
         "displayMode" => Ok("DisplayMode"),
         "onlineMediaEnabled" => Ok("OnlineMediaEnabled"),
         "cinematicEffects" => Ok("CinematicEffects"),
+        "visualEffects" => Ok("VisualEffects"),
         _ => Err(format!("unknown settings field: {field}")),
     }
 }
@@ -88,6 +92,7 @@ fn settings_field_value(settings: &LauncherSettings, field: &str) -> Result<Valu
         "displayMode" => Value::String(normalize_display_mode(&settings.display_mode)),
         "onlineMediaEnabled" => Value::Bool(settings.online_media_enabled),
         "cinematicEffects" => Value::Bool(settings.cinematic_effects),
+        "visualEffects" => Value::String(normalize_visual_effects(&settings.visual_effects)),
         _ => return Err(format!("unknown settings field: {field}")),
     };
     Ok(value)

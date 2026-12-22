@@ -1,4 +1,4 @@
-﻿import { PAGE_SIZE, currentPageGames, dom, invoke, sfx, state } from "./state.js";
+import { PAGE_SIZE, currentPageGames, dom, invoke, sfx, state } from "./state.js";
 import { renderDetails, renderWheel } from "./wheel-render.js";
 import { setNamedLoopSpeed, startNamedLoop, stopNamedLoop, stopNamedLoopAndWait } from "./hero-media.js";
 import { registerSpinCancel, spinGameKey } from "./spin-context.js";
@@ -29,15 +29,10 @@ function resetWheelMotion(wheelSvg) {
   wheelSvg.style.transform = "rotate(0deg)";
 }
 
-function keysFor(items) {
-  return (items || []).map(spinGameKey);
-}
-
+function keysFor(items) { return (items || []).map(spinGameKey); }
 function sameKeys(items, keys) {
   if (!Array.isArray(items) || items.length !== keys.length) return false;
-  for (let i = 0; i < keys.length; i++) {
-    if (spinGameKey(items[i]) !== keys[i]) return false;
-  }
+  for (let i = 0; i < keys.length; i++) if (spinGameKey(items[i]) !== keys[i]) return false;
   return true;
 }
 

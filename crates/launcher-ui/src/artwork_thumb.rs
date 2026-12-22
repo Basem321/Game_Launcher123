@@ -2,12 +2,12 @@
 //!
 //! Every source image (Steam, SteamGridDB, resolver media, local
 //! files) converges here: the original is preserved untouched and
-//! a fixed 440×550 (4:5, 2× for the ~220×275 CSS frame) derivative
+//! a fixed 440×660 (2:3 portrait grid ratio) derivative
 //! is rendered into `artwork/thumbnails/`:
 //!
-//! - the source is cover-fitted preserving aspect ratio (never
-//!   stretched, never blurred-padded; Lanczos3 scaled to fill the
-//!   entire 440×550 canvas and center-cropped cleanly);
+//! - portrait / near-square sources (`w/h <= 1.15`) cover-fill cleanly;
+//!   wide landscape banners (`w/h > 1.15`) use a static blurred/darkened
+//!   obsidian backdrop behind the intact, centered foreground image;
 //! - decoding is resource-bounded BEFORE allocation: byte cap,
 //!   format allowlist (JPEG/PNG/WebP/GIF-first-frame), header
 //!   dimension + checked pixel-count limits, and decoder
@@ -34,10 +34,12 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 #[path = "artwork_thumb_cache.rs"]
 mod cache;
+#[path = "artwork_thumb_fit.rs"]
+mod fit;
 
 pub(crate) const THUMB_WIDTH: u32 = 440;
-pub(crate) const THUMB_HEIGHT: u32 = 550;
-const THUMB_VERSION: u32 = 4;
+pub(crate) const THUMB_HEIGHT: u32 = 660;
+const THUMB_VERSION: u32 = 5;
 
 /// Resource ceilings for untrusted artwork bytes. The byte cap
 /// bounds compressed input; dimension/pixel/allocation caps
@@ -110,34 +112,8 @@ fn encode_thumbnail(img: &DynamicImage) -> Option<(Vec<u8>, &'static str)> {
     None
 }
 
-/// Fill the entire 440×550 canvas with `source` preserving aspect
-/// ratio (no stretching, no blurred bars). Scales with Lanczos3 to
-/// cover the frame, center-crops to 440×550, and composites onto the
-/// dark card surface so transparent sources stay clean.
 fn normalize_to_card_canvas(source: &DynamicImage) -> DynamicImage {
-    let (sw, sh) = (source.width(), source.height());
-    if sw == 0 || sh == 0 {
-        return DynamicImage::new_rgba8(THUMB_WIDTH, THUMB_HEIGHT);
-    }
-    let cover_scale =
-        (f64::from(THUMB_WIDTH) / f64::from(sw)).max(f64::from(THUMB_HEIGHT) / f64::from(sh));
-    let scaled_w = ((f64::from(sw) * cover_scale).round() as u32).max(THUMB_WIDTH);
-    let scaled_h = ((f64::from(sh) * cover_scale).round() as u32).max(THUMB_HEIGHT);
-    let resized = if scaled_w == sw && scaled_h == sh {
-        source.to_rgba8()
-    } else {
-        source
-            .resize_exact(scaled_w, scaled_h, image::imageops::FilterType::Lanczos3)
-            .to_rgba8()
-    };
-    let crop_x = (scaled_w - THUMB_WIDTH) / 2;
-    let crop_y = (scaled_h - THUMB_HEIGHT) / 2;
-    let cropped =
-        image::imageops::crop_imm(&resized, crop_x, crop_y, THUMB_WIDTH, THUMB_HEIGHT).to_image();
-    let mut canvas =
-        image::RgbaImage::from_pixel(THUMB_WIDTH, THUMB_HEIGHT, image::Rgba([18, 20, 28, 255]));
-    image::imageops::overlay(&mut canvas, &cropped, 0, 0);
-    DynamicImage::ImageRgba8(canvas)
+    fit::normalize_to_card_canvas(source, THUMB_WIDTH, THUMB_HEIGHT)
 }
 
 // --- Per-stem generation locks + bounded global concurrency ---

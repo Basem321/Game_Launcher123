@@ -88,18 +88,10 @@ export function renderDetails(setPageFn) {
 }
 
 export function renderWheel(handlers) {
-  state.wheelHandlers = handlers;
-  trimSessionCaches();
+  state.wheelHandlers = handlers; trimSessionCaches();
   const list = currentPageGames();
   if (state.hoveredIndex !== null && state.hoveredIndex >= list.length) state.hoveredIndex = null;
-  // BUG-119: a franchise hover whose parent left the page must not
-  // stay pinned after its node was replaced by an async redraw.
-  if (
-    state.hoveredFranchise &&
-    !list.includes(state.hoveredFranchise.parent)
-  ) {
-    state.hoveredFranchise = null;
-  }
+  if (state.hoveredFranchise && !list.includes(state.hoveredFranchise.parent)) state.hoveredFranchise = null;
   const activeIndex = state.hoveredIndex ?? state.selected;
   const current = displayedDetailsGame();
   updateCenterHub(current, current ? itemIcon(current) : "");

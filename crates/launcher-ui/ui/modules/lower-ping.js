@@ -9,6 +9,7 @@
 // network_path_engine with verify/rollback, OFF persists only
 // LowerPingEnabled=false. Status is read from `lower_ping_local_status`.
 import { invoke, sfx, state } from "./state.js";
+import { setLowerPingPulseActive } from "./lower-ping-pulse.js";
 
 export const LOWER_PING_STATUS_OFF =
   "Off — Local Anti-Spike Mode (local switch only; no base ISP or server ping claim).";
@@ -66,6 +67,7 @@ export function renderLowerPing() {
   if (toggle) toggle.setAttribute("aria-checked", String(on));
   if (toggleText) toggleText.textContent = on ? "On" : "Off";
   if (status) status.textContent = resolved.text;
+  setLowerPingPulseActive(resolved.state === "active");
 }
 
 export async function refreshLowerPingLocalStatus() {

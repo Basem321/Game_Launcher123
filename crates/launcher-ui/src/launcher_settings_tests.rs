@@ -156,5 +156,31 @@ fn cinematic_effects_defaults_on_and_round_trips() {
 
     let json = serde_json::to_value(LauncherSettings::default()).unwrap();
     assert_eq!(json.get("cinematicEffects"), Some(&Value::Bool(true)));
+    assert_eq!(
+        json.get("visualEffects"),
+        Some(&Value::String("full".to_owned()))
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn visual_effects_normalizes_and_round_trips() {
+    let dir = test_dir("visual-effects");
+    fs::write(dir.join("settings.json"), r#"{"VisualEffects":"SUBTLE"}"#).unwrap();
+    assert_eq!(LauncherSettings::load(&dir).visual_effects, "subtle");
+    fs::write(dir.join("settings.json"), r#"{"VisualEffects":"extreme"}"#).unwrap();
+    assert_eq!(LauncherSettings::load(&dir).visual_effects, "full");
+    fs::write(
+        dir.join("settings.json"),
+        r#"{"CinematicEffects":false}"#,
+    )
+    .unwrap();
+    assert_eq!(LauncherSettings::load(&dir).visual_effects, "off");
+    let mut saved = LauncherSettings::load(&dir);
+    saved.visual_effects = "subtle".to_owned();
+    saved
+        .save_fields(&dir, &["visualEffects".to_owned()])
+        .unwrap();
+    assert_eq!(LauncherSettings::load(&dir).visual_effects, "subtle");
     let _ = fs::remove_dir_all(&dir);
 }

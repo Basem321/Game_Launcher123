@@ -206,13 +206,21 @@ pub(crate) fn prioritized_remote_attempts(
             attempts.push(("Resolver", url.to_owned()));
         }
     }
-    for (_, url) in crate::artwork_ladder::steam_portrait_ladder(effective_app_id) {
-        if !url.ends_with("/header.jpg") && !attempts.iter().any(|(_, e)| e == &url) {
-            attempts.push(("Steam", url));
+    // True portrait covers first (library_600x900, SGDB grids), then
+    // landscape capsules (capsule_616x353), then wide banners (header.jpg).
+    let steam_ladder = crate::artwork_ladder::steam_portrait_ladder(effective_app_id);
+    for (_, url) in &steam_ladder {
+        if url.ends_with("/library_600x900.jpg") && !attempts.iter().any(|(_, e)| e == url) {
+            attempts.push(("Steam", url.clone()));
         }
     }
     if let Some(url) = sgdb_grid {
         attempts.push(("SteamGridDB", url));
+    }
+    for (_, url) in steam_ladder {
+        if !url.ends_with("/header.jpg") && !attempts.iter().any(|(_, e)| e == &url) {
+            attempts.push(("Steam", url));
+        }
     }
     for raw in [&media.poster_url, &media.local_hero_path] {
         let trimmed = raw.trim();

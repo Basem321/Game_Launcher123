@@ -152,10 +152,10 @@ fn normalize_fills_canvas_preserving_aspect_without_blur() {
     }
     let src = DynamicImage::ImageRgba8(src_buf);
     let canvas = normalize_to_card_canvas(&src).to_rgba8();
-    assert_eq!((canvas.width(), canvas.height()), (440, 550));
+    assert_eq!((canvas.width(), canvas.height()), (440, 660));
     let top_left = canvas.get_pixel(4, 10);
     let top_right = canvas.get_pixel(435, 10);
-    let bottom = canvas.get_pixel(220, 535);
+    let bottom = canvas.get_pixel(220, 645);
     assert!(
         top_left[0] > 170 && top_left[2] < 100,
         "top-left edge filled with red foreground: {top_left:?}"
@@ -168,6 +168,28 @@ fn normalize_fills_canvas_preserving_aspect_without_blur() {
         bottom[2] > 170 && bottom[0] < 100,
         "bottom edge filled with blue foreground: {bottom:?}"
     );
+}
+
+#[test]
+fn landscape_banner_is_contained_over_darkened_backdrop_without_slicing() {
+    // Wide 460x215 banner: left half bright green, right half bright blue.
+    // Contained fit must preserve both horizontal halves intact inside 440x660.
+    let mut src_buf = ImageBuffer::from_pixel(460, 215, Rgba([20, 220, 40, 255]));
+    for y in 0..215 {
+        for x in 230..460 {
+            src_buf.put_pixel(x, y, Rgba([30, 60, 230, 255]));
+        }
+    }
+    let canvas = normalize_to_card_canvas(&DynamicImage::ImageRgba8(src_buf)).to_rgba8();
+    assert_eq!((canvas.width(), canvas.height()), (440, 660));
+    // Left and right edges of the centered foreground stay bright and intact.
+    let left_fg = canvas.get_pixel(24, 330);
+    let right_fg = canvas.get_pixel(416, 330);
+    assert!(left_fg[1] > 170, "left half preserved: {left_fg:?}");
+    assert!(right_fg[2] > 170, "right half preserved: {right_fg:?}");
+    // Top/bottom backdrop padding is darkened toward obsidian.
+    let top_bg = canvas.get_pixel(220, 20);
+    assert!(top_bg[0] < 100 && top_bg[1] < 120, "top backdrop darkened: {top_bg:?}");
 }
 
 #[test]

@@ -28,6 +28,9 @@ pub struct LauncherSettings {
     /// Subtle background depth, ambient motion, and card hover effects (default on).
     #[serde(default = "default_cinematic_effects")]
     pub cinematic_effects: bool,
+    /// Visual effects intensity: "full" (default), "subtle", or "off".
+    #[serde(default = "default_visual_effects")]
+    pub visual_effects: String,
 }
 
 fn default_display_mode() -> String {
@@ -40,6 +43,20 @@ fn default_online_media() -> bool {
 
 fn default_cinematic_effects() -> bool {
     true
+}
+
+fn default_visual_effects() -> String {
+    "full".to_owned()
+}
+
+/// Normalize a stored/user visual effects mode; anything unknown is "full".
+pub fn normalize_visual_effects(value: &str) -> String {
+    let lower = value.trim().to_ascii_lowercase();
+    if lower == "subtle" || lower == "off" {
+        lower
+    } else {
+        "full".to_owned()
+    }
 }
 
 /// Normalize a stored/user display mode; anything unknown is "wheel".
@@ -71,6 +88,7 @@ impl Default for LauncherSettings {
             display_mode: default_display_mode(),
             online_media_enabled: default_online_media(),
             cinematic_effects: default_cinematic_effects(),
+            visual_effects: default_visual_effects(),
         }
     }
 }
@@ -129,6 +147,11 @@ impl LauncherSettings {
             &mut settings.online_media_enabled,
         );
         read_bool(obj, "CinematicEffects", &mut settings.cinematic_effects);
+        if let Some(fx) = obj.get("VisualEffects").and_then(Value::as_str) {
+            settings.visual_effects = normalize_visual_effects(fx);
+        } else if !settings.cinematic_effects {
+            settings.visual_effects = "off".to_owned();
+        }
         // Legacy keys from removed features (e.g. old proxy/media fields) are ignored.
         if let Some(mode) = obj.get("DisplayMode").and_then(Value::as_str) {
             settings.display_mode = normalize_display_mode(mode);

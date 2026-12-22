@@ -109,6 +109,11 @@ export function artworkImageFailed(game, img, tile, handlers) {
   img.removeAttribute("src");
   const placeholder = tile.querySelector(".tile-placeholder");
   if (placeholder) placeholder.hidden = false;
+  const bg = tile.querySelector?.(".tile-art-bg");
+  const vignette = tile.querySelector?.(".tile-art-vignette");
+  if (bg) { bg.hidden = true; bg.removeAttribute("src"); }
+  if (vignette) vignette.hidden = true;
+  delete img.dataset.landscape;
   const key = gameKey(game);
   const attempts = artRetries.get(key) || 0;
   const action = recoveryAction(attempts, img.isConnected, img.dataset.fallback === "1");
@@ -133,7 +138,26 @@ export function shouldResetArtworkRetries(img) {
   return Boolean(img) && img.dataset.fallback !== "1";
 }
 
-export function artworkImageLoaded(game, img) {
+function syncLandscapeFallback(img, tile) {
+  if (!img || !tile) return;
+  const bg = tile.querySelector?.(".tile-art-bg");
+  const vignette = tile.querySelector?.(".tile-art-vignette");
+  const w = Number(img.naturalWidth) || 0;
+  const h = Number(img.naturalHeight) || 0;
+  const isLandscape = img.dataset.fallback !== "1" && w > 0 && h > 0 && (w / h) > 1.15;
+  if (isLandscape) {
+    img.dataset.landscape = "1";
+    if (bg) { bg.src = img.src; bg.hidden = false; }
+    if (vignette) vignette.hidden = false;
+  } else {
+    delete img.dataset.landscape;
+    if (bg) { bg.hidden = true; bg.removeAttribute("src"); }
+    if (vignette) vignette.hidden = true;
+  }
+}
+
+export function artworkImageLoaded(game, img, tile = null) {
+  if (tile) syncLandscapeFallback(img, tile);
   if (!shouldResetArtworkRetries(img)) return;
   const key = gameKey(game);
   artRetries.delete(key);
