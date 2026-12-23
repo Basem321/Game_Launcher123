@@ -189,7 +189,10 @@ fn landscape_banner_is_contained_over_darkened_backdrop_without_slicing() {
     assert!(right_fg[2] > 170, "right half preserved: {right_fg:?}");
     // Top/bottom backdrop padding is darkened toward obsidian.
     let top_bg = canvas.get_pixel(220, 20);
-    assert!(top_bg[0] < 100 && top_bg[1] < 120, "top backdrop darkened: {top_bg:?}");
+    assert!(
+        top_bg[0] < 100 && top_bg[1] < 120,
+        "top backdrop darkened: {top_bg:?}"
+    );
 }
 
 #[test]

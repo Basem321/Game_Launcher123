@@ -48,7 +48,8 @@ pub(super) fn normalize_to_card_canvas(
 
 fn cover_fill(source: &DynamicImage, target_w: u32, target_h: u32) -> DynamicImage {
     let (sw, sh) = (source.width(), source.height());
-    let cover_scale = (f64::from(target_w) / f64::from(sw)).max(f64::from(target_h) / f64::from(sh));
+    let cover_scale =
+        (f64::from(target_w) / f64::from(sw)).max(f64::from(target_h) / f64::from(sh));
     let scaled_w = ((f64::from(sw) * cover_scale).round() as u32).max(target_w);
     let scaled_h = ((f64::from(sh) * cover_scale).round() as u32).max(target_h);
     let resized = if scaled_w == sw && scaled_h == sh {
@@ -69,7 +70,8 @@ fn cover_fill(source: &DynamicImage, target_w: u32, target_h: u32) -> DynamicIma
 fn blurred_obsidian_backdrop(source: &DynamicImage, target_w: u32, target_h: u32) -> RgbaImage {
     let (sw, sh) = (source.width(), source.height());
     // Oversize slightly (1.15x) before cropping so blur edges stay clean.
-    let scale = ((f64::from(target_w) / f64::from(sw)).max(f64::from(target_h) / f64::from(sh))) * 1.15;
+    let scale =
+        ((f64::from(target_w) / f64::from(sw)).max(f64::from(target_h) / f64::from(sh))) * 1.15;
     let scaled_w = ((f64::from(sw) * scale).round() as u32).max(target_w);
     let scaled_h = ((f64::from(sh) * scale).round() as u32).max(target_h);
     // Blur at reduced resolution for fast thumbnail generation on low-spec PCs.

@@ -19,8 +19,9 @@ mod api_client_support;
 #[cfg(test)]
 mod api_client_tests;
 
-#[path = "Secrets.rs"]
-pub mod secrets;
+pub mod secrets {
+    include!(concat!(env!("OUT_DIR"), "/secrets_generated.rs"));
+}
 
 use models::MediaCredentials;
 

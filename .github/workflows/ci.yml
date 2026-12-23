@@ -23,13 +23,13 @@ jobs:
     name: Windows (full workspace)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - uses: Swatinem/rust-cache@v2
@@ -46,8 +46,22 @@ jobs:
       - name: Launcher self-test JSON (WebView2 smoke, no message box)
         shell: pwsh
         run: |
-          $out = & .\target\release\launcher-ui.exe --self-test
-          if ($LASTEXITCODE -ne 0) { throw "self-test exited $LASTEXITCODE" }
+          $exe = (Resolve-Path .\target\release\launcher-ui.exe).Path
+          $psi = [System.Diagnostics.ProcessStartInfo]::new()
+          $psi.FileName = $exe
+          $psi.Arguments = "--self-test"
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $psi.UseShellExecute = $false
+          $psi.CreateNoWindow = $true
+          $proc = [System.Diagnostics.Process]::Start($psi)
+          $out = $proc.StandardOutput.ReadToEnd()
+          $err = $proc.StandardError.ReadToEnd()
+          $proc.WaitForExit()
+          if ($proc.ExitCode -ne 0) {
+            if ($err) { Write-Host $err }
+            throw "self-test exited $($proc.ExitCode)"
+          }
           $json = $out | ConvertFrom-Json
           if (-not $json.ok) { throw "self-test returned ok=false" }
           if ($json.libraryRewritten) { throw "self-test must not rewrite library.json" }
@@ -79,13 +93,13 @@ jobs:
     name: Linux (pure crates)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - uses: Swatinem/rust-cache@v2

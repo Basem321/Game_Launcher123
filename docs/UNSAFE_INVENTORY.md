@@ -9,7 +9,7 @@ enclosing function (nearest preceding `fn` in the same file; `<top>` when none).
 This is an inventory for review, not a safety proof: every new FFI block still
 needs documented preconditions and failure behavior in code review.
 
-- Rust files scanned: 338
+- Rust files scanned: 339
 - Files containing `unsafe`: 55
 - Total `unsafe` occurrences: 334
 - By kind: block 322, fn 12, impl 0, trait 0, extern-block 0
