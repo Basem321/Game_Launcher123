@@ -1,5 +1,56 @@
 use super::*;
 
+/// Strict title identity: lowercase alphanumeric words only, so edition
+/// words ("Demo", "Remastered") are never stripped.
+fn strict_title_eq(a: &str, b: &str) -> bool {
+    let key = |s: &str| {
+        s.to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let (ka, kb) = (key(a), key(b));
+    !ka.is_empty() && ka == kb
+}
+
+/// True when a cached media entry can stand for an explicit Fix Match
+/// override. A stale entry with conflicting ids, or one missing the
+/// overridden id without the override's portrait cover, is re-resolved.
+pub(super) fn override_consistent(ov: Option<&OverrideEntry>, hit: &MediaResult) -> bool {
+    let Some(ov) = ov else {
+        return true;
+    };
+    let want = [
+        ov.igdb_game_id.trim(),
+        ov.steam_grid_db_game_id.trim(),
+        ov.app_id.trim(),
+    ];
+    let got = [
+        hit.igdb_game_id.trim(),
+        hit.steam_grid_db_game_id.trim(),
+        hit.app_id.trim(),
+    ];
+    if want
+        .iter()
+        .zip(got.iter())
+        .any(|(w, g)| !w.is_empty() && !g.is_empty() && w != g)
+    {
+        return false;
+    }
+    let missing_id = want
+        .iter()
+        .zip(got.iter())
+        .any(|(w, g)| !w.is_empty() && g.is_empty());
+    if !missing_id {
+        return true;
+    }
+    let has_cover = !hit.cover_url.trim().is_empty() && !hit.cover_url.contains("/header.jpg");
+    has_cover && strict_title_eq(&ov.display_name, &hit.title)
+}
+
 impl<'a> MediaResolver<'a> {
     #[cfg(test)]
     pub(crate) fn with_endpoints(mut self, endpoints: ProviderEndpoints) -> Self {
@@ -113,5 +164,60 @@ impl<'a> MediaResolver<'a> {
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{override_consistent, OverrideEntry};
+    use crate::models::MediaResult;
+
+    fn hit(title: &str, igdb: &str, sgdb: &str, app: &str, cover: &str) -> MediaResult {
+        MediaResult {
+            title: title.to_owned(),
+            igdb_game_id: igdb.to_owned(),
+            steam_grid_db_game_id: sgdb.to_owned(),
+            app_id: app.to_owned(),
+            cover_url: cover.to_owned(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn stale_override_cache_without_matching_id_or_cover_is_rejected() {
+        let ov = OverrideEntry {
+            display_name: "Run Rob Run!".to_owned(),
+            igdb_game_id: "125608".to_owned(),
+            ..Default::default()
+        };
+        let stale = hit("ROB RUN", "", "", "4262460", "");
+        assert!(!override_consistent(Some(&ov), &stale));
+        let fresh = hit(
+            "Run Rob Run!",
+            "125608",
+            "5529636",
+            "4262460",
+            "https://cdn2.steamgriddb.com/grid/x.png",
+        );
+        assert!(override_consistent(Some(&ov), &fresh));
+        assert!(override_consistent(None, &stale));
+    }
+
+    #[test]
+    fn missing_sgdb_id_is_accepted_only_with_portrait_cover_and_strict_title() {
+        let ov = OverrideEntry {
+            display_name: "Mayday Airways".to_owned(),
+            steam_grid_db_game_id: "5559063".to_owned(),
+            ..Default::default()
+        };
+        let cover = "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/codv80.jpg";
+        let ok = hit("Mayday Airways", "428713", "", "5480890", cover);
+        assert!(override_consistent(Some(&ov), &ok));
+        let demo_title = hit("Mayday Airways Demo", "428713", "", "5480890", cover);
+        assert!(!override_consistent(Some(&ov), &demo_title));
+        let banner_only = hit("Mayday Airways", "428713", "", "5480890", "");
+        assert!(!override_consistent(Some(&ov), &banner_only));
+        let conflict = hit("Mayday Airways", "428713", "999", "5480890", cover);
+        assert!(!override_consistent(Some(&ov), &conflict));
     }
 }

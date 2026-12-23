@@ -9,9 +9,9 @@
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, Rgba, RgbaImage};
 
-pub(super) const LANDSCAPE_RATIO_THRESHOLD: f64 = 1.15;
+pub(crate) const LANDSCAPE_RATIO_THRESHOLD: f64 = 1.15;
 
-pub(super) fn is_landscape_ratio(width: u32, height: u32) -> bool {
+pub(crate) fn is_landscape_ratio(width: u32, height: u32) -> bool {
     height > 0 && (f64::from(width) / f64::from(height)) > LANDSCAPE_RATIO_THRESHOLD
 }
 

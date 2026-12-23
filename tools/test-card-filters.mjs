@@ -9,6 +9,8 @@ import {
   normalizeTimestampMs,
   startOfLocalDayMs,
   inTimeWindow,
+  isCardFilterActive,
+  formatCardsCount,
 } from "../crates/launcher-ui/ui/modules/card-filters.js";
 
 const at = (y, mo, d, h = 0, mi = 0, s = 0, ms = 0) => new Date(y, mo, d, h, mi, s, ms).getTime();
@@ -91,4 +93,21 @@ test("startOfLocalDayMs is local midnight across a DST transition if present", (
     assert.equal(inTimeWindow(start - 1, "today", at(y, mo, d, 23, 59)), false);
     assert.equal(inTimeWindow(start, "today", at(y, mo, d, 23, 59)), true);
   }
+});
+
+test("isCardFilterActive is true only for non-empty search, non-recent sort, or non-all time", () => {
+  assert.equal(isCardFilterActive({ query: "", sort: "recent", time: "all" }), false);
+  assert.equal(isCardFilterActive({ query: "   ", sort: "recent", time: "all" }), false);
+  assert.equal(isCardFilterActive({}), false);
+  assert.equal(isCardFilterActive({ query: "hades", sort: "recent", time: "all" }), true);
+  assert.equal(isCardFilterActive({ query: "", sort: "most", time: "all" }), true);
+  assert.equal(isCardFilterActive({ query: "", sort: "recent", time: "7d" }), true);
+});
+
+test("formatCardsCount uses short 10 games / 3 of 10 copy", () => {
+  assert.equal(formatCardsCount(10, 10), "10 games");
+  assert.equal(formatCardsCount(1, 1), "1 game");
+  assert.equal(formatCardsCount(3, 10), "3 of 10");
+  assert.equal(formatCardsCount(0, 10), "0 of 10");
+  assert.equal(formatCardsCount(0, 0), "0 games");
 });

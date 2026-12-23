@@ -2,6 +2,8 @@
 pub(crate) mod media_credentials;
 #[path = "media_legacy_keys.rs"]
 mod media_legacy_keys;
+#[path = "media_name_cover.rs"]
+mod media_name_cover;
 #[path = "media_override.rs"]
 mod media_override;
 #[path = "media_resolve.rs"]

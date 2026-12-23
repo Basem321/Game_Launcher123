@@ -190,24 +190,52 @@ fn match_key_identity_is_stable_and_association_scoped() {
     );
 }
 
+fn raw_sidecar(dir: &Path, version: u64, file_name: &str, url: &str, manual: bool) -> String {
+    let raw = serde_json::json!({
+        "version": version,
+        "matchKey": "steam:1245620",
+        "originalFile": file_name,
+        "sourceUrl": url,
+        "artworkType": "portrait",
+        "manual": manual,
+    })
+    .to_string();
+    std::fs::write(dir.join("game.json"), &raw).unwrap();
+    raw
+}
+
 #[test]
-fn legacy_v1_landscape_sidecar_flags_for_portrait_upgrade_and_v2_does_not() {
-    let dir = test_dir("legacy-v1-header");
+fn legacy_v1_and_v2_landscape_sidecars_flag_once_but_v3_and_manual_do_not() {
+    let dir = test_dir("legacy-v2-header");
     let (original, _) = store_original(&dir, "game", &fake_png(5)).unwrap();
     let file_name = original.file_name().unwrap().to_str().unwrap().to_owned();
-    std::fs::write(
-        dir.join("game.json"),
-        serde_json::json!({
-            "version": 1,
-            "matchKey": "steam:1245620",
-            "originalFile": file_name,
-            "sourceUrl": "https://shared.akamai.steamstatic.com/steam/apps/1245620/header.jpg",
-        })
-        .to_string(),
-    )
-    .unwrap();
+    let header =
+        "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/x/header.jpg";
+
+    // v1 header flagged.
+    raw_sidecar(&dir, 1, &file_name, header, false);
     assert!(is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
 
+    // v2 sidecar mislabeled as "portrait" (old URL-only heuristic): its
+    // header URL still marks it as a legacy landscape.
+    raw_sidecar(&dir, 2, &file_name, header, false);
+    assert!(is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
+
+    // A v2 portrait URL is not a landscape and is never rechecked.
+    raw_sidecar(
+        &dir,
+        2,
+        &file_name,
+        "https://images.igdb.com/igdb/image/upload/t_cover_big/x.jpg",
+        false,
+    );
+    assert!(!is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
+
+    // Explicit/manual landscape art always wins: never rechecked.
+    raw_sidecar(&dir, 2, &file_name, header, true);
+    assert!(!is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
+
+    // v3 is final even when it records a landscape.
     write_sidecar(
         &dir,
         "game",
@@ -217,6 +245,47 @@ fn legacy_v1_landscape_sidecar_flags_for_portrait_upgrade_and_v2_does_not() {
         &file_name,
     )
     .unwrap();
+    assert_eq!(read_sidecar(&dir, "game").unwrap().version, 3);
+    assert!(read_sidecar(&dir, "game").unwrap().is_landscape);
     assert!(!is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sidecar_v3_classifies_shape_from_pixels_over_url_hints() {
+    let dir = test_dir("legacy-dims");
+    let (original, _) = store_original(&dir, "game", &fake_png(6)).unwrap();
+    let file_name = original.file_name().unwrap().to_str().unwrap().to_owned();
+    let header = "https://shared.akamai.steamstatic.com/steam/apps/1245620/x/header.jpg";
+    // Validated 600x900 pixels win over a misleading header URL.
+    write_sidecar_entry(
+        &dir,
+        "game",
+        "steam:1245620",
+        "Resolver",
+        header,
+        &file_name,
+        600,
+        900,
+        false,
+        SIDECAR_VERSION,
+    )
+    .unwrap();
+    assert!(!read_sidecar(&dir, "game").unwrap().is_landscape);
+    // Validated 460x215 pixels are landscape regardless of URL.
+    write_sidecar_entry(
+        &dir,
+        "game",
+        "steam:1245620",
+        "Resolver",
+        "https://images.igdb.com/x.jpg",
+        &file_name,
+        460,
+        215,
+        false,
+        SIDECAR_VERSION,
+    )
+    .unwrap();
+    assert!(read_sidecar(&dir, "game").unwrap().is_landscape);
     let _ = std::fs::remove_dir_all(&dir);
 }

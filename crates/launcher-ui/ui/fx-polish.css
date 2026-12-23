@@ -62,14 +62,15 @@
 .cards-controls .dd-wrap { flex: 0 1 auto; min-width: max-content; }
 .cards-controls .dd-btn { min-height: 36px; max-width: none; padding: 0 11px; gap: 6px; font-size: 12px; white-space: nowrap; }
 .cards-controls .dd-btn .dd-label { overflow: visible; text-overflow: clip; white-space: nowrap; }
-.cards-meta-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
-.cards-clear-btn { min-height: 28px; padding: 0 10px; font-size: 11.5px; }
-.cards-count { margin-left: auto; font-size: 11.5px; }
+.cards-clear-btn { min-height: 28px; padding: 0 9px; gap: 5px; font-size: 11.5px; white-space: nowrap; flex: none; }
+.cards-clear-btn .icon { --icon-size: 12px; }
+.cards-count { margin-left: auto; font-size: 11.5px; white-space: nowrap; }
 .cards-view { padding-bottom: 24px; padding-right: 4px; }
 body.cards-mode .wheel-tools { display: none; }
 
 /* --- Cards Grid: 2:3 portrait, smart landscape fallback, rigid baseline --- */
 .cards-grid { perspective: 900px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@container (min-width: 780px) { .cards-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .game-tile {
   position: relative; overflow: visible; transform-style: preserve-3d;
   border: 1px solid rgba(245, 247, 250, 0.11); border-radius: 16px;
@@ -82,7 +83,7 @@ body.cards-mode .wheel-tools { display: none; }
   transform-style: preserve-3d; backface-visibility: hidden;
 }
 .tile-media-clip {
-  position: relative; width: 100%; aspect-ratio: 3 / 4; flex: none;
+  position: relative; width: 100%; aspect-ratio: 2 / 3; flex: none;
   overflow: hidden; border-radius: 15px 15px 0 0;
   background: linear-gradient(160deg, #1b1f2a, #0b0d13);
 }
@@ -176,6 +177,9 @@ body.cards-mode .wheel-tools { display: none; }
 .hud-reticle.br { bottom: 8px; right: 8px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
 .game-card.details-locked .game-summary-row { margin-bottom: 10px; gap: 6px; }
 .game-card.details-locked .game-desc { font-size: 13px; line-height: 1.42; max-height: 3.1em; -webkit-line-clamp: 2; }
+@media (min-height: 720px) {
+  .game-card.details-locked .game-desc { max-height: 5.68em; -webkit-line-clamp: 4; }
+}
 .game-card.details-locked .actions { gap: 10px; flex-wrap: nowrap; }
 .game-card.details-locked .play-btn { min-height: 44px; min-width: 148px; padding: 0 22px; font-size: 14px; position: relative; overflow: hidden; }
 .game-card.details-locked .info-btn { min-height: 44px; min-width: 120px; padding: 0 14px; font-size: 13px; }
@@ -215,8 +219,7 @@ body.cards-mode .wheel-tools { display: none; }
   mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
   transition: opacity 220ms ease;
 }
-.lower-ping-row[data-state="active"] .lower-ping-radar,
-.lower-ping-row[data-state="needs-guard"] .lower-ping-radar {
+.lower-ping-row[data-state="active"] .lower-ping-radar {
   opacity: 0.85; animation: radarSpin 7s linear infinite;
 }
 @keyframes radarSpin { to { transform: rotate(360deg); } }
@@ -226,7 +229,10 @@ html[data-fx="subtle"] .game-tile.selected::after,
 html[data-fx="subtle"] .horizon-grid-plane { animation: none; }
 html[data-fx="subtle"] .lower-ping-radar { animation-duration: 12s; }
 html[data-fx="off"] .horizon-grid-wrap,
-html[data-fx="off"] .lower-ping-radar { display: none !important; }
+html[data-fx="off"] .lower-ping-radar,
+html[data-fx="off"] .tile-glare,
+html[data-fx="off"] .launch-ripple { display: none !important; }
+html[data-fx="off"] .game-tile .tile-art::after { opacity: 0 !important; }
 html[data-fx="off"] .game-tile,
 html[data-fx="off"] .tile-inner,
 html[data-fx="off"] .tile-media-clip,
@@ -237,16 +243,33 @@ html[data-fx="off"] .tile-actions { transform: none !important; transition: none
 html[data-fx="off"] .game-tile.selected::after,
 html[data-fx="off"] .status-led,
 html[data-fx="off"] .lower-ping-led,
-html[data-fx="off"] .dot-green { animation: none !important; }
+html[data-fx="off"] .dot-green,
+html[data-fx="off"] .center-hub,
+html[data-fx="off"] .center-hub[data-mode="gamble"] svg,
+html[data-fx="off"] .orbit-spark::before,
+html[data-fx="off"] .orbit-spark.is-hit,
+html[data-fx="off"] .horizon-grid-plane,
+html[data-fx="off"] .cinematic-mote,
+html[data-fx="off"] .cinematic-vignette::before,
+html[data-fx="off"] .is-busy .icon-svg,
+html[data-fx="off"] .footer-rescan-btn.is-busy .icon-svg,
+html[data-fx="off"] .launch-ripple { animation: none !important; }
 body.fx-paused .horizon-grid-plane,
 body.fx-paused .game-tile.selected::after,
 body.fx-paused .lower-ping-radar,
 body.fx-paused .status-led,
 body.fx-paused .lower-ping-led,
 body.fx-paused .dot-green,
+body.fx-paused .center-hub,
+body.fx-paused .center-hub[data-mode="gamble"] svg,
+body.fx-paused .orbit-spark::before,
+body.fx-paused .orbit-spark.is-hit,
 body.fx-paused .cinematic-mote,
 body.fx-paused .cinematic-vignette::before { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) {
-  .horizon-grid-wrap, .lower-ping-radar { display: none !important; }
-  .game-tile.selected::after, .status-led, .lower-ping-led, .dot-green { animation: none !important; }
+  .horizon-grid-wrap, .lower-ping-radar, .tile-glare, .launch-ripple { display: none !important; }
+  .game-tile.selected::after, .status-led, .lower-ping-led, .dot-green,
+  .center-hub, .center-hub[data-mode="gamble"] svg, .orbit-spark::before, .orbit-spark.is-hit { animation: none !important; }
+  .game-tile, .game-tile:hover, .game-tile:hover .tile-art-img { transform: none !important; }
+  .game-tile .tile-art::after { opacity: 0 !important; }
 }

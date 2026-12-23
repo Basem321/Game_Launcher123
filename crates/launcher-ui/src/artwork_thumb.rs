@@ -36,6 +36,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 mod cache;
 #[path = "artwork_thumb_fit.rs"]
 mod fit;
+pub(crate) use fit::is_landscape_ratio;
 
 pub(crate) const THUMB_WIDTH: u32 = 440;
 pub(crate) const THUMB_HEIGHT: u32 = 660;

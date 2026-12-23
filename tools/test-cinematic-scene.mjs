@@ -23,6 +23,7 @@ const {
   computeParallaxOffsets,
   createCinematicController,
 } = await import("../crates/launcher-ui/ui/modules/cinematic-scene.js");
+const { setFxMode, setPauseReason } = await import("../crates/launcher-ui/ui/modules/fx-controller.js");
 
 function makeStyle() {
   const map = new Map();
@@ -222,8 +223,8 @@ test("touch, reduced-motion, narrow viewport, and hidden window disable pointer 
     assert.equal(h.htmlEl.style.getPropertyValue("--parallax-bg-x"), "-4px");
 
     h.setHidden(true);
-    assert.ok(h.bodyEl.classList.contains("cinematic-paused"));
-    assert.equal(h.htmlEl.style.getPropertyValue("--parallax-bg-x"), "0px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--parallax-bg-x"), "0px", "hidden window resets parallax");
+    assert.ok(!h.bodyEl.classList.contains("cinematic-paused"), "scene controller never owns FX body classes");
 
     h.setHidden(false);
     assert.ok(!h.bodyEl.classList.contains("cinematic-paused"));
@@ -249,13 +250,46 @@ test("only one hovered card tilts at a time and resets on leave or opt-out", () 
     assert.equal(tileA.style.getPropertyValue("--tile-ry"), "0deg");
     assert.equal(tileB.dataset.tilting, "1");
 
-    // Disable Cinematic Effects -> resets active card and parallax immediately.
+    // Local opt-out resets active card and parallax immediately without owning FX classes.
     h.ctrl.setEnabled(false);
-    assert.ok(h.bodyEl.classList.contains("cinematic-effects-off"));
+    assert.ok(!h.bodyEl.classList.contains("cinematic-effects-off"));
     assert.equal(tileB.dataset.tilting, undefined);
     assert.equal(tileB.style.getPropertyValue("--tile-glare-opacity"), "0");
     assert.equal(h.htmlEl.style.getPropertyValue("--parallax-bg-x"), "0px");
   } finally { h.cleanup(); }
+});
+
+test("FX Off and auto-pause from fx-controller disable parallax, tilt, and glare", () => {
+  const h = createHarness();
+  const tile = makeTile();
+  h.gridEl.children.push(tile);
+  try {
+    h.pointerMove({ pointerType: "mouse", clientX: 120, clientY: 120, target: tile });
+    h.flushRaf();
+    assert.equal(tile.dataset.tilting, "1");
+    assert.notEqual(h.htmlEl.style.getPropertyValue("--parallax-bg-x"), "0px");
+
+    setFxMode("off");
+    assert.equal(tile.dataset.tilting, undefined, "Off clears active tilt");
+    assert.equal(h.htmlEl.style.getPropertyValue("--parallax-bg-x"), "0px", "Off clears parallax");
+    h.pointerMove({ pointerType: "mouse", clientX: 180, clientY: 180, target: tile });
+    assert.equal(h.rafs.size, 0, "no pointer RAF in Off");
+    assert.equal(h.ctrl.isEnabled(), false);
+
+    setFxMode("full");
+    setPauseReason("test-pause", true);
+    h.pointerMove({ pointerType: "mouse", clientX: 180, clientY: 180, target: tile });
+    assert.equal(h.rafs.size, 0, "no pointer RAF while paused");
+    setPauseReason("test-pause", false);
+    h.advance(60);
+    h.pointerMove({ pointerType: "mouse", clientX: 180, clientY: 180, target: tile });
+    h.flushRaf();
+    assert.equal(tile.dataset.tilting, "1", "tilt resumes after resume");
+  } finally {
+    setPauseReason("test-pause", false);
+    setFxMode("full");
+    h.cleanup();
+  }
 });
 
 test("detached card tiles are never written to after grid rebuild", () => {
@@ -273,11 +307,19 @@ test("detached card tiles are never written to after grid rebuild", () => {
   } finally { h.cleanup(); }
 });
 
-test("Settings modal wires Cinematic Effects separately from cinematic_mode", () => {
-  assert.ok(modalsJs.includes('id="optCinematicEffects"'));
-  assert.ok(modalsJs.includes("cinematicEffects: document.getElementById"));
+test("Settings modal has one Visual effects control and fx-controller owns FX classes", () => {
+  const fxControllerJs = readUi("modules/fx-controller.js");
+  assert.ok(!modalsJs.includes('id="optCinematicEffects"'), "separate Cinematic effects checkbox removed");
+  assert.ok(modalsJs.includes('id="optVisualEffects"'), "Visual effects select stays");
+  assert.ok(modalsJs.includes('cinematicEffects: visualEffects !== "off"'), "legacy pref derives from visualEffects");
+  assert.ok(!modalsJs.includes("setCinematicEffectsEnabled"));
+  assert.ok(modalsJs.includes("setFxMode(state.prefs.visualEffects)"));
   assert.ok(modalsJs.includes('featureCheck("cinematic_mode", "Dim launcher chrome")'), "cinematic_mode semantics untouched");
   assert.ok(appJs.includes("initCinematicScene({ state })"));
+  assert.ok(fxControllerJs.includes('classList.toggle("cinematic-paused"'));
+  assert.ok(fxControllerJs.includes('classList.toggle("cinematic-effects-off"'));
+  assert.ok(!sceneJs.includes('classList.toggle("cinematic-paused"'));
+  assert.ok(!sceneJs.includes('classList.toggle("cinematic-effects-off"'));
   assert.ok(css.includes("body.cinematic-effects-off .cinematic-particles"));
   assert.ok(css.includes("body.cinematic-effects-off .game-tile .tile-art::after { opacity: 0; }"));
   assert.ok(css.includes(".cinematic-vignette { transform: none; }"));

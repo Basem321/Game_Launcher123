@@ -5,7 +5,7 @@ import { artworkImageFailed, artworkImageLoaded, ensureArtwork } from "./card-ar
 import { launchGame, restoreWheelSelection } from "./navigation.js";
 import { showItemMenu } from "./modals.js";
 import { spinContextLocked } from "./spin-context.js";
-import { inTimeWindow as timeMatches } from "./card-filters.js";
+import { formatCardsCount, inTimeWindow as timeMatches, isCardFilterActive } from "./card-filters.js";
 import { createIcon } from "./icons.js";
 import "./dropdowns.js"; // themed dropdowns for the toolbar selects (side-effect init)
 
@@ -92,7 +92,8 @@ export function applyFiltered({ preserve = true, render = true } = {}) {
   let idx = prevId ? state.visibleGames.findIndex((g) => gameKey(g) === prevId) : -1; if (idx < 0) idx = 0;
   state.page = Math.floor(idx / PAGE_SIZE); state.selected = idx % PAGE_SIZE; state.hoveredIndex = null; state.hoveredFranchise = null;
   syncTileSelection();
-  el("cardsCount").textContent = state.visibleGames.length ? `Showing ${state.visibleGames.length} of ${baseCount} games` : "";
+  el("cardsCount").textContent = formatCardsCount(state.visibleGames.length, baseCount);
+  el("cardClearFilters").hidden = !isCardFilterActive(filters);
   if (render && prevId !== gameKey(state.visibleGames[idx])) handlers?.renderDetails();
   return state.visibleGames;
 }

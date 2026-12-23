@@ -34,15 +34,22 @@ pub(crate) fn stem_lock(stem: &str) -> Arc<Mutex<()>> {
         .clone()
 }
 
+/// v3 records validated dimensions and the manual flag (one recheck for legacy landscapes).
+pub(crate) const SIDECAR_VERSION: u64 = 3;
+
+pub(crate) use super::identity::{match_key_for, override_match_key_in};
+
 #[derive(Debug, Clone)]
 pub(crate) struct ArtworkSidecar {
     pub match_key: String,
     pub original_file: String,
     pub version: u64,
     pub source_url: String,
+    pub manual: bool,
+    pub is_landscape: bool,
 }
 
-fn sidecar_path(dir: &Path, stem: &str) -> PathBuf {
+pub(super) fn sidecar_path(dir: &Path, stem: &str) -> PathBuf {
     dir.join(format!("{stem}.json"))
 }
 
@@ -56,7 +63,7 @@ fn safe_file_name(name: &str) -> bool {
         && Path::new(name).components().count() == 1
 }
 
-fn read_json(dir: &Path, stem: &str) -> Option<serde_json::Value> {
+pub(super) fn read_json(dir: &Path, stem: &str) -> Option<serde_json::Value> {
     let raw = std::fs::read_to_string(sidecar_path(dir, stem)).ok()?;
     serde_json::from_str(&raw).ok()
 }
@@ -75,25 +82,53 @@ pub(crate) fn read_sidecar(dir: &Path, stem: &str) -> Option<ArtworkSidecar> {
         .unwrap_or("")
         .trim()
         .to_owned();
+    let width = value.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let height = value.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let manual = value
+        .get("manual")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let is_landscape =
+        super::candidates::stored_is_landscape(dir, &original_file, width, height, &source_url)
+            .unwrap_or_else(|| {
+                value.get("artworkType").and_then(|v| v.as_str()) == Some("landscape")
+            });
     Some(ArtworkSidecar {
         match_key,
         original_file,
         version,
         source_url,
+        manual,
+        is_landscape,
     })
 }
 
-/// True when a v1 sidecar cached a wide Steam header or SGDB hero
-/// instead of a portrait cover for the current match.
+/// True when an older non-manual sidecar cached landscape art for
+/// the current match and has not yet been rechecked for a portrait.
 pub(crate) fn is_legacy_landscape_sidecar(dir: &Path, stem: &str, match_key: &str) -> bool {
     let Some(sidecar) = read_sidecar(dir, stem) else {
         return false;
     };
-    if sidecar.match_key != match_key || sidecar.version >= 2 {
+    sidecar.match_key == match_key
+        && !sidecar.manual
+        && sidecar.version < SIDECAR_VERSION
+        && sidecar.is_landscape
+}
+
+/// Mark a legacy association final (v3; `manual` records an explicit Fix Match).
+pub(crate) fn mark_sidecar_final(dir: &Path, stem: &str, match_key: &str, manual: bool) -> bool {
+    let Some(mut value) = read_json(dir, stem) else {
+        return false;
+    };
+    if value.get("matchKey").and_then(|v| v.as_str()) != Some(match_key) {
         return false;
     }
-    let lower = sidecar.source_url.to_ascii_lowercase();
-    lower.contains("/header.jpg") || lower.contains("/heroes/")
+    value["version"] = serde_json::json!(SIDECAR_VERSION);
+    value["manual"] = serde_json::json!(manual);
+    if read_sidecar(dir, stem).is_some_and(|sidecar| sidecar.is_landscape) {
+        value["artworkType"] = serde_json::json!("landscape");
+    }
+    write_atomic(&sidecar_path(dir, stem), value.to_string().as_bytes()).is_some()
 }
 
 fn read_prefix(path: &Path, limit: u64) -> Option<Vec<u8>> {
@@ -103,7 +138,7 @@ fn read_prefix(path: &Path, limit: u64) -> Option<Vec<u8>> {
     (!bytes.is_empty()).then_some(bytes)
 }
 
-fn write_atomic(destination: &Path, bytes: &[u8]) -> Option<()> {
+pub(super) fn write_atomic(destination: &Path, bytes: &[u8]) -> Option<()> {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = destination.with_extension(format!("tmp-{}-{seq}", std::process::id()));
@@ -187,6 +222,7 @@ pub(crate) fn write_sidecar(
 
 /// Same association plus the validated image dimensions (width/height in
 /// pixels) so the cache records the verified URL and size.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sidecar_sized(
     dir: &Path,
@@ -198,6 +234,35 @@ pub(crate) fn write_sidecar_sized(
     width: u32,
     height: u32,
 ) -> Option<()> {
+    write_sidecar_entry(
+        dir,
+        stem,
+        match_key,
+        source,
+        url,
+        original_file,
+        width,
+        height,
+        false,
+        SIDECAR_VERSION,
+    )
+}
+
+/// Full association record: dimensions, explicit-choice flag and schema
+/// version (v2 is only written for landscape picks awaiting a recheck).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_sidecar_entry(
+    dir: &Path,
+    stem: &str,
+    match_key: &str,
+    source: &str,
+    url: &str,
+    original_file: &str,
+    width: u32,
+    height: u32,
+    manual: bool,
+    version: u64,
+) -> Option<()> {
     if match_key.trim().is_empty() || !safe_file_name(original_file) {
         return None;
     }
@@ -205,19 +270,21 @@ pub(crate) fn write_sidecar_sized(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let artwork_type = if url.contains("/header.jpg") || url.contains("/heroes/") {
-        "landscape"
+    let landscape = if width > 0 && height > 0 {
+        super::thumb::is_landscape_ratio(width, height)
     } else {
-        "portrait"
+        let lower = url.to_ascii_lowercase();
+        lower.contains("/header.jpg") || lower.contains("/heroes/")
     };
+    let artwork_type = if landscape { "landscape" } else { "portrait" };
     let mut meta = serde_json::json!({
-        "version": 2,
+        "version": version,
         "matchKey": match_key.trim(),
         "originalFile": original_file,
         "provider": source,
         "sourceUrl": url,
         "artworkType": artwork_type,
-        "manual": false,
+        "manual": manual,
         "fetchedAtUnix": fetched_at,
     });
     if width > 0 && height > 0 {
@@ -225,57 +292,6 @@ pub(crate) fn write_sidecar_sized(
         meta["height"] = serde_json::json!(height);
     }
     write_atomic(&sidecar_path(dir, stem), meta.to_string().as_bytes())
-}
-
-pub(crate) fn override_match_key_in(root: &Path, unique_id: &str) -> Option<String> {
-    let path = root.join("overrides.json");
-    let raw = std::fs::read_to_string(path).ok()?;
-    let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    let entry = parsed.get(unique_id.trim())?;
-    if let Some(app_id) = entry.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        return Some(format!("steam:{app_id}"));
-    }
-    let object = entry.as_object()?;
-    for (field, prefix) in [
-        ("AppId", "steam"),
-        ("IgdbGameId", "igdb"),
-        ("SteamGridDbGameId", "sgdb"),
-    ] {
-        if let Some(id) = object
-            .get(field)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            return Some(format!("{prefix}:{id}"));
-        }
-    }
-    None
-}
-
-/// Stable identity of the artwork a game SHOULD have now. Explicit
-/// Fix Match wins; otherwise the resolver's matched ids; otherwise
-/// the incoming Steam AppID; otherwise the strict title.
-pub(crate) fn match_key_for(
-    unique_id: &str,
-    name: &str,
-    steam_app_id: &str,
-    media: &radial_media::models::MediaResult,
-) -> String {
-    if let Some(key) = override_match_key_in(&crate::launcher_settings::data_dir(), unique_id) {
-        return key;
-    }
-    for (prefix, id) in [
-        ("steam", media.app_id.trim()),
-        ("igdb", media.igdb_game_id.trim()),
-        ("sgdb", media.steam_grid_db_game_id.trim()),
-        ("steam", steam_app_id.trim()),
-    ] {
-        if !id.is_empty() {
-            return format!("{prefix}:{id}");
-        }
-    }
-    format!("name:{}", super::sgdb::strict_title_key(name))
 }
 
 #[cfg(test)]

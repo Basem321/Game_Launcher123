@@ -59,11 +59,11 @@ hand-edit inside the markers).
 <!-- TEST_COUNTS_START -->
 | Suite | Passed | Failed | Ignored |
 |---|---:|---:|---:|
-| Rust workspace (`cargo test --workspace --release`) | 558 | 0 | 0 |
-| JavaScript contract tests (`node --test tools/test-*.mjs`, 22 files) | 160 | 0 | 0 |
-| **Total** | **718** | **0** | **0** |
+| Rust workspace (`cargo test --workspace --release`) | 578 | 0 | 0 |
+| JavaScript contract tests (`node --test tools/test-*.mjs`, 27 files) | 181 | 0 | 0 |
+| **Total** | **759** | **0** | **0** |
 
-Last generated: 2026-12-22 14:10 local.
+Last generated: 2026-12-23 15:57 local.
 <!-- TEST_COUNTS_END -->
 
 ## Gates

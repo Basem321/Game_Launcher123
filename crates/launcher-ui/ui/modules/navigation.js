@@ -9,8 +9,7 @@ import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js
 import { setButtonContent } from "./icons.js";
 import { bumpOrbitArrow } from "./orbit-arrow.js";
 import { isWrappedWheel, syncPrimaryNav } from "./primary-navigation.js";
-import { resetLaunchIgnition, triggerLaunchIgnition } from "./launch-fx.js";
-
+import { getLaunchCloseDelay, resetLaunchIgnition, triggerLaunchIgnition } from "./launch-fx.js";
 function wheelHandlers() {
   return {
     setPage, launchSelected, launchGame, showItemMenu: (g, x, y) => showItemMenu(g, x, y, wheelHandlers()),
@@ -113,6 +112,7 @@ export async function launchGame(game) {
   launchInProgress = true;
   const button = document.getElementById("playBtn");
   button.disabled = true;
+  const clickedAt = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
   const clearZoom = triggerLaunchIgnition(button);
   try {
   sfx("game_launch");
@@ -128,7 +128,7 @@ export async function launchGame(game) {
       steamAppId: game.SteamAppId || "",
     });
     sfx("game_launch_success");
-    setTimeout(() => { clearZoom(); invoke("window_control", { action: "close" }).catch(() => {}); }, 220);
+    setTimeout(() => { clearZoom(); invoke("window_control", { action: "close" }).catch(() => {}); }, getLaunchCloseDelay(clickedAt));
   } catch (error) {
     resetLaunchIgnition(clearZoom);
     sfx("game_launch_failed");

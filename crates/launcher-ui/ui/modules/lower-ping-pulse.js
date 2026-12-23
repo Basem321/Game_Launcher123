@@ -1,9 +1,14 @@
 // Lightweight Canvas 2D pulse strip for "Lower the Ping!" Local Anti-Spike Mode.
-// Honest monitoring indicator ONLY: never fabricates latency ms, ping values,
-// or random spike bursts. When Guard is active, draws a calm low-amplitude
-// baseline heartbeat; real event peaks can be pushed via `pushEvent(level)`.
-// Automatically halts rAF when Off, hidden, minimized, or when a game runs.
+// Honest monitoring indicator ONLY: it draws a static hairline at rest and
+// never fabricates latency ms, ping values, heartbeat motion, or spike bursts.
+// It only animates a short decay trace after `pushLowerPingEvent(level)` is
+// given a real Guard event, then stops rAF and returns to the static line.
 import { getFxMode, isFxPaused, registerFxSubscriber } from "./fx-controller.js";
+
+const MAX_SAMPLES = 48;
+const FRAME_INTERVAL_MS = 80;
+const PEAK_DECAY = 0.55;
+const FLAT_TAIL_FRAMES = 10;
 
 let canvas = null;
 let ctx = null;
@@ -12,27 +17,14 @@ let rafId = 0;
 let guardActive = false;
 let widthCss = 120;
 let heightCss = 28;
-let phase = 0;
+let peak = 0;
+let flatTail = 0;
+let lastTick = 0;
 const samples = [];
-const MAX_SAMPLES = 72;
-let pendingPeak = 0;
 
 function readAccentRgb() {
   const raw = getComputedStyle(document.documentElement).getPropertyValue("--accent-rgb").trim();
   return /^\d+\s*,\s*\d+\s*,\s*\d+$/.test(raw) ? raw : "225, 29, 72";
-}
-
-function sizeCanvas() {
-  if (!canvas) return;
-  const rect = canvas.getBoundingClientRect();
-  widthCss = Math.max(40, Math.round(rect.width || 120));
-  heightCss = Math.max(20, Math.round(rect.height || 28));
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  canvas.width = Math.round(widthCss * dpr);
-  canvas.height = Math.round(heightCss * dpr);
-  ctx = canvas.getContext("2d");
-  if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawStaticBaseline();
 }
 
 function drawStaticBaseline() {
@@ -48,17 +40,22 @@ function drawStaticBaseline() {
   ctx.stroke();
 }
 
-function nextSample() {
-  if (pendingPeak > 0) {
-    const val = pendingPeak;
-    pendingPeak *= 0.45;
-    if (pendingPeak < 0.04) pendingPeak = 0;
-    return val;
-  }
-  // Calm, steady, deterministic low-amplitude heartbeat — NOT fake ping spikes.
-  phase = (phase + 0.14) % (Math.PI * 2);
-  const beat = Math.sin(phase) * 0.12 + (phase > 0.4 && phase < 0.9 ? Math.sin((phase - 0.4) * Math.PI / 0.5) * 0.24 : 0);
-  return beat;
+function redraw() {
+  if (samples.length) drawFrame();
+  else drawStaticBaseline();
+}
+
+function sizeCanvas() {
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  widthCss = Math.max(40, Math.round(rect.width || 120));
+  heightCss = Math.max(20, Math.round(rect.height || 28));
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  canvas.width = Math.round(widthCss * dpr);
+  canvas.height = Math.round(heightCss * dpr);
+  ctx = canvas.getContext("2d");
+  if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  redraw();
 }
 
 function drawFrame() {
@@ -67,7 +64,7 @@ function drawFrame() {
   const rgb = readAccentRgb();
   const mid = heightCss * 0.55;
   const amp = heightCss * 0.34;
-  // Subtle baseline guide.
+  // Subtle baseline guide behind the real event trace.
   ctx.strokeStyle = `rgba(${rgb}, 0.18)`;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -76,7 +73,6 @@ function drawFrame() {
   ctx.stroke();
   if (samples.length < 2) return;
   const stepX = widthCss / (MAX_SAMPLES - 1);
-  // Soft trail gradient from transparent left to crisp crimson right.
   const grad = ctx.createLinearGradient(0, 0, widthCss, 0);
   grad.addColorStop(0, `rgba(${rgb}, 0.08)`);
   grad.addColorStop(0.7, `rgba(${rgb}, 0.72)`);
@@ -96,51 +92,81 @@ function drawFrame() {
   ctx.stroke();
 }
 
-let lastTick = 0;
+function stopAnimation(clearTrace) {
+  if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+  rafId = 0;
+  lastTick = 0;
+  if (clearTrace) {
+    samples.length = 0;
+    peak = 0;
+    flatTail = 0;
+  }
+}
+
 function loop(now) {
   rafId = 0;
   if (!guardActive || isFxPaused() || getFxMode() === "off") {
+    stopAnimation(true);
     drawStaticBaseline();
     return;
   }
-  // Low cadence (~12 fps) keeps CPU/GPU overhead near zero on WebView2.
-  if (now - lastTick >= 80) {
+  if (!lastTick || now - lastTick >= FRAME_INTERVAL_MS) {
     lastTick = now;
-    samples.push(nextSample());
+    const value = peak;
+    peak *= PEAK_DECAY;
+    if (peak < 0.04) peak = 0;
+    samples.push(value);
     if (samples.length > MAX_SAMPLES) samples.shift();
+    flatTail = peak > 0 ? 0 : flatTail + 1;
     drawFrame();
   }
+  if (peak <= 0 && flatTail >= FLAT_TAIL_FRAMES) {
+    stopAnimation(true);
+    drawStaticBaseline();
+    return;
+  }
+  if (typeof requestAnimationFrame === "function") rafId = requestAnimationFrame(loop);
+}
+
+function startEventLoop() {
+  if (!canvas || !ctx || rafId) return;
+  if (!guardActive || isFxPaused() || getFxMode() === "off") return;
+  if (typeof requestAnimationFrame !== "function") {
+    samples.push(peak);
+    if (samples.length > MAX_SAMPLES) samples.shift();
+    peak = 0;
+    drawFrame();
+    return;
+  }
+  lastTick = 0;
   rafId = requestAnimationFrame(loop);
 }
 
 function syncLoop() {
-  const canRaf = typeof requestAnimationFrame === "function";
-  const shouldRun = canRaf && canvas && guardActive && !isFxPaused() && getFxMode() !== "off";
-  if (shouldRun && !rafId) {
-    lastTick = 0;
-    rafId = requestAnimationFrame(loop);
-  } else if (!shouldRun) {
-    if (rafId && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(rafId);
-    }
-    rafId = 0;
+  const unavailable = !canvas || !ctx || !guardActive || isFxPaused() || getFxMode() === "off";
+  if (unavailable) {
+    stopAnimation(true);
     drawStaticBaseline();
+    return;
   }
+  if (peak > 0 || samples.length) startEventLoop();
+  else drawStaticBaseline();
 }
 
 export function setLowerPingPulseActive(active) {
   guardActive = Boolean(active);
-  if (!guardActive) {
-    samples.length = 0;
-    pendingPeak = 0;
-  }
+  if (!guardActive) stopAnimation(true);
   syncLoop();
 }
 
-/// Push a real normalized Guard event peak (0..1). No synthetic spikes are generated.
+/// Push a real normalized Guard event peak (0..1). No synthetic events are
+/// generated anywhere in this module; nothing animates without this call.
 export function pushLowerPingEvent(magnitude = 0.7) {
   const clamped = Math.max(0, Math.min(1, Number(magnitude) || 0));
-  if (clamped > pendingPeak) pendingPeak = clamped;
+  if (clamped <= 0 || !guardActive || isFxPaused() || getFxMode() === "off") return;
+  peak = Math.max(peak, clamped);
+  flatTail = 0;
+  startEventLoop();
 }
 
 export function initLowerPingPulse() {

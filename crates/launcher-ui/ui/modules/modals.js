@@ -5,7 +5,6 @@ import { requestMedia } from "./hero-media.js";
 import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js";
 import { createIcon, iconSvg, setIcon } from "./icons.js";
 import { openLowerPingGameDialog } from "./lower-ping-game-consent.js";
-import { setCinematicEffectsEnabled } from "./cinematic-scene.js";
 import { setFxMode } from "./fx-controller.js";
 
 /// BUG-107: preference values interpolated into HTML must be numeric
@@ -55,6 +54,8 @@ export function openSettingsModal() {
   state.modalMode = "settings";
   setIcon(document.getElementById("modalIcon"), "settings");
   document.getElementById("modalTitle").textContent = "Launcher Settings";
+  // Legacy profiles saved only `cinematicEffects`; reflect them in the select.
+  const currentVisualEffects = state.prefs.visualEffects || (state.prefs.cinematicEffects === false ? "off" : "full");
   document.getElementById("modalBody").innerHTML = `
     <div class="settings-section">Audio</div>
     <label class="settings-row">Sound effects <input type="checkbox" id="optSound" ${state.prefs.soundsEnabled ? "checked" : ""}></label>
@@ -76,11 +77,10 @@ export function openSettingsModal() {
     <label class="settings-row">Spin animation <input type="checkbox" id="optSpin" ${state.prefs.spinEnabled ? "checked" : ""}></label>
     <label class="settings-row">Dynamic accent colors <input type="checkbox" id="optAccent" ${state.prefs.accentColors !== false ? "checked" : ""}></label>
     <label class="settings-row">Artwork on wheel slices <input type="checkbox" id="optArtwork" ${state.prefs.slideArtwork !== false ? "checked" : ""}></label>
-    <label class="settings-row">Cinematic effects <input type="checkbox" id="optCinematicEffects" ${state.prefs.cinematicEffects !== false ? "checked" : ""}></label>
     <label class="settings-row">Visual effects <select id="optVisualEffects" style="background:#191d26;color:#fff;padding:5px;border-radius:6px;">
-      <option value="full" ${(state.prefs.visualEffects || "full") === "full" ? "selected" : ""}>Full (3D &amp; Pulse)</option>
-      <option value="subtle" ${state.prefs.visualEffects === "subtle" ? "selected" : ""}>Subtle</option>
-      <option value="off" ${state.prefs.visualEffects === "off" ? "selected" : ""}>Off (Static)</option>
+      <option value="full" ${currentVisualEffects === "full" ? "selected" : ""}>Full (3D &amp; Pulse)</option>
+      <option value="subtle" ${currentVisualEffects === "subtle" ? "selected" : ""}>Subtle</option>
+      <option value="off" ${currentVisualEffects === "off" ? "selected" : ""}>Off (Static)</option>
     </select></label>
     <p class="settings-note">Subtle background depth, ambient motion, and card hover effects. Automatically respects Reduced Motion.</p>
     <div class="settings-section">Artwork &amp; Metadata</div>
@@ -138,6 +138,7 @@ export function closeModal(silent = false) {
 export async function saveModal(callbacks) {
   try {
     if (state.modalMode === "settings") {
+      const visualEffects = document.getElementById("optVisualEffects")?.value || "full";
       const nextPrefs = {
         soundsEnabled: document.getElementById("optSound").checked,
         soundVolume: Number(document.getElementById("optVolume").value),
@@ -154,8 +155,8 @@ export async function saveModal(callbacks) {
         lowerPingEnabled: !!state.prefs.lowerPingEnabled,
         displayMode: state.prefs.displayMode || localStorage.getItem("radial-display-mode") || "wheel",
         onlineMediaEnabled: document.getElementById("optOnlineMedia").checked,
-        cinematicEffects: document.getElementById("optCinematicEffects")?.checked !== false,
-        visualEffects: document.getElementById("optVisualEffects")?.value || (document.getElementById("optCinematicEffects")?.checked === false ? "off" : "full"),
+        cinematicEffects: visualEffects !== "off",
+        visualEffects,
       };
       const nextFeatures = { ...state.features };
       document.querySelectorAll("[data-feature]").forEach((input) => {
@@ -175,8 +176,7 @@ export async function saveModal(callbacks) {
       }
       state.prefs = mergedPrefs;
       state.features = mergedFeatures;
-      if (changedPrefs.includes("cinematicEffects")) setCinematicEffectsEnabled(state.prefs.cinematicEffects !== false);
-      if (changedPrefs.includes("visualEffects")) setFxMode(state.prefs.visualEffects);
+      if (changedPrefs.includes("visualEffects") || changedPrefs.includes("cinematicEffects")) setFxMode(state.prefs.visualEffects);
       if (changedPrefs.includes("onlineMediaEnabled")) {
         state.mediaServiceStatus = await invoke("get_media_service_status", {}).catch(() => state.mediaServiceStatus);
       }

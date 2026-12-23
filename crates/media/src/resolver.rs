@@ -116,11 +116,13 @@ impl<'a> MediaResolver<'a> {
         } else {
             unique_id.trim().to_owned()
         };
+        let ov = self.overrides.get(unique_id).cloned();
         if let Some(hit) = self.cache.get(&cache_key) {
-            return hit.clone();
+            if resolver_run::override_consistent(ov.as_ref(), hit) {
+                return hit.clone();
+            }
         }
 
-        let ov = self.overrides.get(unique_id).cloned();
         let effective_name = ov
             .as_ref()
             .map(|o| o.display_name.trim())

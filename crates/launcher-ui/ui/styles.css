@@ -655,7 +655,7 @@ body::after {
 .dd-item.selected { background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 38%, #24131d), color-mix(in srgb, var(--accent) 18%, #17141e)); color: #fff; }
 .dd-check { --icon-size: 14px; color: var(--accent-bright); opacity: 0; transition: opacity .12s ease; }
 .dd-item.selected .dd-check { opacity: 1; }
-.cards-clear-btn { min-height: 38px; }
+.cards-clear-btn { min-height: 38px; white-space: nowrap; }
 .cards-count { color: var(--text-muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .cards-view { container-type: inline-size; width: 100%; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-color: rgba(207,211,226,.26) transparent; scrollbar-width: thin; }
 .cards-view[hidden], .cards-grid[hidden] { display: none; }

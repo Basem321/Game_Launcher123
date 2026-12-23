@@ -108,12 +108,10 @@
           <option value="7d">Time: 7 Days</option>
           <option value="30d">Time: 30 Days</option>
         </select>
-        <div class="cards-meta-row">
-          <button type="button" class="sec-btn cards-clear-btn" id="cardClearFilters">
-            <span class="icon" data-icon="close" aria-hidden="true"></span> Clear Filters
-          </button>
-          <span class="cards-count" id="cardsCount" aria-live="polite"></span>
-        </div>
+        <span class="cards-count" id="cardsCount" aria-live="polite"></span>
+        <button type="button" class="sec-btn cards-clear-btn" id="cardClearFilters" aria-label="Clear filters" hidden>
+          <span class="icon" data-icon="close" aria-hidden="true"></span> Clear
+        </button>
       </div>
       <div class="cards-view" id="cardsView" hidden>
         <div class="cards-grid" id="cardsGrid"></div>

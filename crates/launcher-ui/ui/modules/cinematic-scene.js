@@ -2,6 +2,9 @@
 // Restrained 2.5D background parallax, single-card hover tilt, hidden/reduced-
 // motion pausing, and brief view/selection transitions. Decorative only; never
 // moves interactive foreground controls, never fetches media, no idle loop.
+// FX mode and pause state are owned by fx-controller.js; this module only reads
+// them and subscribes for reset-on-off/pause, never toggling FX body classes.
+import { getFxMode, isFxPaused, registerFxSubscriber } from "./fx-controller.js";
 
 export const PARALLAX_LIMITS = Object.freeze({ bg: 4, glow: 5, fg: 2 });
 export const CARD_TILT_LIMIT_DEG = 6;
@@ -64,8 +67,8 @@ function watchMedia(query, onChange) {
   } catch { return () => {}; }
 }
 
-export function createCinematicController({ state, doc = globalThis.document, win = globalThis.window } = {}) {
-  let enabled = state?.prefs?.cinematicEffects !== false;
+export function createCinematicController({ doc = globalThis.document, win = globalThis.window } = {}) {
+  let enabled = true;
   let rafId = 0, throttleTimer = 0, pendingPointer = null, lastUpdateAt = 0;
   let activeTile = null, destroyed = false;
   let lastCardsMode = Boolean(doc?.body?.classList?.contains("cards-mode"));
@@ -136,15 +139,11 @@ export function createCinematicController({ state, doc = globalThis.document, wi
     clearActiveTile();
   }
 
+  const fxDisabled = () => !enabled || isHidden() || isFxPaused() || getFxMode() === "off" || isReducedMotion();
   const active = () => canUsePointerEffects({
-    enabled, hidden: isHidden(), reducedMotion: isReducedMotion(),
+    enabled: !fxDisabled(), hidden: isHidden(), reducedMotion: isReducedMotion(),
     finePointer: isFinePointer(), width: win?.innerWidth ?? 1280,
   });
-
-  function syncClasses() {
-    doc?.body?.classList?.toggle("cinematic-effects-off", !enabled);
-    doc?.body?.classList?.toggle("cinematic-paused", isHidden());
-  }
 
   function flushPointer() {
     rafId = 0;
@@ -202,11 +201,11 @@ export function createCinematicController({ state, doc = globalThis.document, wi
 
   function triggerTransientClass(el, className, durationMs, key) {
     clearTransient(key);
-    if (!el?.classList || !enabled || isHidden() || isReducedMotion()) return;
+    if (!el?.classList || destroyed || fxDisabled()) return;
     transientTargets[key] = { el, className };
     const apply = () => {
       transientRafs[key] = 0;
-      if (!destroyed && enabled && !isHidden() && !isReducedMotion()) el.classList.add(className);
+      if (!destroyed && !fxDisabled()) el.classList.add(className);
     };
     if (typeof win?.requestAnimationFrame === "function") transientRafs[key] = win.requestAnimationFrame(apply);
     else apply();
@@ -215,26 +214,25 @@ export function createCinematicController({ state, doc = globalThis.document, wi
 
   function setEnabled(next) {
     enabled = next !== false;
-    syncClasses();
-    if (!enabled) resetAll();
+    if (fxDisabled()) resetAll();
   }
 
-  const onVisibility = () => { syncClasses(); if (isHidden()) resetAll(); };
+  const onVisibility = () => { if (fxDisabled()) resetAll(); };
   const onLeave = () => resetAll();
   const onResize = () => { if (!active()) resetAll(); };
-  const onPrefsLoaded = () => setEnabled(state?.prefs?.cinematicEffects !== false);
   const cleanups = [];
+  cleanups.push(registerFxSubscriber({
+    onStateChange: ({ mode, paused }) => { if (mode === "off" || paused) resetAll(); },
+  }));
   const bind = (target, type, fn, opts) => {
     if (!target?.addEventListener) return;
     target.addEventListener(type, fn, opts);
     cleanups.push(() => target.removeEventListener?.(type, fn, opts));
   };
 
-  syncClasses();
   bind(doc, "pointermove", onPointerMove, { passive: true });
   bind(doc?.documentElement, "pointerleave", onLeave);
   bind(doc, "visibilitychange", onVisibility);
-  bind(doc, "radial-prefs-loaded", onPrefsLoaded);
   bind(win, "blur", onLeave);
   bind(win, "resize", onResize, { passive: true });
   cleanups.push(watchMedia("(prefers-reduced-motion: reduce)", () => { if (isReducedMotion()) resetAll(); }));
@@ -278,7 +276,7 @@ export function createCinematicController({ state, doc = globalThis.document, wi
   return {
     setEnabled, reset: resetAll, destroy,
     hasPendingFrame: () => rafId !== 0 || throttleTimer !== 0 || Object.values(transientRafs).some(Boolean),
-    isEnabled: () => enabled,
+    isEnabled: () => enabled && !fxDisabled(),
   };
 }
 
@@ -288,4 +286,3 @@ export function initCinematicScene(options = {}) {
   singleton = createCinematicController(options);
   return singleton;
 }
-export function setCinematicEffectsEnabled(enabled) { singleton?.setEnabled(enabled); }

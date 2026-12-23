@@ -3,7 +3,7 @@
 //!
 //! EVERY remote artwork image (resolver candidates, Steam capsule,
 //! Steam header, SteamGridDB grids) must pass through
-//! `safe_download_image`. API metadata calls (SGDB search/grids)
+//! `safe_download_image_classified`. API metadata calls (SGDB search/grids)
 //! keep their bearer header, but image URLs never carry credentials
 //! and are fetched without an Authorization header.
 //!
@@ -84,7 +84,7 @@ pub(crate) fn validate_remote_image_url(raw: &str) -> Option<url::Url> {
 
 /// One HTTP response as seen by the redirect validator. Only an
 /// injected transport can construct this in tests; production uses
-/// `fetch_ureq` below.
+/// `fetch_ureq_with_headers` below.
 pub(crate) struct RemoteResponse {
     pub status: u16,
     pub location: Option<String>,
@@ -138,10 +138,6 @@ fn fetch_ureq_with_headers(url: &str, max_bytes: u64) -> Option<ClassifiedRespon
     ))
 }
 
-fn fetch_ureq(url: &str, max_bytes: u64) -> Option<RemoteResponse> {
-    fetch_ureq_with_headers(url, max_bytes).map(|(response, _)| response)
-}
-
 fn rejected_content_type(value: Option<&str>) -> bool {
     let Some(value) = value else {
         return false;
@@ -152,6 +148,7 @@ fn rejected_content_type(value: Option<&str>) -> bool {
 
 /// Redirect-validating download core. `fetch` is injectable so every
 /// rule below is proven deterministically without network access.
+#[cfg(test)]
 pub(crate) fn download_validated_image(
     raw_url: &str,
     max_bytes: u64,
@@ -182,13 +179,6 @@ pub(crate) fn download_validated_image(
         }
     }
     None
-}
-
-/// Download a validated remote image: manual redirect handling
-/// (each hop re-validated), strict size cap, content-type and
-/// magic-byte checks. No credentials are ever attached.
-pub(crate) fn safe_download_image(raw_url: &str) -> Option<Vec<u8>> {
-    download_validated_image(raw_url, super::super::MAX_IMAGE_BYTES, &fetch_ureq)
 }
 
 /// Status-aware failure for the hero/backdrop ladder: distinguishes 404,

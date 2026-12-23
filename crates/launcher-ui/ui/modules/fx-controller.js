@@ -35,9 +35,10 @@ export function isFxPaused() {
 function syncDomAndNotify() {
   const effective = getFxMode();
   const paused = isFxPaused();
-  const root = document.documentElement;
-  const body = document.body;
-  if (root) root.dataset.fx = effective;
+  const doc = globalThis.document;
+  const root = doc?.documentElement;
+  const body = doc?.body;
+  if (root?.dataset) root.dataset.fx = effective;
   if (body?.classList) {
     body.classList.toggle("fx-paused", paused);
     body.classList.toggle("cinematic-paused", paused);

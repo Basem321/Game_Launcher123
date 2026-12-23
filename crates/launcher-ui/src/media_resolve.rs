@@ -174,11 +174,40 @@ pub(crate) fn resolve_card_media_sync(
     let clock = SystemClock;
     let transport = UreqTransport;
     let mut resolver = create_media_resolver(&clock, &transport);
-    resolver.resolve(
+    let mut media = resolver.resolve(
         unique_id,
         name,
         (!steam_app_id.trim().is_empty()).then_some(steam_app_id.trim()),
-    )
+    );
+    let root = data_dir();
+    let overrides = radial_media::cache::load_overrides(&root.join("overrides.json"));
+    let override_entry = overrides.get(unique_id.trim());
+    let override_title = override_entry
+        .map(|entry| entry.display_name.trim())
+        .filter(|title| !title.is_empty());
+    let effective_title = override_title.unwrap_or(name.trim());
+    let own_app_id = override_entry
+        .map(|entry| entry.app_id.trim())
+        .filter(|id| !id.is_empty())
+        .unwrap_or(steam_app_id.trim());
+    if !super::media_name_cover::has_usable_art(&media, own_app_id) {
+        if let Some(found) =
+            super::media_name_cover::strict_name_keyed_cover(&root, name, effective_title)
+        {
+            radial_media::cache::append_media_log(
+                &root.join("logs").join("media_lookup.log"),
+                name,
+                "IGDB (name-keyed cache)",
+                &format!(
+                    "cover belongs to '{}' (strict title match)",
+                    found.matched_title
+                ),
+                &clock,
+            );
+            media.cover_url = found.cover_url;
+        }
+    }
+    media
 }
 
 pub(super) fn resolve_media_for_game(

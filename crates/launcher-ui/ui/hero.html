@@ -416,18 +416,38 @@
       }
     }
   
+    /* Overlay credit on the bottom edge of the image with a compact scrim.
+       Inset past the 14px bottom-left/right HUD reticles in the parent. */
     .hero-attribution {
       display: none;
-      margin-top: 6px;
+      position: absolute;
+      left: 26px;
+      right: 26px;
+      bottom: 0;
+      z-index: 7;
+      padding: 4px 2px 5px;
       font-size: 10.5px;
       line-height: 1.4;
-      color: #a49cb5;
+      color: #d9d4e4;
       letter-spacing: 0.2px;
+      text-align: right;
+      pointer-events: auto;
+      background: linear-gradient(to top, rgba(4, 6, 11, 0.82), rgba(4, 6, 11, 0.46) 65%, transparent);
+      border-radius: 0 0 12px 12px;
+      transition: transform 0.2s ease;
+    }
+
+    /* Keep credit clear of the 44px controls bar whenever it is shown
+       (compositor-only lift; the element itself stays anchored to the edge). */
+    .player-container.controls-visible:not(.hide-ui):hover .hero-attribution,
+    .player-container.controls-visible:not(.hide-ui).paused .hero-attribution {
+      transform: translateY(-44px);
     }
 
     .hero-attribution a {
-      color: #d7cfe4;
+      color: #f1ecf8;
       text-decoration: underline;
+      pointer-events: auto;
     }
 </style>
   <script src="assets/icons.js"></script>
@@ -487,36 +507,69 @@
           <span class="icon" data-icon="fullscreen" aria-hidden="true"></span>
         </button>
       </div>
+
+      <div class="hero-attribution" id="heroAttribution" aria-live="polite"></div>
     </div>
 
     <div class="hero-desc" id="heroDesc"></div>
-    <div class="hero-attribution" id="heroAttribution" aria-live="polite"></div>
   </div>
 
   <script>
     // Subtle pointer parallax on preview poster only (controls stay stationary).
+    // Disabled when FX is Off, paused (auto-pause), or reduced motion is on;
+    // the parent launcher owns data-fx/fx-paused on its own document.
     (function () {
       const box = document.getElementById('playerContainer');
       const img = document.getElementById('posterImg');
       if (!box || !img) return;
       let raf = 0, tx = 0, ty = 0;
       const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const parentFxOff = () => {
+        try {
+          const pdoc = window.parent && window.parent !== window ? window.parent.document : null;
+          if (!pdoc) return false;
+          if (pdoc.documentElement?.dataset?.fx === 'off') return true;
+          return Boolean(pdoc.body?.classList?.contains('fx-paused'));
+        } catch (error) {
+          return false;
+        }
+      };
+      const fxOff = () => reduced() || parentFxOff();
+      const resetOffsets = () => {
+        tx = 0; ty = 0;
+        if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+        raf = 0;
+        img.style.setProperty('--hero-px', '0px');
+        img.style.setProperty('--hero-py', '0px');
+      };
       box.addEventListener('pointermove', (e) => {
-        if (reduced() || e.target.closest('.controls-bar')) return;
+        if (fxOff() || e.target.closest('.controls-bar') || e.target.closest('.hero-attribution')) return;
         const r = box.getBoundingClientRect();
         if (!r.width || !r.height) return;
         tx = Math.max(-5, Math.min(5, -((e.clientX - r.left) / r.width - 0.5) * 10));
         ty = Math.max(-5, Math.min(5, -((e.clientY - r.top) / r.height - 0.5) * 10));
         if (!raf) raf = requestAnimationFrame(() => {
           raf = 0;
+          if (fxOff()) { resetOffsets(); return; }
           img.style.setProperty('--hero-px', tx.toFixed(1) + 'px');
           img.style.setProperty('--hero-py', ty.toFixed(1) + 'px');
         });
       }, { passive: true });
-      box.addEventListener('pointerleave', () => {
-        img.style.setProperty('--hero-px', '0px');
-        img.style.setProperty('--hero-py', '0px');
-      });
+      box.addEventListener('pointerleave', resetOffsets);
+      try {
+        const pdoc = window.parent && window.parent !== window ? window.parent.document : null;
+        if (pdoc && typeof MutationObserver === 'function') {
+          const obs = new MutationObserver(() => { if (fxOff()) resetOffsets(); });
+          obs.observe(pdoc.documentElement, { attributes: true, attributeFilter: ['data-fx'] });
+          if (pdoc.body) obs.observe(pdoc.body, { attributes: true, attributeFilter: ['class'] });
+        }
+      } catch (error) { /* standalone preview */ }
+      if (window.matchMedia) {
+        try {
+          const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+          mq.addEventListener?.('change', () => { if (fxOff()) resetOffsets(); });
+        } catch (error) { /* ignore */ }
+      }
     })();
   </script>
   <script>
@@ -549,6 +602,10 @@
     const fullscreenBtn = document.getElementById('fullscreenBtn');
     const playerContainer = document.getElementById('playerContainer');
     const controlsBar = document.getElementById('controlsBar');
+    function setControlsVisible(visible) {
+      controlsBar.style.display = visible ? 'flex' : 'none';
+      playerContainer.classList.toggle('controls-visible', visible);
+    }
 
     let hls = null;
     let ytIframe = null;
@@ -896,13 +953,17 @@
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); togglePlay(); }
     });
 
-    // Click anywhere on the video/poster toggles playback (YouTube behaviour)
-    playerContainer.addEventListener('click', () => togglePlay());
+    // Click anywhere on the video/poster toggles playback (YouTube behaviour).
+    // Attribution links overlay the image and must stay plain links.
+    playerContainer.addEventListener('click', (e) => {
+      if (e.target.closest('.hero-attribution')) return;
+      togglePlay();
+    });
     controlsBar.addEventListener('click', (e) => e.stopPropagation());
 
     // Double-click toggles fullscreen
     playerContainer.addEventListener('dblclick', (e) => {
-      if (e.target.closest('.controls-bar') || e.target.closest('.play-overlay-btn')) return;
+      if (e.target.closest('.controls-bar') || e.target.closest('.play-overlay-btn') || e.target.closest('.hero-attribution')) return;
       toggleFullscreen();
     });
 
@@ -1056,7 +1117,7 @@
       applyPlayState(false);
       playOverlayBtn.classList.add('hidden');
       playOverlayBtn.style.display = 'none';
-      controlsBar.style.display = 'none';
+      setControlsVisible(false);
       if (posterImg.getAttribute('src')) {
         posterImg.classList.remove('hidden');
         posterImg.style.display = 'block';
@@ -1078,7 +1139,7 @@
       clearYouTubePlayer();
       playOverlayBtn.classList.add('hidden');
       playOverlayBtn.style.display = 'none';
-      controlsBar.style.display = 'none';
+      setControlsVisible(false);
       posterImg.classList.remove('hidden');
       posterImg.style.display = 'block';
     }
@@ -1118,7 +1179,7 @@
       startYtHandshake();
 
       // Our bar replaces YouTube's native controls
-      controlsBar.style.display = 'flex';
+      setControlsVisible(true);
       progressBar.style.width = '0%';
       progressThumb.style.left = '0%';
       timeText.textContent = '0:00 / 0:00';
@@ -1333,11 +1394,11 @@
           // Show the poster + play button until playback starts.
           playOverlayBtn.classList.remove('hidden');
           playOverlayBtn.style.display = 'flex';
-          controlsBar.style.display = 'none';
+          setControlsVisible(false);
         } else if (currentVideoUrl) {
           playOverlayBtn.classList.remove('hidden');
           playOverlayBtn.style.display = 'flex';
-          controlsBar.style.display = 'flex';
+          setControlsVisible(true);
 
           if (currentVideoUrl.includes('.m3u8') && Hls.isSupported()) {
             const mine = new Hls({ autoStartLoad: true });
@@ -1365,7 +1426,7 @@
         } else {
           // No video: show the big hero image in place of the player, without an empty play button.
           playOverlayBtn.style.display = 'none';
-          controlsBar.style.display = 'none';
+          setControlsVisible(false);
         }
 
         // Fresh game: paused, muted, restored volume level.

@@ -1,4 +1,8 @@
+use super::super::cache;
+use super::super::candidates::PickCandidate;
+use super::super::pick::{resolve_with_candidates, Outcome};
 use super::*;
+use crate::artwork_queue::RetryKind;
 use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
 use std::io::Cursor;
 
@@ -82,7 +86,7 @@ fn remote_url_validation_rejects_unsafe_destinations() {
 }
 
 #[test]
-fn local_candidates_require_trusted_roots_and_first_valid_wins() {
+fn local_candidates_require_trusted_roots_and_prefer_portrait_files() {
     let base = test_dir("locals");
     let allowed_root = base.join("profile");
     let outside = base.join("outside");
@@ -92,23 +96,56 @@ fn local_candidates_require_trusted_roots_and_first_valid_wins() {
     std::fs::write(&outside_file, image_bytes(120, 90, [255, 0, 0, 255])).unwrap();
     let inside_file = allowed_root.join("cover.jpg");
     std::fs::write(&inside_file, image_bytes(120, 90, [0, 180, 0, 255])).unwrap();
+    let portrait_file = allowed_root.join("portrait.jpg");
+    let portrait_bytes = image_bytes(320, 480, [20, 40, 220, 255]);
+    std::fs::write(&portrait_file, &portrait_bytes).unwrap();
 
     let roots = vec![allowed_root.canonicalize().unwrap()];
     // Outside-root file rejected even when listed first.
     let only_outside = vec![outside_file.to_string_lossy().into_owned()];
     assert!(thumb_from_local_candidates(&base, "game", &only_outside, &roots).is_none());
 
-    // First valid local wins; result is the normalized derivative.
-    let candidates = vec![
+    // Single usable landscape still yields the normalized derivative.
+    let single = vec![
         outside_file.to_string_lossy().into_owned(),
         inside_file.to_string_lossy().into_owned(),
     ];
-    let thumb = thumb_from_local_candidates(&base, "game", &candidates, &roots).unwrap();
+    let thumb = thumb_from_local_candidates(&base, "game", &single, &roots).unwrap();
     assert!(thumb.contains("thumbnails"), "{thumb}");
     let decoded = image::load_from_memory(&std::fs::read(&thumb).unwrap()).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (440, 660));
-    // Original inside file untouched.
-    assert!(inside_file.is_file());
+    assert!(inside_file.is_file(), "original inside file untouched");
+
+    // A later portrait local file beats the earlier landscape local file.
+    let ordered = vec![
+        inside_file.to_string_lossy().into_owned(),
+        portrait_file.to_string_lossy().into_owned(),
+    ];
+    let candidates = vec![
+        PickCandidate::local("Resolver", inside_file.clone()),
+        PickCandidate::local("Resolver", portrait_file.clone()),
+    ];
+    let mut never_called = |_url: &str| -> Result<Vec<u8>, RetryKind> {
+        panic!("local candidate must not touch the network");
+    };
+    let outcome = resolve_with_candidates(
+        &base,
+        "pick",
+        "steam:1",
+        false,
+        false,
+        &candidates,
+        &mut never_called,
+    );
+    assert!(matches!(outcome, Outcome::Ready(_)));
+    let sidecar = cache::read_sidecar(&base, "pick").expect("local pick sidecar");
+    assert_eq!(
+        std::fs::read(base.join(&sidecar.original_file)).unwrap(),
+        portrait_bytes,
+        "portrait bytes won over the earlier landscape"
+    );
+    assert!(!sidecar.is_landscape);
+    let _ = thumb_from_local_candidates(&base, "game2", &ordered, &roots);
     let _ = std::fs::remove_dir_all(&base);
 }
 

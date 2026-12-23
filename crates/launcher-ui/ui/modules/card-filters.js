@@ -57,3 +57,16 @@ export function inTimeWindow(lastMs, window, nowMs = Date.now()) {
   if (days == null) return true;
   return nowMs - lastMs <= days * DAY_MS;
 }
+
+/** True when search, sort, or time differs from the default Cards View. */
+export function isCardFilterActive(filters = {}) {
+  return Boolean(String(filters.query || "").trim()) || (filters.sort || "recent") !== "recent" || (filters.time || "all") !== "all";
+}
+
+/** Short count copy: "10 games" when unfiltered, "3 of 10" while filtered. */
+export function formatCardsCount(shown, total) {
+  const n = Math.max(0, Number(shown) || 0), all = Math.max(0, Number(total) || 0);
+  if (all === 0) return "0 games";
+  if (n === all) return `${all} ${all === 1 ? "game" : "games"}`;
+  return `${n} of ${all}`;
+}

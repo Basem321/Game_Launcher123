@@ -21,14 +21,17 @@ const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 mod cache;
 #[path = "artwork_sgdb.rs"]
 mod sgdb;
+pub(crate) use sgdb::strict_title_key;
 
 pub(crate) use cache::{
     invalidate as invalidate_card_artwork_association,
     override_match_key_in as override_artwork_match_in, stem_lock as artwork_stem_lock,
 };
+pub(crate) use candidates::is_foreign_steam_url;
 
 /// Steam vertical capsule URL for a usable AppID, else None.
 /// AppID 480 (Spacewar) is rejected numerically so "0480" cannot slip.
+#[cfg(test)]
 pub(crate) fn steam_capsule_url(app_id: &str) -> Option<String> {
     steam_asset_url(app_id, "library_600x900.jpg")
 }
@@ -50,8 +53,14 @@ fn steam_asset_url(app_id: &str, file: &str) -> Option<String> {
     ))
 }
 
+#[path = "artwork_candidates.rs"]
+mod candidates;
 #[path = "artwork_failcache.rs"]
 mod failcache;
+#[path = "artwork_identity.rs"]
+mod identity;
+#[path = "artwork_pick.rs"]
+mod pick;
 #[path = "artwork_resolve.rs"]
 mod resolve;
 #[path = "artwork_thumb.rs"]
