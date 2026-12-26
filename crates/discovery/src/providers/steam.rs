@@ -151,6 +151,16 @@ impl GameProvider for SteamProvider {
     }
 }
 
+/// Steam library root folders (main install + `libraryfolders.vdf` entries).
+/// Read-only; used to exclude launcher library containers from companion
+/// install-folder matching.
+pub fn steam_library_roots() -> Vec<PathBuf> {
+    let Some(steam) = SteamProvider::steam_path() else {
+        return Vec::new();
+    };
+    SteamProvider::library_paths(&steam)
+}
+
 #[cfg(test)]
 mod tests {
     use super::SteamProvider;

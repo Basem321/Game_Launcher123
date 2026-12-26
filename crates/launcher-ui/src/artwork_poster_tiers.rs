@@ -4,8 +4,10 @@
 
 use crate::artwork_commands::{cache, thumb};
 use crate::artwork_poster::PosterRequest;
-use crate::artwork_poster_builders::{persist_bytes_and_sidecar, read_art_bytes, FetchFn};
-use crate::artwork_poster_sources::{is_real_portrait, portrait_sources};
+use crate::artwork_poster_builders::{
+    persist_bytes_and_sidecar, read_art_bytes, try_tier4_hero_logo, try_tier5_banner, FetchFn,
+};
+use crate::artwork_poster_sources::{is_real_portrait, portrait_sources, ArtSource};
 use crate::artwork_provenance::sidecar_provenance_ok;
 use crate::companion_store::BaseRef;
 
@@ -32,6 +34,91 @@ pub(crate) fn base_cached_portrait(
     orig.is_file().then_some((orig, s.provider, s.source_url))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn try_portrait_list(
+    req: &PosterRequest<'_>,
+    tier: u8,
+    match_key: &str,
+    inherited_from: &str,
+    media: &radial_media::models::MediaResult,
+    art_app_id: &str,
+    browse: Option<&radial_media::steam_queue::SteamBrowseAssets>,
+    fetch: &mut FetchFn<'_>,
+) -> Option<String> {
+    let log = |provider: &str, url: &str, msg: &str| {
+        crate::artwork_log::log_candidate(req.dir, req.stem, tier, provider, url, msg);
+    };
+    for src in portrait_sources(media, art_app_id, browse)
+        .into_iter()
+        .take(12)
+    {
+        let bytes = match read_art_bytes(&src, fetch) {
+            Ok(b) => b,
+            Err(kind) => {
+                log(
+                    &src.provider,
+                    &src.url,
+                    &format!("reject: fetch {}", kind.label()),
+                );
+                continue;
+            }
+        };
+        let Some(img) = thumb::decode_bounded(&bytes) else {
+            log(
+                &src.provider,
+                &src.url,
+                &format!("reject: decode failed (bytes={})", bytes.len()),
+            );
+            continue;
+        };
+        if !is_real_portrait(&img) {
+            log(
+                &src.provider,
+                &src.url,
+                &format!(
+                    "reject: not portrait ({}x{}, bytes={})",
+                    img.width(),
+                    img.height(),
+                    bytes.len()
+                ),
+            );
+            continue;
+        }
+        if let Some(p) = persist_bytes_and_sidecar(
+            req.dir,
+            req.stem,
+            &bytes,
+            match_key,
+            &src.provider,
+            &src.url,
+            tier,
+            false,
+            "remote",
+            "",
+            "",
+            inherited_from,
+        ) {
+            log(
+                &src.provider,
+                &src.url,
+                &format!(
+                    "accept: {}x{} ({} bytes)",
+                    img.width(),
+                    img.height(),
+                    bytes.len()
+                ),
+            );
+            return Some(p);
+        }
+        log(
+            &src.provider,
+            &src.url,
+            &format!("reject: persist failed ({} bytes)", bytes.len()),
+        );
+    }
+    None
+}
+
 pub(crate) fn try_tier2_portrait(
     req: &PosterRequest<'_>,
     match_key: &str,
@@ -42,37 +129,16 @@ pub(crate) fn try_tier2_portrait(
     } else {
         req.own_media.app_id.trim()
     };
-    for src in portrait_sources(req.own_media, art_app_id, req.browse_own)
-        .into_iter()
-        .take(6)
-    {
-        let Ok(bytes) = read_art_bytes(&src, fetch) else {
-            continue;
-        };
-        let Some(img) = thumb::decode_bounded(&bytes) else {
-            continue;
-        };
-        if !is_real_portrait(&img) {
-            continue;
-        }
-        if let Some(p) = persist_bytes_and_sidecar(
-            req.dir,
-            req.stem,
-            &bytes,
-            match_key,
-            &src.provider,
-            &src.url,
-            2,
-            false,
-            "remote",
-            "",
-            "",
-            "",
-        ) {
-            return Some(p);
-        }
-    }
-    None
+    try_portrait_list(
+        req,
+        2,
+        match_key,
+        "",
+        req.own_media,
+        art_app_id,
+        req.browse_own,
+        fetch,
+    )
 }
 
 pub(crate) fn try_tier3_base(
@@ -99,41 +165,92 @@ pub(crate) fn try_tier3_base(
                         "",
                         base.name,
                     ) {
+                        crate::artwork_log::log_candidate(
+                            req.dir,
+                            req.stem,
+                            3,
+                            provider,
+                            url,
+                            &format!("accept: cached base {}x{}", img.width(), img.height()),
+                        );
                         return Some(p);
                     }
                 }
             }
         }
     }
-    for src in portrait_sources(base.media, base.art_app_id, base.browse)
-        .into_iter()
-        .take(6)
-    {
-        let Ok(bytes) = read_art_bytes(&src, fetch) else {
-            continue;
-        };
-        let Some(img) = thumb::decode_bounded(&bytes) else {
-            continue;
-        };
-        if !is_real_portrait(&img) {
-            continue;
+    try_portrait_list(
+        req,
+        3,
+        base.match_key,
+        base.name,
+        base.media,
+        base.art_app_id,
+        base.browse,
+        fetch,
+    )
+}
+
+/// Tiers 4 (hero + logo) and 5 (banner layout) using active inherited/own media.
+/// Built art only replaces an existing poster when called by `resolve_poster`.
+pub(crate) fn try_built_tier(
+    req: &PosterRequest<'_>,
+    match_key: &str,
+    tier: u8,
+    fetch: &mut FetchFn<'_>,
+) -> bool {
+    let (media, app_id, browse) = match &req.base {
+        Some(b) => (b.media, b.art_app_id, b.browse),
+        None => {
+            let a = if !req.own_steam_app_id.trim().is_empty() {
+                req.own_steam_app_id.trim()
+            } else {
+                req.own_media.app_id.as_str()
+            };
+            (req.own_media, a, req.browse_own)
         }
-        if let Some(p) = persist_bytes_and_sidecar(
-            req.dir,
-            req.stem,
-            &bytes,
-            base.match_key,
-            &src.provider,
-            &src.url,
-            3,
-            false,
-            "remote",
-            "",
-            "",
-            base.name,
-        ) {
-            return Some(p);
-        }
+    };
+    let inherited = req.base.as_ref().map(|b| b.name).unwrap_or("");
+    if tier == 4 {
+        return try_tier4_hero_logo(
+            req.dir, req.stem, match_key, media, app_id, browse, inherited, fetch,
+        )
+        .is_some();
     }
-    None
+    // Only provenance-verified, non-Recovered landscape art may be reused offline
+    // as a tier 5 banner source (Recovered must never be laundered into verified).
+    let cached_banner = cache::read_sidecar(req.dir, req.stem)
+        .filter(|s| {
+            s.provider != "Recovered"
+                && s.is_landscape
+                && crate::artwork_poster::sidecar_valid_for(req, s)
+        })
+        .map(|s| ArtSource {
+            provider: if s.provider.is_empty() {
+                "Resolver".to_owned()
+            } else {
+                s.provider
+            },
+            url: s.source_url.clone(),
+            local: Some(req.dir.join(&s.original_file)),
+            origin: if s.origin == "own-banner" {
+                "own-banner".to_owned()
+            } else {
+                "remote".to_owned()
+            },
+        })
+        .filter(|a| a.local.as_ref().is_some_and(|p| p.is_file()));
+    try_tier5_banner(
+        req.dir,
+        req.stem,
+        match_key,
+        media,
+        app_id,
+        browse,
+        cached_banner,
+        req.own_banner.clone(),
+        inherited,
+        fetch,
+    )
+    .is_some()
 }

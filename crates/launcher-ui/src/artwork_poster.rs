@@ -7,19 +7,24 @@
 //!   5. Designed poster from a banner (sharp top + lifted color gradient; HTML/CSS title).
 //!   6. Designed poster from nothing (exe icon + title on theme-colored gradient).
 //!
-//! Cached portraits/posters are served offline; `upgrade` rechecks replace a built
-//! poster with a real portrait automatically. A failed fetch never destroys an existing sidecar.
+//! Cached portraits/posters are served offline; rechecks (`upgrade` / rescan /
+//! retryable fetch-failure backoff / previously saved posters) try every tier
+//! better than the current one and only replace on success. A failed fetch or
+//! offline recheck never deletes or overwrites an existing working sidecar.
 
 use crate::artwork_commands::{cache, thumb};
 use crate::artwork_poster_builders::{
-    build_tier6_poster, persist_bytes_and_sidecar, result_from_sidecar, try_tier4_hero_logo,
-    try_tier5_banner, FetchFn, PosterResult,
+    build_tier6_poster, result_from_sidecar, FetchFn, PosterResult,
 };
-use crate::artwork_poster_sources::ArtSource;
-use crate::artwork_poster_tiers::{try_tier2_portrait, try_tier3_base};
-use crate::artwork_provenance::sidecar_provenance_ok;
+pub(crate) use crate::artwork_poster_cached::sidecar_valid_for;
+use crate::artwork_poster_cached::{
+    cached_built_result, cached_portrait_result, cached_recovered_result, keep_old,
+};
+use crate::artwork_poster_recheck as recheck;
+use crate::artwork_poster_tiers::{try_built_tier, try_tier2_portrait, try_tier3_base};
 use radial_media::models::MediaResult;
 use radial_media::steam_queue::SteamBrowseAssets;
+use std::cell::Cell;
 use std::path::PathBuf;
 
 pub struct BaseArtInput<'a> {
@@ -28,7 +33,6 @@ pub struct BaseArtInput<'a> {
     pub art_app_id: &'a str,
     pub media: &'a MediaResult,
     pub browse: Option<&'a SteamBrowseAssets>,
-    /// Base's own cached, provenance-verified portrait `(path, provider, sourceUrl)`.
     pub cached_portrait: Option<(PathBuf, String, String)>,
 }
 
@@ -45,6 +49,7 @@ pub struct PosterRequest<'a> {
     pub icon_png: Option<Vec<u8>>,
     pub theme_color: [u8; 3],
     pub upgrade: bool,
+    pub recheck: bool,
 }
 
 fn expected_match_key<'a>(req: &'a PosterRequest<'_>) -> &'a str {
@@ -52,60 +57,6 @@ fn expected_match_key<'a>(req: &'a PosterRequest<'_>) -> &'a str {
         .as_ref()
         .map(|b| b.match_key)
         .unwrap_or(req.own_match_key)
-}
-
-fn allowed_steam_ids(req: &PosterRequest<'_>) -> Vec<String> {
-    let mut ids = vec![
-        req.own_steam_app_id.to_owned(),
-        req.own_media.app_id.clone(),
-    ];
-    if let Some(b) = &req.base {
-        ids.push(b.art_app_id.to_owned());
-        ids.push(b.media.app_id.clone());
-    }
-    ids
-}
-
-fn sidecar_valid_for(req: &PosterRequest<'_>, s: &cache::ArtworkSidecar) -> bool {
-    let ids = allowed_steam_ids(req);
-    sidecar_provenance_ok(s, &ids)
-}
-
-/// Cached manual choice (tier 1) or real portrait (tiers 2/3). Non-manual
-/// landscape art and built posters (tier >= 4) are never served from here.
-fn cached_portrait_result(req: &PosterRequest<'_>, expected_key: &str) -> Option<PosterResult> {
-    let s = cache::read_sidecar(req.dir, req.stem)?;
-    if !sidecar_valid_for(req, &s) || s.match_key != expected_key {
-        return None;
-    }
-    if !s.manual && (s.is_landscape || s.tier >= 4) {
-        return None;
-    }
-    let cached = cache::find_cached(req.dir, req.stem, expected_key)?;
-    let thumb_path = thumb::ensure_card_thumbnail(req.dir, req.stem, &cached)?;
-    result_from_sidecar(req.dir, req.stem, thumb_path)
-}
-
-fn cached_built_result(req: &PosterRequest<'_>, expected_key: &str) -> Option<PosterResult> {
-    let s = cache::read_sidecar(req.dir, req.stem)?;
-    if !sidecar_valid_for(req, &s) || s.match_key != expected_key || s.manual {
-        return None;
-    }
-    let is_built = s.tier >= 4 || (s.tier == 0 && s.is_landscape);
-    if !is_built {
-        return None;
-    }
-    let original = req.dir.join(&s.original_file);
-    if !original.is_file() {
-        return None;
-    }
-    let thumb_path = thumb::ensure_card_thumbnail(req.dir, req.stem, &original)?;
-    let mut res = result_from_sidecar(req.dir, req.stem, thumb_path)?;
-    if res.tier < 4 {
-        res.tier = 5;
-        res.show_title = true;
-    }
-    Some(res)
 }
 
 pub(crate) fn resolve_poster(
@@ -117,17 +68,11 @@ pub(crate) fn resolve_poster(
     let expected_key = expected_match_key(req);
     let dir = req.dir;
 
-    // Invalidate unprovenanced / foreign-AppID associations up front (originals kept).
-    if cache::read_sidecar(dir, req.stem).is_some_and(|s| !sidecar_valid_for(req, &s)) {
-        cache::invalidate(dir, req.stem);
-    }
-
     // Tier 1a: explicit Game Groups art (user file choice, read fresh).
     if let Some(manual_path) = req.manual_art {
         if let Ok(bytes) = std::fs::read(manual_path) {
-            let valid = thumb::decode_bounded(&bytes).is_some();
-            if valid
-                && persist_bytes_and_sidecar(
+            if thumb::decode_bounded(&bytes).is_some()
+                && crate::artwork_poster_builders::persist_bytes_and_sidecar(
                     dir,
                     req.stem,
                     &bytes,
@@ -147,8 +92,7 @@ pub(crate) fn resolve_poster(
             }
         }
     }
-
-    // Tier 1b: manual sidecar (explicit user choice unchanged, never auto-replaced).
+    // Tier 1b: manual sidecar (explicit user choice, never auto-replaced).
     if let Some(s) = cache::read_sidecar(dir, req.stem) {
         if s.manual && s.match_key == expected_key {
             if let Some(res) = cached_portrait_result(req, expected_key) {
@@ -162,124 +106,108 @@ pub(crate) fn resolve_poster(
         }
     }
 
-    // Existing cached real portrait: serve immediately offline (no network).
+    // Never invalidate/delete working sidecars up front: replacements are
+    // persisted atomically only after new verified bytes exist.
+    let sidecar_now = cache::read_sidecar(dir, req.stem);
     let cached_portrait = cached_portrait_result(req, expected_key);
-    if !req.upgrade {
-        if let Some(mut res) = cached_portrait.clone() {
-            res.tier = if res.tier == 3 { 3 } else { 2 };
-            res.show_title = false;
+    let built_strict = cached_built_result(req, expected_key, true);
+    let built_any = built_strict
+        .clone()
+        .or_else(|| cached_built_result(req, expected_key, false));
+    let recovered_cache = cached_recovered_result(req);
+    let has_working = cached_portrait.is_some() || built_any.is_some() || recovered_cache.is_some();
+
+    let state = recheck::read_state(dir, req.stem);
+    let now = recheck::now_ms();
+    let due_auto = sidecar_now
+        .as_ref()
+        .is_some_and(|s| recheck::auto_recheck_due_for(s, &state, now));
+    let full_recheck = req.recheck || state.force_full_recheck;
+    let do_recheck = req.upgrade || full_recheck || due_auto;
+
+    if !do_recheck {
+        let fallback = built_strict.clone().or_else(|| built_any.clone());
+        if let Some(res) = keep_old(cached_portrait.clone(), fallback, recovered_cache.clone()) {
             return Ok(res);
         }
     }
 
-    // Cached built poster: serve offline now; on upgrade only a new portrait replaces it.
-    let built_cache = cached_built_result(req, expected_key);
-    if !req.upgrade {
-        if let Some(res) = &built_cache {
-            return Ok(res.clone());
-        }
-    }
+    let transitional = sidecar_now
+        .as_ref()
+        .is_some_and(|s| s.provider == "Recovered");
+    let cur = if !has_working || transitional {
+        6
+    } else {
+        sidecar_now
+            .as_ref()
+            .map(recheck::current_tier_of)
+            .unwrap_or(6)
+    };
+    let tiers = recheck::tiers_to_try(cur, full_recheck, transitional);
 
-    // Tier 2: real portrait cover from the game's own identity.
-    if try_tier2_portrait(req, expected_key, fetch).is_some() {
-        if let Ok(res) = finish_result(dir, req.stem) {
-            return Ok(res);
+    let any_transient = Cell::new(false);
+    let mut wrapped = |url: &str| {
+        let r = fetch(url);
+        if let Err(kind) = r {
+            if kind.is_transient() {
+                any_transient.set(true);
+            }
         }
-    }
-
-    // Tier 3: companion / Demo / Playtest / Beta inherits base portrait art.
-    if let Some(base) = &req.base {
-        if try_tier3_base(req, base, fetch).is_some() {
-            return finish_result(dir, req.stem);
-        }
-    }
-
-    // Recheck found nothing new: keep the existing real portrait or built poster.
-    if let Some(mut res) = cached_portrait {
-        res.tier = if res.tier == 3 { 3 } else { 2 };
-        res.show_title = false;
-        return Ok(res);
-    }
-    if let Some(built) = built_cache {
-        return Ok(built);
-    }
-
-    // Active art source for tiers 4 & 5: inherited base art when linked, else own.
-    let inherited_name = req.base.as_ref().map(|b| b.name).unwrap_or("");
-    let (active_media, active_app_id, active_browse) = match &req.base {
-        Some(b) => (b.media, b.art_app_id, b.browse),
-        None => {
-            let app_id = if !req.own_steam_app_id.trim().is_empty() {
-                req.own_steam_app_id.trim()
-            } else {
-                req.own_media.app_id.as_str()
-            };
-            (req.own_media, app_id, req.browse_own)
-        }
+        r
     };
 
-    // Tier 4: built poster from hero + logo.
-    let t4 = try_tier4_hero_logo(
-        dir,
-        req.stem,
-        expected_key,
-        active_media,
-        active_app_id,
-        active_browse,
-        inherited_name,
-        fetch,
-    );
-    if t4.is_some() {
-        return finish_result(dir, req.stem);
+    for tier in tiers {
+        let found = match tier {
+            2 => try_tier2_portrait(req, expected_key, &mut wrapped).is_some(),
+            3 => req
+                .base
+                .as_ref()
+                .is_some_and(|b| try_tier3_base(req, b, &mut wrapped).is_some()),
+            4 | 5 => try_built_tier(req, expected_key, tier, &mut wrapped),
+            _ => false,
+        };
+        if found {
+            if tier <= 3 {
+                recheck::record_success(dir, req.stem);
+            } else {
+                recheck::record_built(dir, req.stem, tier, any_transient.get());
+            }
+            if let Ok(mut res) = finish_result(dir, req.stem) {
+                if tier >= 4 && any_transient.get() {
+                    res.retryable = true;
+                }
+                return Ok(res);
+            }
+        }
     }
 
-    // Tier 5: designed poster from a usable banner.
-    let cached_banner = cache::read_sidecar(dir, req.stem)
-        .filter(|s| s.match_key == expected_key && sidecar_valid_for(req, s) && s.is_landscape)
-        .map(|s| ArtSource {
-            provider: if s.provider.is_empty() {
-                "Resolver".to_owned()
-            } else {
-                s.provider
-            },
-            url: s.source_url.clone(),
-            local: Some(dir.join(&s.original_file)),
-            origin: if s.origin == "own-banner" {
-                "own-banner".to_owned()
-            } else {
-                "remote".to_owned()
-            },
-        })
-        .filter(|a| a.local.as_ref().is_some_and(|p| p.is_file()));
-    if try_tier5_banner(
-        dir,
-        req.stem,
-        expected_key,
-        active_media,
-        active_app_id,
-        active_browse,
-        cached_banner,
-        req.own_banner.clone(),
-        inherited_name,
-        fetch,
-    )
-    .is_some()
-    {
-        return finish_result(dir, req.stem);
+    // Recheck found nothing: keep the existing portrait / built poster / Recovered art.
+    if has_working {
+        recheck::record_keep_old(dir, req.stem, any_transient.get() || transitional);
+        let mut res = keep_old(cached_portrait, built_any, recovered_cache)
+            .ok_or_else(|| "cached art lookup failed".to_owned())?;
+        if (any_transient.get() || transitional) && res.tier >= 4 && !res.manual {
+            res.retryable = true;
+        }
+        return Ok(res);
     }
 
-    // Tier 6: designed poster from exe icon + title on theme-colored background.
-    if build_tier6_poster(
+    // No working art at all: tier 6 icon poster (recorded retryable on transient failures).
+    let built6 = build_tier6_poster(
         dir,
         req.stem,
         expected_key,
         req.icon_png.as_deref(),
         req.theme_color,
-        inherited_name,
-    )
-    .is_some()
-    {
-        return finish_result(dir, req.stem);
+        req.base.as_ref().map(|b| b.name).unwrap_or(""),
+    );
+    if built6.is_some() {
+        recheck::record_built(dir, req.stem, 6, any_transient.get());
+        let mut res = finish_result(dir, req.stem)?;
+        if any_transient.get() {
+            res.retryable = true;
+        }
+        return Ok(res);
     }
     Err("poster pipeline could not write a derivative".to_owned())
 }

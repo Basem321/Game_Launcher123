@@ -153,7 +153,7 @@ fn exe_inside_base_folder_not_main_exe_classifies() {
 fn shallow_shared_root_folder_is_not_enough_for_folder_rule() {
     let base = entry("base", "Base", "", r"C:\Games", r"C:\Games\A\a.exe");
     let other = entry("other", "Other", "", r"C:\Games\B", r"C:\Games\B\b.exe");
-    assert!(!target_inside_base_folder(&other, &base));
+    assert!(!target_inside_base_folder_with(&other, &base, &[]));
 }
 
 #[test]

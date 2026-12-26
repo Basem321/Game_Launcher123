@@ -4,6 +4,7 @@ mod battlenet;
 mod common;
 mod ea;
 mod epic;
+mod exe_info;
 mod folder_scan;
 mod gog;
 mod lnk;
@@ -48,6 +49,8 @@ pub trait GameProvider: Send {
         self.discover()
     }
 }
+
+pub use steam::steam_library_roots;
 
 pub fn default_providers() -> Vec<Box<dyn GameProvider + Send>> {
     vec![

@@ -125,6 +125,9 @@ fn render_tiered_canvas(
         }
         2 | 3 => compose::cover_fill(decoded, THUMB_WIDTH, THUMB_HEIGHT),
         1 if s.manual => normalize_to_card_canvas(decoded),
+        _ if s.provider == "Recovered" && s.is_landscape => {
+            compose::compose_banner_poster(decoded, THUMB_WIDTH, THUMB_HEIGHT, dom_rgb)
+        }
         _ => normalize_to_card_canvas(decoded),
     }
 }

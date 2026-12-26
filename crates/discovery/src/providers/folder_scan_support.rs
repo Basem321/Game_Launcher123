@@ -242,9 +242,7 @@ pub(super) fn scan_lnk(
     if is_own_launcher_path(name, &install, &path_string(&target), &lnk_str) {
         return;
     }
-    // Publisher prelaunch stub (e.g. REDprelauncher.exe): substitute the
-    // real game executable in the same install tree with the install folder
-    // name; otherwise hide the stub completely.
+    // Publisher prelaunch stub: substitute the real exe in the install tree.
     let is_stub = is_publisher_stub_shortcut(name, &target);
     let (resolved_name, resolved_exe, uid_prefix, launch_target) = if is_stub {
         if is_unc || !shortcut_has_game_evidence(&target) {
@@ -272,19 +270,23 @@ pub(super) fn scan_lnk(
         }
         (name.to_owned(), path_string(&target), "LNK", lnk_str)
     };
+    if radial_core::naming::is_excluded_non_game_app(&resolved_name, &resolved_exe, &install) {
+        return;
+    }
     let clean = NameCleaner::clean(&resolved_name);
     let clean = if clean.trim().is_empty() {
         resolved_name.as_str()
     } else {
         clean.as_str()
     };
+    let display = crate::providers::exe_info::refine_short_name(clean, &install, &resolved_exe);
     let uid = format!("{uid_prefix}_{}", NameNormalizer::normalize(clean));
     if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) {
         return;
     }
     seen.push(uid.clone());
     let mut found = game(
-        clean,
+        &display,
         "FolderScan",
         &launch_target,
         &install,

@@ -106,7 +106,7 @@ pub async fn unlink_companion(unique_id: String) -> Result<HashMap<String, Compa
     .map_err(|err| err.to_string())?
 }
 
-fn remove_card_thumbs(thumbs_dir: &Path, stem: &str) {
+pub(crate) fn remove_card_thumbs(thumbs_dir: &Path, stem: &str) {
     let prefix = format!("{stem}-card-v");
     if let Ok(entries) = std::fs::read_dir(thumbs_dir) {
         for entry in entries.flatten() {
@@ -121,10 +121,25 @@ fn compute_links_offline(root: &Path, games: &[DetectedGame]) -> HashMap<String,
     compute_links_in(root, games, false, &|_| Err("offline".to_owned()))
 }
 
-/// Effective companion base link for media inheritance (unless user Fix Match).
+/// Effective companion or Demo/Playtest/Beta base link for media inheritance
+/// (unless user Fix Match).
 pub(crate) fn media_inheritance_base(root: &Path, unique_id: &str) -> Option<BaseRef> {
     if crate::artwork_commands::override_artwork_match_in(root, unique_id).is_some() {
         return None;
     }
-    link_as_base_ref(root, unique_id)
+    if let Some(link) = link_as_base_ref(root, unique_id) {
+        return Some(link);
+    }
+    let games = library_games_in(root);
+    let game = games
+        .iter()
+        .find(|g| g.unique_id.eq_ignore_ascii_case(unique_id))?;
+    crate::companion_store::demo_base_in(
+        root,
+        &game.unique_id,
+        &game.name,
+        &games,
+        true,
+        &steam_exact_online_title,
+    )
 }

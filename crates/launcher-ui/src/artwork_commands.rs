@@ -150,6 +150,7 @@ pub struct CardArtworkInfo {
     pub is_landscape: bool,
     pub manual: bool,
     pub show_title: bool,
+    pub retryable: bool,
 }
 
 /// Returns the absolute local path of verified card artwork plus whether the
@@ -162,6 +163,7 @@ pub async fn get_card_artwork(
     name: String,
     steam_app_id: String,
     upgrade: Option<bool>,
+    recheck: Option<bool>,
 ) -> Result<CardArtworkInfo, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let identity = if unique_id.trim().is_empty() {
@@ -182,6 +184,7 @@ pub async fn get_card_artwork(
             &name,
             &steam_app_id,
             upgrade.unwrap_or(false),
+            recheck.unwrap_or(false),
         )?;
         Ok(CardArtworkInfo {
             path: r.path,
@@ -192,6 +195,7 @@ pub async fn get_card_artwork(
             is_landscape: r.is_landscape,
             manual: r.manual,
             show_title: r.show_title,
+            retryable: r.retryable,
         })
     })
     .await

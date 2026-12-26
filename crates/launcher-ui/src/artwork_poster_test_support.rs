@@ -113,6 +113,7 @@ pub(crate) fn own_request<'a>(
         icon_png: None,
         theme_color: [225, 29, 72],
         upgrade: false,
+        recheck: false,
     }
 }
 

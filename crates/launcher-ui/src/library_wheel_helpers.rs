@@ -205,3 +205,31 @@ pub(super) fn is_own_launcher_entry(game: &radial_core::models::DetectedGame) ->
         &game.launch_target,
     )
 }
+
+/// Replace placeholder `appid_<n>` names (e.g. `appid_17520`) with the
+/// resolved metadata title (e.g. `Synergy`) or clean install folder name.
+pub(crate) fn resolve_placeholder_display_name(
+    mut game: radial_core::models::DetectedGame,
+    cache: &std::collections::HashMap<String, radial_media::models::MediaResult>,
+) -> radial_core::models::DetectedGame {
+    if !radial_core::naming::is_placeholder_appid_title(&game.name) {
+        return game;
+    }
+    if let Some(title) = cache
+        .get(&game.unique_id)
+        .map(|e| e.title.trim())
+        .filter(|t| !t.is_empty() && !radial_core::naming::is_placeholder_appid_title(t))
+    {
+        game.name = title.to_owned();
+        return game;
+    }
+    if let Some(leaf) = Path::new(&game.install_dir)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        game.name = leaf.to_owned();
+    }
+    game
+}

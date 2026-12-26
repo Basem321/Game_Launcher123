@@ -152,18 +152,25 @@ function Get-ShortcutTarget([object]$shell, [string]$lnkPath) {
 }
 
 # Named Radial shortcuts are broken/mispointed when their target is missing or
-# is not the canonical launcher-ui.exe. Taskbar pins are ONLY removed when their
-# target is missing (never a valid canonical pin, never unrelated pins).
+# is not the canonical launcher-ui.exe. Taskbar pins are ONLY removed when
+# proven to belong to Radial AND their target is missing (never touch shell/PIDL
+# pins such as File Explorer.lnk whose TargetPath is empty, never valid
+# canonical pins, and never unrelated pins).
 function Test-RadialShortcutNeedsCleanup([object]$shell, [string]$path, [string]$canonicalExe, [bool]$isPin) {
+    $name = [System.IO.Path]::GetFileName($path)
     $target = Get-ShortcutTarget $shell $path
-    if ([string]::IsNullOrWhiteSpace($target)) { return $true }
-    try { $targetFull = [System.IO.Path]::GetFullPath($target) } catch { return $true }
     if ($isPin) {
+        $isRadialName = $name -in @('Radial Launcher.lnk', 'RadialGuard.lnk')
+        if ([string]::IsNullOrWhiteSpace($target)) {
+            return $isRadialName
+        }
+        try { $targetFull = [System.IO.Path]::GetFullPath($target) } catch { return $isRadialName }
         $leaf = [System.IO.Path]::GetFileName($targetFull)
-        $name = [System.IO.Path]::GetFileName($path)
-        $isOurs = ($leaf -ieq 'launcher-ui.exe') -or ($name -in @('Radial Launcher.lnk', 'RadialGuard.lnk'))
+        $isOurs = $isRadialName -or ($leaf -ieq 'launcher-ui.exe')
         return ($isOurs -and -not (Test-Path -LiteralPath $targetFull -PathType Leaf))
     }
+    if ([string]::IsNullOrWhiteSpace($target)) { return $true }
+    try { $targetFull = [System.IO.Path]::GetFullPath($target) } catch { return $true }
     $sameCanonical = $targetFull -ieq [System.IO.Path]::GetFullPath($canonicalExe)
     return (-not $sameCanonical) -or (-not (Test-Path -LiteralPath $targetFull -PathType Leaf))
 }

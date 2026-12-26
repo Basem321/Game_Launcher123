@@ -147,6 +147,7 @@ pub(super) fn resolve_card_artwork(
     name: &str,
     steam_app_id: &str,
     upgrade: bool,
+    recheck: bool,
 ) -> Result<crate::artwork_poster_builders::PosterResult, String> {
     crate::artwork_poster_glue::resolve_card_poster_production(
         dir,
@@ -155,6 +156,7 @@ pub(super) fn resolve_card_artwork(
         name,
         steam_app_id,
         upgrade,
+        recheck,
     )
 }
 

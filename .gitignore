@@ -61,3 +61,6 @@ Thumbs.db
 Desktop.ini
 *.tmp
 *.lnk
+
+# Owner-provided benchmark data (local only)
+/testdata/

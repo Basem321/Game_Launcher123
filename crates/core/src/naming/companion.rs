@@ -97,6 +97,8 @@ pub fn title_companion_match(candidate_name: &str, base_name: &str) -> bool {
 
 #[path = "companion_base.rs"]
 mod base_candidates;
+#[path = "companion_folder.rs"]
+mod folder;
 pub use base_candidates::{demo_base_candidate_title, online_base_candidates};
 
 fn clean_norm_path(raw: &str) -> String {
@@ -141,12 +143,23 @@ fn main_exe_for(base: &CompanionEntry) -> String {
 }
 
 /// Executable / shortcut target sits inside base's install folder and is not
-/// base's main executable. Shared shallow folders (`C:\`, `C:\Games`) never count.
-pub fn target_inside_base_folder(candidate: &CompanionEntry, base: &CompanionEntry) -> bool {
+/// base's main executable. Shared folders (`C:\`, `C:\Games`, Downloads,
+/// Desktop, profile, Program Files, `steamapps\common`, ...) never count.
+/// Same rule with extra shared roots (moved/redirected known folders and
+/// launcher library roots) injected by the platform layer.
+pub fn target_inside_base_folder_with(
+    candidate: &CompanionEntry,
+    base: &CompanionEntry,
+    shared_roots: &[String],
+) -> bool {
     let target = path_target_for(candidate);
     let root = path_root_for(base);
     let main_exe = main_exe_for(base);
-    if target.is_empty() || root.is_empty() || specific_folder_depth(&root) < 2 {
+    if target.is_empty()
+        || root.is_empty()
+        || specific_folder_depth(&root) < 2
+        || folder::is_shared_base_root(&root, shared_roots)
+    {
         return false;
     }
     if !main_exe.is_empty() && target == main_exe {
@@ -171,6 +184,16 @@ pub fn classify_companion_in_library(
     candidate: &CompanionEntry,
     library: &[CompanionEntry],
 ) -> Option<LibraryCompanionMatch> {
+    classify_companion_in_library_with(candidate, library, &[])
+}
+
+/// Library companion classification with injected shared roots (known
+/// folders, library containers) so shared folders never act as base folders.
+pub fn classify_companion_in_library_with(
+    candidate: &CompanionEntry,
+    library: &[CompanionEntry],
+    shared_roots: &[String],
+) -> Option<LibraryCompanionMatch> {
     if own_store_app_id(candidate) || candidate.name.trim().is_empty() {
         return None;
     }
@@ -182,7 +205,7 @@ pub fn classify_companion_in_library(
         if base.name.trim().is_empty() || strict_title_equal(&candidate.name, &base.name) {
             continue;
         }
-        let (priority, matched) = if target_inside_base_folder(candidate, base) {
+        let (priority, matched) = if target_inside_base_folder_with(candidate, base, shared_roots) {
             (2u8, true)
         } else {
             (1u8, title_companion_match(&candidate.name, &base.name))
@@ -216,6 +239,9 @@ pub fn classify_companion_in_library(
     best.map(|(_, _, found)| found)
 }
 
+#[cfg(test)]
+#[path = "companion_folder_tests.rs"]
+mod folder_tests;
 #[cfg(test)]
 #[path = "companion_tests.rs"]
 mod tests;

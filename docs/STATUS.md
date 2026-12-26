@@ -43,9 +43,10 @@ still works keyless when it is off.
 | Online media UI (toggle + disclosure, no key dialog, attribution, install-id reset, status) | BUILT / AUTO-TESTED | `tools/test-media-service.mjs` |
 | Committed-secret scan (`tools/check-committed-secrets.mjs`) | BUILT / AUTO-TESTED | Runs in `RADIAL_DISTRIBUTION=1` builds; placeholder/test values ignored |
 | Keyless artwork ladder (Steam portrait/wide/logo, Xbox config, `.url` icon) | BUILT / AUTO-TESTED | Golden fixture + 100-game 404 fixture + mock transport |
-| Companion launchers (generic title/folder classification, `Launcher` badge, base media inheritance, `companions.json` store, `Not a launcher` opt-out) | BUILT / AUTO-TESTED (live-verified 2026-12-26) | Own AppID store entries never linked; `Left 4 Dead 2` / `Portal Stories: Mel` / `Grand Theft Auto Online` never classified; opt-out survives `discover_games` (verified live); companion inherits base art/trailer/description/genre while keeping own name, exe and playtime |
-| Six-tier 2:3 poster pipeline (manual → portrait → strict base/demo → hero+logo → banner layout → icon/title layout, `THUMB_VERSION` 7, 440×660) | BUILT / AUTO-TESTED (tiers 2/3/6 seen live) | Tiers 4 and 5 layouts and the automatic later portrait-upgrade transition are **LIVE-PENDING** on a real card (offline tests cover both); tiers 5/6 draw the title in HTML/CSS (max 3 lines, RTL `dir="auto"`, long Arabic title **LIVE-PENDING** with a real Arabic library title) |
-| Artwork provenance + dark/empty measurement (unprovenanced sidecars purged, CDN/AppID match required, flat/dark border trim, lifted dominant color, no blurred banner backdrop) | BUILT / AUTO-TESTED (live-verified 2026-12-26) | Old `Local`/empty-URL Yharnam sidecar and landscape `header.jpg` Fart Together Demo card no longer used; all 10 live cards rendered portrait 2:3 with no blurred background and no letterbox bars |
+| Companion launchers (generic title/folder classification, `Launcher` badge, base media inheritance, `companions.json` store, `Not a launcher` opt-out) | BUILT / AUTO-TESTED (live-verified 2026-12-26) | Own AppID store entries never linked; `Left 4 Dead 2` / `Portal Stories: Mel` / `Grand Theft Auto Online` never classified; shared folders (Desktop, Downloads, Documents, profile, Program Files, drive roots, Steam/Epic containers, moved/redirected known folders) never act as a base folder; saved `install-folder` links re-evaluated once (inherited art dropped, manual art and opt-outs untouched); opt-out survives `discover_games` (verified live); companion inherits base art/trailer/description/genre while keeping own name, exe and playtime |
+| Demo / Playtest / Beta media inheritance (strict full-title match to base game trailer + description) | BUILT / AUTO-TESTED (live-verified 2026-12-26) | `tools/test-demo-media-inheritance.mjs`; cached media with a foreign AppId is rejected unless the game is a companion or a Demo/Playtest/Beta whose stripped title strictly equals the entry's full title (never AppId 0/480); live: Mayday Airways Demo (5480890) shows Mayday Airways (5460910) description and its HLS trailer plays; Fart Together Demo keeps its own media |
+| Six-tier 2:3 poster pipeline (manual → portrait → strict base/demo → hero+logo → banner layout → icon/title layout, `THUMB_VERSION` 7, 440×660) | BUILT / AUTO-TESTED (tiers 2/3 live; 4/5/6 offline) | Recheck tries every tier better than the current one and replaces only on success; fetch-failure state keeps weak posters retryable with the existing 2/5/15/60-min backoff (no loop); Rescan Media marks a full recheck; previously saved built posters get one automatic recheck; working art is never deleted before a verified replacement exists; tier 6 without an icon now builds a valid 256×256 swatch (>512-byte magic-byte minimum); tiers 4/5/6 layouts and the automatic later portrait-upgrade transition are **LIVE-PENDING** on a real card (live profile currently 10/10 tier 2/3 portraits); tiers 5/6 draw the title in HTML/CSS (max 3 lines, RTL `dir="auto"`, long Arabic title **LIVE-PENDING** with a real Arabic library title) |
+| Artwork provenance + dark/empty measurement (unprovenanced sidecars purged, CDN/AppID match required, flat/dark border trim, lifted dominant color, no blurred banner backdrop) | BUILT / AUTO-TESTED (live-verified 2026-12-26) | Old `Local`/empty-URL Yharnam sidecar and landscape `header.jpg` Fart Together Demo card no longer used; all 10 live cards rendered portrait 2:3 with no blurred background and no letterbox bars; unknown-origin leftover originals stay on disk with no fabricated provider/sourceUrl (startup recovery removed); `provider: "Recovered"` entries are rechecked and keep showing only until a verified image replaces them (never purged early) |
 | Designed backdrops (blurred portrait, icon gradient, deterministic hue) | BUILT / AUTO-TESTED | Pure JS planner + UI contract tests |
 | Artwork pacing/retry (2/5/15 min, 1h cap, Retry-After, no 24h cache for 429/network) | BUILT / AUTO-TESTED | `artwork_queue.rs`, `artwork_hero.rs` |
 | Media health (`--media-health`, `scripts/user/media-health.ps1`) | BUILT / AUTO-TESTED | Read-only JSON, provider booleans only |
@@ -62,11 +63,11 @@ hand-edit inside the markers).
 <!-- TEST_COUNTS_START -->
 | Suite | Passed | Failed | Ignored |
 |---|---:|---:|---:|
-| Rust workspace (`cargo test --workspace --release`) | 647 | 0 | 0 |
-| JavaScript contract tests (`node --test tools/test-*.mjs`, 30 files) | 194 | 0 | 0 |
-| **Total** | **841** | **0** | **0** |
+| Rust workspace (`cargo test --workspace --release`) | 661 | 0 | 0 |
+| JavaScript contract tests (`node --test tools/test-*.mjs`, 32 files) | 203 | 0 | 0 |
+| **Total** | **864** | **0** | **0** |
 
-Last generated: 2026-12-26 09:04 local.
+Last generated: 2026-12-26 12:16 local.
 <!-- TEST_COUNTS_END -->
 
 ## Gates

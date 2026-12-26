@@ -111,6 +111,10 @@ try {
     Set-Lnk (Join-Path $desk2 'Radial Launcher.lnk') (Join-Path $root 'another-old-dir\launcher-ui.exe')
     Set-Lnk (Join-Path $pinsC 'Radial Launcher.lnk') (Join-Path $root 'old-pin\launcher-ui.exe')
     Set-Lnk (Join-Path $pinsC 'Spotify.lnk') (Join-Path $root 'missing-spotify.exe')
+    # Real Windows File Explorer.lnk is a shell PIDL shortcut with an empty TargetPath;
+    # install.ps1 must NEVER delete it or any other non-Radial pin with empty TargetPath.
+    Set-Lnk (Join-Path $pinsC 'File Explorer.lnk') ''
+    Set-Lnk (Join-Path $pinsC 'Windows Shell App.lnk') ''
 
     & $installer -SourceDir $srcNew -UserSid $fakeSid -TestMode `
         -InstallDirOverride $instC -DataDirOverride $dataC `
@@ -129,6 +133,8 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $desk1 'Other Game.lnk')) 'Scenario C: unrelated shortcut never deleted'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $pinsC 'Radial Launcher.lnk'))) 'Scenario C: broken Radial Launcher taskbar pin removed'
     Assert-True (Test-Path -LiteralPath (Join-Path $pinsC 'Spotify.lnk')) 'Scenario C: unrelated broken taskbar pin untouched'
+    Assert-True (Test-Path -LiteralPath (Join-Path $pinsC 'File Explorer.lnk')) 'Scenario C: File Explorer.lnk (empty TargetPath PIDL pin) untouched'
+    Assert-True (Test-Path -LiteralPath (Join-Path $pinsC 'Windows Shell App.lnk')) 'Scenario C: unrelated empty-target shell pin untouched'
 
     # Valid canonical taskbar pin must survive: seed it and run once more.
     Set-Lnk (Join-Path $pinsC 'RadialGuard.lnk') $uiC

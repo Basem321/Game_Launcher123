@@ -6,7 +6,7 @@
 
 use radial_core::models::DetectedGame;
 use radial_core::naming::{
-    classify_companion_in_library, online_base_candidates, strict_title_equal, CompanionEntry,
+    classify_companion_in_library_with, online_base_candidates, strict_title_equal, CompanionEntry,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -51,6 +51,8 @@ pub struct CompanionStoreFile {
     pub online_checked: HashMap<String, OnlineCacheEntry>,
     #[serde(default)]
     pub demo_bases: HashMap<String, OnlineCacheEntry>,
+    #[serde(default)]
+    pub folder_links_rechecked: bool,
 }
 
 /// `Ok(Some((title, app_id)))` = exact match; `Ok(None)` = definitive miss
@@ -124,6 +126,7 @@ pub fn compute_links_in(
         .map(|s| s.to_ascii_lowercase())
         .collect();
     let entries: Vec<CompanionEntry> = games.iter().map(entry_of).collect();
+    let shared = crate::companion_folders::shared_folder_roots();
     let mut next_links: HashMap<String, CompanionInfo> = HashMap::new();
     let mut dirty = false;
 
@@ -132,7 +135,7 @@ pub fn compute_links_in(
         if uid.is_empty() || opt_outs.contains(&uid.to_ascii_lowercase()) || has_own_app_id(g) {
             continue;
         }
-        if let Some(found) = classify_companion_in_library(&entries[idx], &entries) {
+        if let Some(found) = classify_companion_in_library_with(&entries[idx], &entries, shared) {
             next_links.insert(
                 uid.to_owned(),
                 CompanionInfo {
@@ -195,6 +198,7 @@ pub fn compute_links_in(
         }
     }
     if dirty || store.links != next_links {
+        crate::companion_relink::drop_stale_link_art(root, &store.links, &next_links, games);
         store.links = next_links.clone();
         let _ = save_store(root, &store);
     }
@@ -215,6 +219,7 @@ pub fn lookup_link_in(root: &Path, unique_id: &str) -> Option<CompanionInfo> {
     if uid.is_empty() {
         return None;
     }
+    crate::companion_relink::recheck_saved_links_once(root);
     let store = load_store(root);
     if store.opt_outs.iter().any(|id| id.eq_ignore_ascii_case(uid)) {
         return None;
@@ -247,6 +252,9 @@ pub fn unlink_companion_in(root: &Path, unique_id: &str) -> Result<(), String> {
     save_store(root, &store)
 }
 
+#[cfg(test)]
+#[path = "companion_relink_tests.rs"]
+mod relink_tests;
 #[cfg(test)]
 #[path = "companion_store_tests.rs"]
 mod tests;

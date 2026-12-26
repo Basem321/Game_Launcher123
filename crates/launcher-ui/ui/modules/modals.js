@@ -213,7 +213,7 @@ export async function saveModal(callbacks) {
         // Drop the in-session derivative path so the next render
         // asks the backend for the NEW match instead of replaying
         // the previous game's artwork.
-        document.dispatchEvent(new CustomEvent("radial-artwork-invalidate", { detail: { key: game.UniqueId } }));
+        document.dispatchEvent(new CustomEvent("radial-artwork-invalidate", { detail: { key: game.UniqueId, recheck: true } }));
         callbacks.renderWheel();
         callbacks.renderDetails();
       }

@@ -97,6 +97,7 @@ pub(crate) fn resolve_card_poster_production(
     name: &str,
     steam_app_id: &str,
     upgrade: bool,
+    recheck: bool,
 ) -> Result<PosterResult, String> {
     let root = crate::launcher_settings::data_dir();
     let library = crate::companion_commands::library_games_in(&root);
@@ -182,11 +183,19 @@ pub(crate) fn resolve_card_poster_production(
         allowed_ids.push(base_art_app_id_storage.clone());
         allowed_ids.push(bm.app_id.clone());
     }
-    let cache_short_circuits = cache::read_sidecar(dir, stem).is_some_and(|s| {
-        sidecar_provenance_ok(&s, &allowed_ids)
-            && s.match_key == expected_key
-            && (s.manual || (s.tier < 4 && !s.is_landscape) || (s.tier >= 4 && !upgrade))
-    });
+    let auto_due = crate::artwork_poster_recheck::auto_recheck_due(
+        dir,
+        stem,
+        crate::artwork_poster_recheck::now_ms(),
+    );
+    let cache_short_circuits = !recheck
+        && !auto_due
+        && cache::read_sidecar(dir, stem).is_some_and(|s| {
+            sidecar_provenance_ok(&s, &allowed_ids)
+                && s.match_key == expected_key
+                && s.provider != "Recovered"
+                && (s.manual || (s.tier < 4 && !s.is_landscape) || (s.tier >= 4 && !upgrade))
+        });
 
     let own_art_app_id = if !steam_app_id.trim().is_empty() {
         steam_app_id.trim().to_owned()
@@ -230,7 +239,17 @@ pub(crate) fn resolve_card_poster_production(
         exe_icon_for(&library, unique_id, name)
     };
     let mut fetch = |url: &str| {
-        crate::artwork_commands::safe_download_image_classified(url).map_err(|f| f.kind)
+        crate::artwork_commands::safe_download_image_classified(url).map_err(|f| {
+            crate::artwork_log::log_candidate(
+                dir,
+                stem,
+                0,
+                &crate::artwork_poster_sources::provider_label("", url),
+                url,
+                &format!("http_error: {} ({})", f.kind.label(), f.detail),
+            );
+            f.kind
+        })
     };
 
     resolve_poster(
@@ -247,6 +266,7 @@ pub(crate) fn resolve_card_poster_production(
             icon_png,
             theme_color: theme_accent_color(),
             upgrade,
+            recheck,
         },
         &mut fetch,
     )
@@ -258,7 +278,7 @@ fn local_groups_art_present(name: &str) -> bool {
 
 #[cfg(test)]
 #[path = "artwork_poster_test_support.rs"]
-mod test_support;
+pub(crate) mod test_support;
 
 #[cfg(test)]
 #[path = "artwork_poster_tests.rs"]
@@ -267,3 +287,11 @@ mod tests;
 #[cfg(test)]
 #[path = "artwork_poster_measure_tests.rs"]
 mod measure_tests;
+
+#[cfg(test)]
+#[path = "artwork_poster_recheck_tests.rs"]
+mod recheck_tests;
+
+#[cfg(test)]
+#[path = "friend_benchmark_tests.rs"]
+mod friend_benchmark_tests;

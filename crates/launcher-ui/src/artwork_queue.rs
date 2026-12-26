@@ -36,6 +36,15 @@ impl RetryKind {
         matches!(self, RetryKind::NotFound)
     }
 
+    /// Transient failures (429, 5xx, timeout/network) stay retryable until
+    /// a real portrait or final non-transient outcome lands.
+    pub(crate) fn is_transient(self) -> bool {
+        matches!(
+            self,
+            RetryKind::RateLimited | RetryKind::ServerError | RetryKind::Network
+        )
+    }
+
     pub(crate) fn from_status(status: u16) -> RetryKind {
         match status {
             404 | 410 => RetryKind::NotFound,

@@ -93,6 +93,11 @@ pub fn merge_and_dedup_with_diagnostics(
                     &g.exe_path,
                     &g.launch_target,
                 )
+                && !radial_core::naming::is_excluded_non_game_app(
+                    &g.name,
+                    &g.exe_path,
+                    &g.install_dir,
+                )
         })
         .cloned()
         .collect();

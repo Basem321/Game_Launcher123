@@ -3,15 +3,16 @@ import { escapeHtml, toMediaUrl } from "./theme.js";
 import { refreshAutoCollections } from "./collections.js";
 import { backdropPlan, designedBackdropCss, heroFallbackModel } from "./hero-backdrop.js";
 import { mediaNeedsRetry, mergePreservingMedia, scheduleMediaRetry } from "./media-retry.js";
+import { demoBaseMediaMatch } from "./demo-base.js";
 
 export function mediaFor(game) {
   const entry = state.mediaCache[game.UniqueId] || state.mediaCache[game.Name] || {};
   const entryAppId = String(entry.AppId || "").trim();
   const gameAppId = String(game.SteamAppId || "").trim();
-  // Companions inherit their base game's media (different AppId) by design.
   const companion = Boolean(state.companions?.[game.UniqueId] || state.companions?.[game.Name]);
-  if (!companion && entryAppId && gameAppId && gameAppId !== "480" && entryAppId !== gameAppId) return {};
-  return entry;
+  if (companion || !entryAppId || !gameAppId || gameAppId === "480" || entryAppId === gameAppId) return entry;
+  // Demo/Playtest/Beta inherit their strict full-title base's media (same rule as art).
+  return demoBaseMediaMatch(game, entry) ? entry : {};
 }
 
 export function startNamedLoop(id, event) {
@@ -56,10 +57,9 @@ export function setBackdrop(value) {
     layerB.style.opacity = "0";
     return;
   }
-  // Steam heroes arrive as 460x215 header.jpg thumbnails — stretched
-  // over a fullscreen backdrop they look blurry. Prefer the much
-  // larger library_hero.jpg rendition and fall back to the original
-  // URL when a game has no hero asset (404) so the backdrop survives.
+  // Steam heroes arrive as 460x215 header.jpg thumbnails — stretched over a
+  // fullscreen backdrop they look blurry. Prefer library_hero.jpg and fall
+  // back to the original URL when a game has no hero asset (404).
   const candidates = [url];
   const steamHero = url.replace(/(\/steam\/apps\/\d+\/)header\.jpg([?#].*)?$/i, "$1library_hero.jpg$2");
   if (steamHero !== url) candidates.unshift(steamHero);

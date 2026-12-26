@@ -152,6 +152,7 @@ fn raw_sidecar_unprovenanced(path: &Path) -> bool {
         .get("manual")
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
+        || value.get("provider").and_then(|v| v.as_str()) == Some("Recovered")
     {
         return false;
     }
@@ -183,7 +184,7 @@ pub(crate) fn purge_unprovenanced_sidecars(data_dir: &Path) -> usize {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned) else {
             continue;
         };
-        if stem.ends_with(".fail") || stem.ends_with(".retry") {
+        if stem.ends_with(".fail") || stem.ends_with(".retry") || stem.ends_with(".poster-retry") {
             continue;
         }
         if !raw_sidecar_unprovenanced(&path) {

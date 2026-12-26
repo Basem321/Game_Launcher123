@@ -81,7 +81,9 @@ impl GameProvider for RegistryProvider {
                 if exe.is_empty() || registry_entry_is_stub(&name, &exe) {
                     continue;
                 }
-                if is_own_launcher_path(&name, &install, &exe, &exe) {
+                if is_own_launcher_path(&name, &install, &exe, &exe)
+                    || radial_core::naming::is_excluded_non_game_app(&name, &exe, &install)
+                {
                     continue;
                 }
                 let exe_name = std::path::Path::new(&exe)

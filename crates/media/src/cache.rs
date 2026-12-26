@@ -162,6 +162,37 @@ pub fn save_resolution_cache(
     write_pretty_json(path, entries)
 }
 
+/// Serialize append + rotate for log files so concurrent threads never
+/// interleave or corrupt lines.
+pub fn append_serialized_log(log_file: &Path, line: &str) {
+    use std::sync::{Mutex, OnceLock};
+    static LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = LOG_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if let Some(parent) = log_file.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
+    if fs::metadata(log_file).is_ok_and(|m| m.len() >= MAX_LOG_BYTES) {
+        let rotated = log_file.with_extension("log.1");
+        let _ = fs::remove_file(&rotated);
+        let _ = fs::rename(log_file, &rotated);
+    }
+    let clean = line.replace(['\r', '\n'], " ");
+    let mut payload = String::with_capacity(clean.len() + 1);
+    payload.push_str(&clean);
+    payload.push('\n');
+    if let Ok(mut f) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_file)
+    {
+        let _ = f.write_all(payload.as_bytes());
+    }
+}
+
 pub fn append_media_log(
     log_file: &Path,
     title: &str,
@@ -169,32 +200,17 @@ pub fn append_media_log(
     result: &str,
     clock: &dyn Clock,
 ) {
-    if let Some(parent) = log_file.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
     // BUG-082: sanitize embedded newlines (a crafted title must not
-    // forge log lines) and rotate at 1 MiB like the service log.
-    const MAX_LOG_BYTES: u64 = 1024 * 1024;
-    if fs::metadata(log_file).is_ok_and(|m| m.len() >= MAX_LOG_BYTES) {
-        let rotated = log_file.with_extension("log.1");
-        let _ = fs::remove_file(&rotated);
-        let _ = fs::rename(log_file, &rotated);
-    }
+    // forge log lines) and rotate cleanly under the shared log lock.
     let sanitize = |s: &str| s.replace(['\r', '\n'], " ");
-    if let Ok(mut f) = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_file)
-    {
-        let ts = format_iso_utc_ms(clock.now_unix_ms());
-        let _ = writeln!(
-            f,
-            "[{ts}] [{}] {}: {}",
-            sanitize(title),
-            sanitize(source),
-            sanitize(result)
-        );
-    }
+    let ts = format_iso_utc_ms(clock.now_unix_ms());
+    let line = format!(
+        "[{ts}] [{}] {}: {}",
+        sanitize(title),
+        sanitize(source),
+        sanitize(result)
+    );
+    append_serialized_log(log_file, &line);
 }
 
 pub(crate) fn write_pretty_json<T: serde::Serialize>(

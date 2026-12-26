@@ -182,19 +182,24 @@ pub(crate) fn download_validated_image(
     None
 }
 
-/// Status-aware failure for the hero/backdrop ladder: distinguishes 404,
-/// 429 (with `Retry-After`), network and invalid-image outcomes so retry
-/// policy never long-caches transient errors.
+/// Status-aware failure for the hero/backdrop and card ladders: distinguishes
+/// 404, 429 (with `Retry-After`), 5xx, network/timeout and invalid-image
+/// outcomes so retry policy never long-caches transient errors and logs show
+/// exact rejection reasons.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RemoteFailure {
     pub kind: RetryKind,
     pub retry_after: Option<String>,
+    pub status: Option<u16>,
+    pub detail: String,
 }
 
-fn failure(kind: RetryKind) -> RemoteFailure {
+fn failure(kind: RetryKind, status: Option<u16>, detail: impl Into<String>) -> RemoteFailure {
     RemoteFailure {
         kind,
         retry_after: None,
+        status,
+        detail: detail.into(),
     }
 }
 
@@ -203,38 +208,78 @@ pub(crate) fn download_validated_image_classified(
     max_bytes: u64,
     fetch: &ClassifiedFetch,
 ) -> Result<Vec<u8>, RemoteFailure> {
-    let mut current = validate_remote_image_url(raw_url).ok_or(failure(RetryKind::Network))?;
+    let mut current = validate_remote_image_url(raw_url)
+        .ok_or_else(|| failure(RetryKind::Network, None, "url rejected by allowlist"))?;
     for _ in 0..=MAX_REDIRECT_HOPS {
         let Some((response, retry_after)) = fetch(current.as_str(), max_bytes) else {
-            return Err(failure(RetryKind::Network));
+            return Err(failure(
+                RetryKind::Network,
+                None,
+                "timeout or network error",
+            ));
         };
         match response.status {
             200 => {
-                if response.body.len() as u64 > max_bytes
-                    || rejected_content_type(response.content_type.as_deref())
-                    || super::super::image_extension(&response.body).is_none()
-                {
-                    return Err(failure(RetryKind::InvalidImage));
+                if response.body.len() as u64 > max_bytes {
+                    return Err(failure(
+                        RetryKind::InvalidImage,
+                        Some(200),
+                        format!("size {} exceeds limit {}", response.body.len(), max_bytes),
+                    ));
+                }
+                if rejected_content_type(response.content_type.as_deref()) {
+                    return Err(failure(
+                        RetryKind::InvalidImage,
+                        Some(200),
+                        format!(
+                            "rejected content-type {}",
+                            response.content_type.as_deref().unwrap_or("")
+                        ),
+                    ));
+                }
+                if super::super::image_extension(&response.body).is_none() {
+                    return Err(failure(
+                        RetryKind::InvalidImage,
+                        Some(200),
+                        format!("bad magic or tiny payload ({} bytes)", response.body.len()),
+                    ));
                 }
                 return Ok(response.body);
             }
             301 | 302 | 303 | 307 | 308 => {
-                let location = response.location.ok_or(failure(RetryKind::Network))?;
-                let next = current
-                    .join(&location)
-                    .map_err(|_| failure(RetryKind::Network))?;
-                current =
-                    validate_remote_image_url(next.as_str()).ok_or(failure(RetryKind::Network))?;
+                let location = response.location.ok_or_else(|| {
+                    failure(
+                        RetryKind::Network,
+                        Some(response.status),
+                        "redirect missing location",
+                    )
+                })?;
+                let next = current.join(&location).map_err(|_| {
+                    failure(
+                        RetryKind::Network,
+                        Some(response.status),
+                        "invalid redirect url",
+                    )
+                })?;
+                current = validate_remote_image_url(next.as_str()).ok_or_else(|| {
+                    failure(
+                        RetryKind::Network,
+                        Some(response.status),
+                        "redirect blocked",
+                    )
+                })?;
             }
             status => {
                 return Err(RemoteFailure {
                     kind: RetryKind::from_status(status),
                     retry_after,
+                    status: Some(status),
+                    detail: format!("http {status}"),
                 })
             }
         }
     }
-    Err(failure(RetryKind::Network))
+    Err(failure(RetryKind::Network, None, "too many redirects"))
 }
 
 pub(crate) fn safe_download_image_classified(raw_url: &str) -> Result<Vec<u8>, RemoteFailure> {

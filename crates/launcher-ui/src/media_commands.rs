@@ -64,6 +64,29 @@ fn enrich_companion_cache(root: &std::path::Path, map: &mut HashMap<String, serd
             map.insert(uid, entry);
         }
     }
+    // Also propagate strict full-title Demo/Playtest/Beta base media (e.g. for preview).
+    for g in &games {
+        let uid = g.unique_id.trim();
+        if uid.is_empty()
+            || map.contains_key(uid)
+            || crate::artwork_commands::override_artwork_match_in(root, uid).is_some()
+        {
+            continue;
+        }
+        if let Some(base) =
+            crate::companion_store::demo_base_in(root, uid, &g.name, &games, false, &|_| {
+                Err("offline".to_owned())
+            })
+        {
+            let base_entry = map
+                .get(&base.unique_id)
+                .or_else(|| map.get(&base.name))
+                .cloned();
+            if let Some(entry) = base_entry.filter(|v| v.is_object()) {
+                map.insert(uid.to_owned(), entry);
+            }
+        }
+    }
 }
 
 #[tauri::command]

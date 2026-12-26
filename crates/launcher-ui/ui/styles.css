@@ -658,6 +658,8 @@ body::after {
 .dd-item.selected .dd-check { opacity: 1; }
 .cards-clear-btn { min-height: 38px; white-space: nowrap; }
 .cards-count { color: var(--text-muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cards-progress { color: var(--accent-bright); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.cards-progress[hidden] { display: none; }
 .cards-view { container-type: inline-size; width: 100%; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-color: rgba(207,211,226,.26) transparent; scrollbar-width: thin; }
 .cards-view[hidden], .cards-grid[hidden] { display: none; }
 .cards-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; grid-auto-rows: 1fr; }

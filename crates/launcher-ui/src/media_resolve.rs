@@ -16,17 +16,11 @@ pub(super) fn set_media_credentials_sync(
 ) -> Result<(), String> {
     use crate::media_dpapi::protect_dpapi;
     let path = data_dir().join("settings.json");
-    // Shared settings transaction boundary first (same lock order as
-    // every other settings.json writer), then the artwork configuration
-    // lock across the settings write AND the negative-cache invalidation
-    // below, so an in-flight artwork request can never capture new
-    // credentials with the old revision (or vice versa). Released at
-    // function exit.
+    // Shared settings tx lock first, then artwork config lock across settings
+    // write and negative-cache invalidation.
     let _settings_tx = crate::settings_tx::lock_settings_transaction()?;
     let _config_guard = crate::artwork_commands::lock_artwork_config();
-    // BUG-090: locked atomic read-modify-write; corrupt settings refuse
-    // the update (preserved) instead of being reset and losing every
-    // stored credential, including the DPAPI blobs in this same file.
+    // BUG-090: locked atomic RMW preserves unrelated credentials on error.
     crate::json_store::update_json_object(&path, |object| {
         if clear_igdb {
             object.remove("IgdbClientId");
@@ -84,29 +78,13 @@ pub(super) fn set_media_credentials_sync(
 
         Ok(())
     })?;
-    // Credential rotation invalidation MUST run before legacy
-    // cleanup: the settings write above has already succeeded, so
-    // the new configuration is live and stale negative records
-    // must be invalidated regardless of whether obsolete legacy
-    // storage cleanup succeeds. (Invalid key A -> valid key B
-    // keeps hadSgdbKey=true, so presence alone cannot detect the
-    // change; the generation bump does.) Positive artwork cache
-    // files are untouched. No secret material is read or logged
-    // here — only file presence is removed.
+    // Invalidate negative cache before obsolete legacy cleanup (BUG-089).
     let supplied = !igdb_client_id.trim().is_empty()
         || !igdb_client_secret.trim().is_empty()
         || !steam_grid_db_api_key.trim().is_empty();
     if supplied || clear_igdb || clear_sgdb {
-        // Already holding the configuration lock (see above): use
-        // the locked variant so bump + deletions stay atomic with
-        // the settings write.
         crate::artwork_commands::clear_artwork_fail_records_locked(&data_dir().join("artwork"));
     }
-    // BUG-089: clearing in settings must also clear the legacy plaintext
-    // store, otherwise the load fallback resurrects the revoked key.
-    // Runs LAST: its error is reported to the caller, but it can no
-    // longer skip the invalidation above — credentials are saved
-    // and the negative cache is already generation-invalidated.
     if clear_igdb || clear_sgdb {
         super::media_credentials::clear_legacy_keys(clear_igdb, clear_sgdb)?;
     }
@@ -183,43 +161,78 @@ pub(crate) fn resolve_own_card_media_sync(
     name: &str,
     steam_app_id: &str,
 ) -> radial_media::models::MediaResult {
-    let clock = SystemClock;
-    let transport = UreqTransport;
-    let mut resolver = create_media_resolver(&clock, &transport);
-    let mut media = resolver.resolve(
-        unique_id,
-        name,
-        (!steam_app_id.trim().is_empty()).then_some(steam_app_id.trim()),
-    );
+    resolve_shared(unique_id, name, steam_app_id, false)
+}
+
+fn resolve_shared(
+    unique_id: &str,
+    name: &str,
+    steam_app_id: &str,
+    rescan: bool,
+) -> radial_media::models::MediaResult {
     let root = data_dir();
-    let overrides = radial_media::cache::load_overrides(&root.join("overrides.json"));
-    let override_entry = overrides.get(unique_id.trim());
-    let override_title = override_entry
-        .map(|entry| entry.display_name.trim())
-        .filter(|title| !title.is_empty());
-    let effective_title = override_title.unwrap_or(name.trim());
-    let own_app_id = override_entry
-        .map(|entry| entry.app_id.trim())
-        .filter(|id| !id.is_empty())
-        .unwrap_or(steam_app_id.trim());
-    if !super::media_name_cover::has_usable_art(&media, own_app_id) {
-        if let Some(found) =
-            super::media_name_cover::strict_name_keyed_cover(&root, name, effective_title)
-        {
-            radial_media::cache::append_media_log(
-                &root.join("logs").join("media_lookup.log"),
-                name,
-                "IGDB (name-keyed cache)",
-                &format!(
-                    "cover belongs to '{}' (strict title match)",
-                    found.matched_title
-                ),
-                &clock,
-            );
-            media.cover_url = found.cover_url;
+    let cache_key = if unique_id.trim().is_empty() {
+        name.trim()
+    } else {
+        unique_id.trim()
+    };
+    let flight_key = if rescan {
+        format!("rescan:{cache_key}")
+    } else {
+        cache_key.to_owned()
+    };
+    crate::media_inflight::coalesce(&flight_key, || {
+        let clock = SystemClock;
+        let transport = UreqTransport;
+        let mut resolver = create_media_resolver(&clock, &transport);
+        if rescan {
+            resolver.on_rescan_game(unique_id, cache_key);
+            let artwork_dir = root.join("artwork");
+            let stem = crate::artwork_commands::cache_stem(cache_key);
+            let _ =
+                std::fs::remove_file(artwork_dir.join("hero").join(format!("{stem}.retry.json")));
+            crate::artwork_commands::clear_artwork_fail_record(&artwork_dir, &stem);
+            crate::artwork_poster_recheck::mark_full_recheck(&artwork_dir, &stem);
         }
-    }
-    media
+        let app_opt = (!steam_app_id.trim().is_empty()).then_some(steam_app_id.trim());
+        let mut media = resolver.resolve(unique_id, name, app_opt);
+        if !media.has_image() {
+            if let Some(derived) = crate::media_inflight::derived_title_for(&root, unique_id, name)
+            {
+                let alt = resolver.resolve(unique_id, &derived, app_opt);
+                if alt.has_image() || !alt.app_id.is_empty() || !alt.igdb_game_id.is_empty() {
+                    media = alt;
+                }
+            }
+        }
+        let overrides = radial_media::cache::load_overrides(&root.join("overrides.json"));
+        let ov = overrides.get(unique_id.trim());
+        let eff = ov
+            .map(|e| e.display_name.trim())
+            .filter(|t| !t.is_empty())
+            .unwrap_or(name.trim());
+        let aid = ov
+            .map(|e| e.app_id.trim())
+            .filter(|id| !id.is_empty())
+            .unwrap_or(steam_app_id.trim());
+        if !super::media_name_cover::has_usable_art(&media, aid) {
+            if let Some(found) = super::media_name_cover::strict_name_keyed_cover(&root, name, eff)
+            {
+                radial_media::cache::append_media_log(
+                    &root.join("logs").join("media_lookup.log"),
+                    name,
+                    "IGDB (name-keyed cache)",
+                    &format!(
+                        "cover belongs to '{}' (strict title match)",
+                        found.matched_title
+                    ),
+                    &clock,
+                );
+                media.cover_url = found.cover_url;
+            }
+        }
+        media
+    })
 }
 
 pub(super) fn resolve_media_for_game(
@@ -241,30 +254,7 @@ fn resolve_media_for_game_inner(
     steam_app_id: &str,
     rescan: bool,
 ) -> Result<serde_json::Value, String> {
-    let clock = SystemClock;
-    let transport = UreqTransport;
-    let mut resolver = create_media_resolver(&clock, &transport);
-    let cache_key = if unique_id.trim().is_empty() {
-        name.trim()
-    } else {
-        unique_id.trim()
-    };
-    if rescan {
-        resolver.on_rescan_game(unique_id, cache_key);
-        // Non-destructive Rescan: clear ONLY negative failure/retry records so
-        // providers retry immediately; keep existing positive card/hero sidecars
-        // until a valid replacement image actually downloads.
-        let artwork_dir = data_dir().join("artwork");
-        let stem = crate::artwork_commands::cache_stem(cache_key);
-        let hero_dir = artwork_dir.join("hero");
-        let _ = std::fs::remove_file(hero_dir.join(format!("{stem}.retry.json")));
-        crate::artwork_commands::clear_artwork_fail_record(&artwork_dir, &stem);
-    }
-    let media = resolver.resolve(
-        unique_id,
-        name,
-        (!steam_app_id.trim().is_empty()).then_some(steam_app_id.trim()),
-    );
+    let media = resolve_shared(unique_id, name, steam_app_id, rescan);
     serde_json::to_value(media).map_err(|error| error.to_string())
 }
 

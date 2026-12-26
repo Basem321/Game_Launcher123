@@ -4,11 +4,12 @@
 //! originals so offline rebuilds work after a THUMB_VERSION bump.
 
 use crate::artwork_commands::{cache, thumb};
+pub(crate) use crate::artwork_poster_banner::try_tier5_banner;
 use crate::artwork_poster_measure::{
     dominant_color_in, hex_color, lift_dominant_color, measure_visible_content,
 };
 use crate::artwork_poster_sources::{
-    banner_sources, hero_sources, logo_png_bytes, logo_sources, redacted_url, ArtSource,
+    hero_sources, logo_png_bytes, logo_sources, redacted_url, ArtSource,
 };
 use crate::artwork_queue::RetryKind;
 use image::{DynamicImage, ImageFormat};
@@ -27,6 +28,7 @@ pub struct PosterResult {
     pub manual: bool,
     pub is_landscape: bool,
     pub show_title: bool,
+    pub retryable: bool,
 }
 
 pub(crate) fn result_from_sidecar(
@@ -41,8 +43,21 @@ pub(crate) fn result_from_sidecar(
         _ if s.is_landscape => 5,
         _ => 2,
     };
-    let show_title =
-        tier == 5 || tier == 6 || (s.manual && thumb::is_landscape_ratio(s.width, s.height));
+    let tier4_missing_logo = tier == 4
+        && (s.logo_file.trim().is_empty()
+            || s.logo_file == s.original_file
+            || !dir.join(&s.logo_file).is_file());
+    // Banner cards (tier 5, tier 6, logo-less tier 4 rendered as a banner, or
+    // non-manual landscape sidecars) must always display their large title.
+    // Valid tier 4 (hero + logo) displays its logo instead of the HTML title.
+    let show_title = tier == 5
+        || tier == 6
+        || tier4_missing_logo
+        || (!s.manual && tier != 4 && s.is_landscape)
+        || (s.manual && thumb::is_landscape_ratio(s.width, s.height));
+    let retryable = !s.manual
+        && (s.provider == "Recovered"
+            || (tier >= 4 && crate::artwork_poster_recheck::read_state(dir, stem).fetch_failed));
     Some(PosterResult {
         path: thumb_path.to_string_lossy().into_owned(),
         tier,
@@ -56,6 +71,7 @@ pub(crate) fn result_from_sidecar(
         manual: s.manual,
         is_landscape: s.is_landscape,
         show_title,
+        retryable,
     })
 }
 
@@ -126,29 +142,51 @@ pub(crate) fn try_tier4_hero_logo(
     if logos.is_empty() {
         return None;
     }
+    let log = |t: u8, s: &ArtSource, msg: &str| {
+        crate::artwork_log::log_candidate(dir, stem, t, &s.provider, &s.url, msg);
+    };
     let mut logo_cache: Option<Option<Vec<u8>>> = None;
     for hero_src in hero_sources(media, art_app_id, browse).into_iter().take(6) {
-        let Ok(hbytes) = read_art_bytes(&hero_src, fetch) else {
-            continue;
+        let hbytes = match read_art_bytes(&hero_src, fetch) {
+            Ok(b) => b,
+            Err(k) => {
+                log(4, &hero_src, &format!("reject: hero {}", k.label()));
+                continue;
+            }
         };
         let Some(himg) = thumb::decode_bounded(&hbytes) else {
+            log(
+                4,
+                &hero_src,
+                &format!("reject: hero decode ({}B)", hbytes.len()),
+            );
             continue;
         };
         if !thumb::is_landscape_ratio(himg.width(), himg.height()) {
+            log(
+                4,
+                &hero_src,
+                &format!("reject: hero {}x{}", himg.width(), himg.height()),
+            );
             continue;
         }
         let m = measure_visible_content(&himg);
         if !m.usable {
+            log(4, &hero_src, "reject: hero dark");
             continue;
         }
         if logo_cache.is_none() {
             let mut found = None;
             for lsrc in logos.iter().take(3) {
-                if let Ok(lbytes) = fetch(&lsrc.url) {
-                    if let Some(png) = logo_png_bytes(&lbytes) {
-                        found = Some(png);
-                        break;
-                    }
+                match fetch(&lsrc.url) {
+                    Ok(lb) => match logo_png_bytes(&lb) {
+                        Some(png) => {
+                            found = Some(png);
+                            break;
+                        }
+                        None => log(4, lsrc, &format!("reject: logo decode ({}B)", lb.len())),
+                    },
+                    Err(k) => log(4, lsrc, &format!("reject: logo {}", k.label())),
                 }
             }
             logo_cache = Some(found);
@@ -156,9 +194,8 @@ pub(crate) fn try_tier4_hero_logo(
         let Some(Some(logo_png)) = logo_cache.as_ref() else {
             return None;
         };
-        let (logo_path, _) = match cache::store_original(dir, stem, logo_png) {
-            Some(v) => v,
-            None => continue,
+        let Some((logo_path, _)) = cache::store_original(dir, stem, logo_png) else {
+            continue;
         };
         let logo_name = logo_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         let dom = hex_color(lift_dominant_color(dominant_color_in(&himg, m.content_box)));
@@ -177,58 +214,12 @@ pub(crate) fn try_tier4_hero_logo(
             inherited_from,
         );
         if saved.is_some() {
+            log(
+                4,
+                &hero_src,
+                &format!("accept: hero+logo {}x{}", himg.width(), himg.height()),
+            );
             return saved;
-        }
-    }
-    None
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn try_tier5_banner(
-    dir: &Path,
-    stem: &str,
-    match_key: &str,
-    media: &radial_media::models::MediaResult,
-    art_app_id: &str,
-    browse: Option<&radial_media::steam_queue::SteamBrowseAssets>,
-    cached_banner: Option<ArtSource>,
-    own_banner: Option<PathBuf>,
-    inherited_from: &str,
-    fetch: &mut FetchFn<'_>,
-) -> Option<String> {
-    for bsrc in banner_sources(media, art_app_id, browse, cached_banner, own_banner)
-        .into_iter()
-        .take(8)
-    {
-        let Ok(bbytes) = read_art_bytes(&bsrc, fetch) else {
-            continue;
-        };
-        let Some(bimg) = thumb::decode_bounded(&bbytes) else {
-            continue;
-        };
-        if !thumb::is_landscape_ratio(bimg.width(), bimg.height()) {
-            continue;
-        }
-        let m = measure_visible_content(&bimg);
-        if !m.usable {
-            continue;
-        }
-        let dom = hex_color(lift_dominant_color(dominant_color_in(&bimg, m.content_box)));
-        if let Some(p) = persist_bytes_and_sidecar(
-            dir,
-            stem,
-            &bbytes,
-            match_key,
-            &bsrc.provider,
-            &bsrc.url,
-            5,
-            false,
-            &bsrc.origin,
-            "",
-            &dom,
-            inherited_from,
-        ) {
-            return Some(p);
         }
     }
     None
@@ -247,8 +238,8 @@ pub(crate) fn build_tier6_poster(
         Some(png) if image::load_from_memory(png).is_ok() => (png.to_vec(), "icon"),
         _ => {
             let swatch = DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
-                64,
-                64,
+                256,
+                256,
                 image::Rgba([theme_color[0], theme_color[1], theme_color[2], 255]),
             ));
             let mut out = Vec::new();
