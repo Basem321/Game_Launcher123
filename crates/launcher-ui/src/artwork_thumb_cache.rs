@@ -87,6 +87,44 @@ pub(super) fn existing_thumbnail(dir: &Path, stem: &str, source_sha256: &str) ->
     Some(candidate)
 }
 
+/// Highest older card derivative still on disk and valid. Used when a new
+/// thumbnail cannot be generated yet so callers keep showing the old image.
+pub(super) fn previous_valid_thumbnail(dir: &Path, stem: &str) -> Option<PathBuf> {
+    let thumbs = dir.join("thumbnails");
+    let mut versions: Vec<u32> = std::fs::read_dir(&thumbs)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rest = name.strip_prefix(&format!("{stem}-card-v"))?;
+            let ver: u32 = rest.split('.').next()?.parse().ok()?;
+            (ver < super::THUMB_VERSION).then_some(ver)
+        })
+        .collect();
+    versions.sort_unstable();
+    versions.dedup();
+    for v in versions.into_iter().rev() {
+        for ext in ["webp", "png"] {
+            let candidate = thumbs.join(format!("{stem}-card-v{v}.{ext}"));
+            if let Ok(meta) = std::fs::metadata(&candidate) {
+                if meta.len() > MAX_DERIVATIVE_BYTES {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            if let Some(bytes) = read_capped(&candidate, MAX_DERIVATIVE_BYTES) {
+                if let Some(img) = super::decode_bounded(&bytes) {
+                    if img.width() == super::THUMB_WIDTH && img.height() == super::THUMB_HEIGHT {
+                        return Some(candidate);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Write tmp + fsync + rename so readers never see a partial file.
 pub(super) fn write_atomic(destination: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;

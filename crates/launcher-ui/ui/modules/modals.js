@@ -6,6 +6,7 @@ import { cancelSpinForContextChange, spinContextLocked } from "./spin-context.js
 import { createIcon, iconSvg, setIcon } from "./icons.js";
 import { openLowerPingGameDialog } from "./lower-ping-game-consent.js";
 import { setFxMode } from "./fx-controller.js";
+import { companionMenuAction } from "./companions.js";
 
 /// BUG-107: preference values interpolated into HTML must be numeric
 /// (coerced + clamped) and escaped — never raw backend strings.
@@ -251,10 +252,12 @@ export function showItemMenu(game, x, y, callbacks) {
     }],
     ["refresh", "Rescan Media", async () => {
       delete state.mediaCache[game.UniqueId];
+      document.dispatchEvent(new CustomEvent("radial-artwork-invalidate", { detail: { key: game.UniqueId } }));
       dom.descEl().textContent = "Refreshing artwork and details…";
       requestMedia(game, true, callbacks);
     }],
     ["edit", "Fix Match…", () => openFixMatchModal(game)],
+    ...(companionMenuAction(game, callbacks) ? [companionMenuAction(game, callbacks)] : []),
     ["folder", "Open File Location", () => invoke("open_game_location", {
       launchTarget: game.LaunchTarget || "", exePath: game.ExePath || "",
       uniqueId: game.UniqueId || "",

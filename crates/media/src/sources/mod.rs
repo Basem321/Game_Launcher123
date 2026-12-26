@@ -9,7 +9,7 @@ pub mod worker_search;
 
 use crate::failure_cache::MediaFailureKind;
 use crate::models::MediaResult;
-use radial_core::naming::NameNormalizer;
+use radial_core::naming::{joined_search_form, titles_match_full, NameCandidate, NameNormalizer};
 use std::collections::HashSet;
 
 pub const STANDARD_SIMILARITY: f64 = 0.80;
@@ -24,6 +24,11 @@ pub fn title_similarity(a: &str, b: &str) -> f64 {
     if na == nb {
         return 1.0;
     }
+    let ca: String = na.chars().filter(|c| c.is_alphanumeric()).collect();
+    let cb: String = nb.chars().filter(|c| c.is_alphanumeric()).collect();
+    if !ca.is_empty() && ca == cb {
+        return 1.0;
+    }
     let ta: HashSet<&str> = na.split_whitespace().collect();
     let tb: HashSet<&str> = nb.split_whitespace().collect();
     let inter = ta.intersection(&tb).count() as f64;
@@ -35,16 +40,51 @@ pub fn title_similarity(a: &str, b: &str) -> f64 {
     }
 }
 
-pub fn is_title_match(candidate: &str, remote: &str, reduced: bool) -> bool {
-    if NameNormalizer::are_same_game(candidate, remote) {
-        return true;
-    }
-    let min = if reduced {
-        STRICT_REDUCED_SIMILARITY
-    } else {
-        STANDARD_SIMILARITY
+/// Acceptance check against the game's full effective title (space-insensitive
+/// plus explicit parenthetical/subtitle/edition rules).
+pub fn is_title_match(effective_title: &str, remote: &str, strict: bool) -> bool {
+    titles_match_full(effective_title, remote, strict)
+}
+
+/// Build search queries from the full effective title: full title first,
+/// joined (space-removed) form second (so "Mouth washing" queries "Mouthwashing"),
+/// then remaining generated candidates. Results MUST still be accepted against
+/// the full effective title, never against a reduced query window.
+pub fn build_search_queries(
+    effective_name: &str,
+    candidates: &[NameCandidate],
+    limit: usize,
+) -> Vec<NameCandidate> {
+    let mut out: Vec<NameCandidate> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut push = |name: String, reduced: bool, kind: &str| {
+        if out.len() >= limit {
+            return;
+        }
+        let trimmed = name.trim().to_owned();
+        if trimmed.len() < 2 {
+            return;
+        }
+        let key = trimmed.to_ascii_lowercase();
+        if seen.insert(key) {
+            out.push(NameCandidate {
+                name: trimmed,
+                reduced,
+                kind: kind.to_owned(),
+            });
+        }
     };
-    title_similarity(candidate, remote) >= min
+    let eff = effective_name.trim();
+    if !eff.is_empty() {
+        push(eff.to_owned(), false, "full");
+        if let Some(joined) = joined_search_form(eff) {
+            push(joined, false, "joined");
+        }
+    }
+    for candidate in candidates {
+        push(candidate.name.clone(), candidate.reduced, &candidate.kind);
+    }
+    out
 }
 
 #[derive(Debug, Clone)]

@@ -59,6 +59,30 @@ fn get_game_icon_sync(path: &str) -> Option<String> {
     icon
 }
 
+/// Backend-only helper for tier 6 posters: exe icon as valid PNG bytes.
+pub(crate) fn icon_png_bytes_for_path(path: &str) -> Option<Vec<u8>> {
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    if let Some((_, bytes)) = load_icon(path) {
+        if let Some(png) = reencode_png(&bytes) {
+            return Some(png);
+        }
+    }
+    extract_shell_icon(path)
+}
+
+fn reencode_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some(bytes.to_vec());
+    }
+    let img = image::load_from_memory(bytes).ok()?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 fn load_icon(path: &str) -> Option<(&'static str, Vec<u8>)> {
     let extension = Path::new(path)
         .extension()

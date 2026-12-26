@@ -148,3 +148,127 @@ fn nested_custom_port_with_game_data_and_graphics_runtime_is_detected() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn own_launcher_binaries_and_folders_are_never_discovered() {
+    let root = scratch("self-exclude");
+    write(&root, "Games/Radial Launcher/launcher-ui.exe", b"exe");
+    write(&root, "Games/Radial Launcher/steam_api64.dll", b"dll");
+    write(&root, "Games/RadialGuard/guard-service.exe", b"exe");
+    write(&root, "Games/RadialGuard/steam_api64.dll", b"dll");
+    write(&root, "Games/Normal/Normal.exe", b"exe");
+    write(&root, "Games/Normal/steam_api64.dll", b"dll");
+
+    let games = scan(&root);
+    assert_eq!(games.len(), 1);
+    assert_eq!(games[0].raw_name.as_deref(), Some("Normal"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn publisher_stub_skipped_in_favor_of_real_game_exe_and_tlauncher_kept() {
+    let root = scratch("stubs");
+    write(&root, "Games/Cyberpunk 2077/REDprelauncher.exe", b"exe");
+    write(&root, "Games/Cyberpunk 2077/steam_api64.dll", b"dll");
+    write(
+        &root,
+        "Games/Cyberpunk 2077/bin/x64/Cyberpunk2077.exe",
+        b"exe",
+    );
+    write(&root, "Games/StubOnly/REDlauncher.exe", b"exe");
+    write(&root, "Games/StubOnly/steam_api64.dll", b"dll");
+    write(&root, "Games/TLauncher/TLauncher.exe", b"exe");
+    write(&root, "Games/TLauncher/launcher_profiles.json", b"{}");
+    fs::create_dir_all(root.join("Games/TLauncher/versions")).unwrap();
+
+    let games = scan(&root);
+    assert_eq!(games.len(), 2, "{games:?}");
+    let cp = games
+        .iter()
+        .find(|g| g.name == "Cyberpunk 2077")
+        .expect("real game exe found inside bin/x64");
+    assert!(cp
+        .exe_path
+        .replace('/', "\\")
+        .to_ascii_lowercase()
+        .ends_with("\\bin\\x64\\cyberpunk2077.exe"));
+    assert!(games.iter().any(|g| g.name == "TLauncher"));
+    assert!(!games.iter().any(|g| g.name == "StubOnly"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn write_lnk(lnk_path: &Path, target: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::{Interface, PCWSTR};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let uninit = init.is_ok();
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+        let target_w: Vec<u16> = target.as_os_str().encode_wide().chain(Some(0)).collect();
+        link.SetPath(PCWSTR(target_w.as_ptr())).unwrap();
+        let persist: IPersistFile = link.cast().unwrap();
+        let lnk_w: Vec<u16> = lnk_path.as_os_str().encode_wide().chain(Some(0)).collect();
+        persist.Save(PCWSTR(lnk_w.as_ptr()), true).unwrap();
+        if uninit {
+            CoUninitialize();
+        }
+    }
+}
+
+#[test]
+fn stub_and_self_shortcuts_resolve_parent_or_hide() {
+    use super::support::scan_lnk;
+    let root = scratch("stub-lnk");
+    let game_dir = root.join("Cyberpunk");
+    fs::create_dir_all(&game_dir).unwrap();
+    for exe in ["Cyberpunk2077.exe", "RED prelauncher.exe", "wrapper.exe"] {
+        fs::write(game_dir.join(exe), b"MZ fake executable payload").unwrap();
+    }
+    fs::write(game_dir.join("UnityPlayer.dll"), b"engine evidence").unwrap();
+
+    let lnk_wrapper = root.join("RED Launcher.lnk");
+    write_lnk(&lnk_wrapper, &game_dir.join("wrapper.exe"));
+    let lnk_stub = root.join("RED prelauncher.lnk");
+    write_lnk(&lnk_stub, &game_dir.join("RED prelauncher.exe"));
+
+    let mut games = Vec::new();
+    let mut seen = Vec::new();
+    let cancel = AtomicBool::new(false);
+    scan_lnk(&lnk_wrapper, &mut games, &mut seen, &cancel);
+    scan_lnk(&lnk_stub, &mut games, &mut seen, &cancel);
+    assert_eq!(
+        games.len(),
+        1,
+        "both resolve to the same verified parent game"
+    );
+    assert_eq!(games[0].name, "Cyberpunk");
+    assert!(
+        games[0].unique_id.starts_with("FS_"),
+        "stub substitution branch"
+    );
+
+    // Stub shortcut in a tree with no game evidence is hidden.
+    let bare = root.join("BareStubFolder");
+    fs::create_dir_all(&bare).unwrap();
+    fs::write(bare.join("tool.exe"), b"MZ").unwrap();
+    let bare_lnk = root.join("Red_prelauncher.lnk");
+    write_lnk(&bare_lnk, &bare.join("tool.exe"));
+    scan_lnk(&bare_lnk, &mut games, &mut seen, &cancel);
+    assert_eq!(games.len(), 1, "no-evidence stub hidden");
+
+    // Self launcher shortcut in a custom directory is excluded.
+    let own_dir = root.join("CustomLauncherDir");
+    fs::create_dir_all(&own_dir).unwrap();
+    fs::write(own_dir.join("launcher-ui.exe"), b"MZ").unwrap();
+    let own_lnk = root.join("Launcher Shortcut.lnk");
+    write_lnk(&own_lnk, &own_dir.join("launcher-ui.exe"));
+    scan_lnk(&own_lnk, &mut games, &mut seen, &cancel);
+    assert_eq!(games.len(), 1, "own launcher .lnk excluded");
+
+    let _ = fs::remove_dir_all(&root);
+}

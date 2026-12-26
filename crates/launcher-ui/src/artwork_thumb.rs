@@ -1,29 +1,7 @@
-//! Normalized card-artwork derivatives with strict resource limits.
-//!
-//! Every source image (Steam, SteamGridDB, resolver media, local
-//! files) converges here: the original is preserved untouched and
-//! a fixed 440×660 (2:3 portrait grid ratio) derivative
-//! is rendered into `artwork/thumbnails/`:
-//!
-//! - portrait / near-square sources (`w/h <= 1.15`) cover-fill cleanly;
-//!   wide landscape banners (`w/h > 1.15`) use a static blurred/darkened
-//!   obsidian backdrop behind the intact, centered foreground image;
-//! - decoding is resource-bounded BEFORE allocation: byte cap,
-//!   format allowlist (JPEG/PNG/WebP/GIF-first-frame), header
-//!   dimension + checked pixel-count limits, and decoder
-//!   allocation limits, so decompression bombs and pathological
-//!   dimensions fail closed without exhausting memory;
-//! - cache identity is a SHA-256 content fingerprint of the exact
-//!   bytes decoded (never size/mtime alone), plus transformation
-//!   version; generation is serialized per stem, globally bounded
-//!   to a few concurrent decodes, and written atomically
-//!   (tmp+rename) — readers never see partial output and a source
-//!   changed mid-generation is never mislabeled (metadata is tied
-//!   to the hashed bytes actually used);
-//! - metadata holds only non-secret numbers/hashes — provenance
-//!   stays in the original's sidecar.
-//!
-//! Any failure returns `None`; callers fall back gracefully.
+//! Normalized 2:3 card derivatives (440x660) with strict resource limits.
+//! Originals are preserved; thumbnails are content-addressed by fingerprint
+//! and transformation version, written atomically (tmp+rename). When a new
+//! thumbnail cannot be generated, the previous valid thumbnail is kept.
 
 use image::{DynamicImage, ImageFormat, ImageReader};
 use sha2::{Digest, Sha256};
@@ -40,7 +18,7 @@ pub(crate) use fit::is_landscape_ratio;
 
 pub(crate) const THUMB_WIDTH: u32 = 440;
 pub(crate) const THUMB_HEIGHT: u32 = 660;
-const THUMB_VERSION: u32 = 5;
+pub(crate) const THUMB_VERSION: u32 = 7;
 
 /// Resource ceilings for untrusted artwork bytes. The byte cap
 /// bounds compressed input; dimension/pixel/allocation caps
@@ -65,7 +43,7 @@ fn fingerprint(bytes: &[u8]) -> String {
 /// and validates them (checked arithmetic) BEFORE allocating the
 /// full image; decoder allocation limits apply during decode.
 /// GIF yields its first frame (existing application behaviour).
-fn decode_bounded(bytes: &[u8]) -> Option<DynamicImage> {
+pub(crate) fn decode_bounded(bytes: &[u8]) -> Option<DynamicImage> {
     if bytes.len() as u64 > MAX_SOURCE_BYTES {
         return None;
     }
@@ -115,6 +93,40 @@ fn encode_thumbnail(img: &DynamicImage) -> Option<(Vec<u8>, &'static str)> {
 
 fn normalize_to_card_canvas(source: &DynamicImage) -> DynamicImage {
     fit::normalize_to_card_canvas(source, THUMB_WIDTH, THUMB_HEIGHT)
+}
+
+fn render_tiered_canvas(
+    decoded: &DynamicImage,
+    sidecar: Option<&super::cache::ArtworkSidecar>,
+    logo_img: Option<&DynamicImage>,
+) -> DynamicImage {
+    use crate::artwork_poster_compose as compose;
+    let Some(s) = sidecar else {
+        return normalize_to_card_canvas(decoded);
+    };
+    let dom = s.dominant_color.as_str();
+    let dom_rgb = crate::artwork_poster_measure::color_from_hex(dom);
+    match s.tier {
+        4 => match logo_img {
+            Some(logo) => {
+                compose::compose_hero_logo_poster(decoded, logo, THUMB_WIDTH, THUMB_HEIGHT)
+            }
+            None => compose::compose_banner_poster(decoded, THUMB_WIDTH, THUMB_HEIGHT, dom_rgb),
+        },
+        5 => compose::compose_banner_poster(decoded, THUMB_WIDTH, THUMB_HEIGHT, dom_rgb),
+        6 => {
+            let icon = (s.origin != "no-icon").then_some(decoded);
+            compose::compose_icon_poster(
+                icon,
+                dom_rgb.unwrap_or([225, 29, 72]),
+                THUMB_WIDTH,
+                THUMB_HEIGHT,
+            )
+        }
+        2 | 3 => compose::cover_fill(decoded, THUMB_WIDTH, THUMB_HEIGHT),
+        1 if s.manual => normalize_to_card_canvas(decoded),
+        _ => normalize_to_card_canvas(decoded),
+    }
 }
 
 // --- Per-stem generation locks + bounded global concurrency ---
@@ -199,49 +211,64 @@ fn run_read_hook() {
 pub(crate) fn ensure_card_thumbnail(dir: &Path, stem: &str, source: &Path) -> Option<PathBuf> {
     let metadata = std::fs::metadata(source).ok()?;
     if metadata.len() > MAX_SOURCE_BYTES {
-        return None;
+        return cache::previous_valid_thumbnail(dir, stem);
     }
     let lock = stem_lock(stem);
     let _stem_guard = lock.lock().unwrap_or_else(|p| p.into_inner());
     let _permit = acquire_generation_permit();
-    // Re-stat under the permit: the file may have grown/been
-    // replaced between the fast precheck and now. The bounded read
-    // below is still the authoritative cap.
     let metadata = std::fs::metadata(source).ok()?;
     if metadata.len() > MAX_SOURCE_BYTES {
-        return None;
+        return cache::previous_valid_thumbnail(dir, stem);
     }
     run_read_hook();
-    let bytes = cache::read_source_bounded(source)?;
-    let source_sha256 = fingerprint(&bytes);
+    let Some(bytes) = cache::read_source_bounded(source) else {
+        return cache::previous_valid_thumbnail(dir, stem);
+    };
+    let sidecar = super::cache::read_sidecar(dir, stem);
+    let mut hash_bytes = bytes.clone();
+    let mut logo_img = None;
+    if let Some(s) = sidecar.as_ref().filter(|s| s.tier == 4) {
+        if !s.logo_file.is_empty() && s.logo_file != s.original_file {
+            if let Some(logo_bytes) = cache::read_source_bounded(&dir.join(&s.logo_file)) {
+                logo_img = decode_bounded(&logo_bytes);
+                if logo_img.is_some() {
+                    hash_bytes.extend_from_slice(&logo_bytes);
+                }
+            }
+        }
+    }
+    let source_sha256 = fingerprint(&hash_bytes);
     if let Some(existing) = cache::existing_thumbnail(dir, stem, &source_sha256) {
         return Some(existing);
     }
-    let decoded = decode_bounded(&bytes)?;
-    let normalized = normalize_to_card_canvas(&decoded);
-    let (encoded, ext) = encode_thumbnail(&normalized)?;
-    let thumbs_dir = dir.join("thumbnails");
-    std::fs::create_dir_all(&thumbs_dir).ok()?;
-    let file_name = format!("{stem}-card-v{THUMB_VERSION}.{ext}");
-    let destination = thumbs_dir.join(&file_name);
-    cache::write_atomic(&destination, &encoded).ok()?;
-    let meta = serde_json::json!({
-        "version": THUMB_VERSION,
-        "sourceSha256": source_sha256,
-        "width": THUMB_WIDTH,
-        "height": THUMB_HEIGHT,
-        "file": file_name,
-    });
-    if cache::write_atomic(
-        &cache::thumb_base(dir, stem).with_extension("json"),
-        meta.to_string().as_bytes(),
-    )
-    .is_err()
-    {
-        let _ = std::fs::remove_file(&destination);
-        return None;
-    }
-    Some(destination)
+    let built = (|| {
+        let decoded = decode_bounded(&bytes)?;
+        let normalized = render_tiered_canvas(&decoded, sidecar.as_ref(), logo_img.as_ref());
+        let (encoded, ext) = encode_thumbnail(&normalized)?;
+        let thumbs_dir = dir.join("thumbnails");
+        std::fs::create_dir_all(&thumbs_dir).ok()?;
+        let file_name = format!("{stem}-card-v{THUMB_VERSION}.{ext}");
+        let destination = thumbs_dir.join(&file_name);
+        cache::write_atomic(&destination, &encoded).ok()?;
+        let meta = serde_json::json!({
+            "version": THUMB_VERSION,
+            "sourceSha256": source_sha256,
+            "width": THUMB_WIDTH,
+            "height": THUMB_HEIGHT,
+            "file": file_name,
+        });
+        if cache::write_atomic(
+            &cache::thumb_base(dir, stem).with_extension("json"),
+            meta.to_string().as_bytes(),
+        )
+        .is_err()
+        {
+            return None;
+        }
+        Some(destination)
+    })();
+    // Keep the previous thumbnail on disk and served until the new one exists.
+    built.or_else(|| cache::previous_valid_thumbnail(dir, stem))
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use super::common::{child_dirs, fixed_drive_roots, game, path_string};
+use super::common::{child_dirs, fixed_drive_roots, game, is_own_launcher_path, path_string};
 use super::GameProvider;
 use radial_core::models::DetectedGame;
 use radial_core::naming::{NameCleaner, NameNormalizer, TitleSanity};
@@ -105,6 +105,41 @@ impl GameProvider for FolderScanProvider {
 }
 
 impl FolderScanProvider {
+    pub fn discover_in_roots(
+        desktops: &[PathBuf],
+        containers: &[PathBuf],
+        cancel: &AtomicBool,
+    ) -> Vec<DetectedGame> {
+        let provider = FolderScanProvider;
+        let mut games = Vec::new();
+        let mut seen = Vec::new();
+        for desktop in desktops {
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
+            provider.scan_shortcuts(desktop, &mut games, &mut seen, cancel);
+        }
+        for desktop in desktops {
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
+            provider.scan_desktop_directories(desktop, &mut games, &mut seen, cancel);
+        }
+        for container in containers {
+            if cancel.load(Ordering::Relaxed) {
+                return games;
+            }
+            provider.scan_shortcuts(container, &mut games, &mut seen, cancel);
+            for dir in child_dirs(container) {
+                if cancel.load(Ordering::Relaxed) {
+                    return games;
+                }
+                provider.scan_game_dir(&dir, &mut games, &mut seen, cancel);
+            }
+        }
+        games
+    }
+
     fn scan_desktop_directories(
         &self,
         desktop: &Path,
@@ -164,20 +199,17 @@ impl FolderScanProvider {
         if clean.trim().is_empty() {
             return;
         }
+        let exe_str = path_string(&exe);
+        let dir_str = path_string(dir);
+        if is_own_launcher_path(&clean, &dir_str, &exe_str, &exe_str) {
+            return;
+        }
         let uid = format!("FS_{}", NameNormalizer::normalize(&clean));
         if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) {
             return;
         }
         seen.push(uid.clone());
-        let mut found = game(
-            &clean,
-            "FolderScan",
-            &path_string(&exe),
-            &path_string(dir),
-            &path_string(&exe),
-            "",
-            &uid,
-        );
+        let mut found = game(&clean, "FolderScan", &exe_str, &dir_str, &exe_str, "", &uid);
         found.raw_name = Some(raw.to_owned());
         games.push(found);
     }

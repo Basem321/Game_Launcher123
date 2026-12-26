@@ -196,34 +196,12 @@ pub(super) fn is_hidden_or_system(_: &std::fs::Metadata) -> bool {
 
 /// The launcher must never discover ITSELF as a game: Setup installs its
 /// binaries under `%ProgramFiles%\RadialGuard` and drops a Start Menu
-/// shortcut there, both of which shortcut/registry discovery happily
-/// surface (by exe name, install path, or entry name).
+/// shortcut there. Delegates to the shared pure helper in `radial-core`.
 pub(super) fn is_own_launcher_entry(game: &radial_core::models::DetectedGame) -> bool {
-    const OWN_EXES: [&str; 5] = [
-        "launcher-ui.exe",
-        "guard-service.exe",
-        "guard-agent.exe",
-        "guard-cli.exe",
-        "radiallauncher.exe",
-    ];
-    let exe_basename = |raw: &str| {
-        Path::new(raw.trim())
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase()
-    };
-    let paths = [&game.exe_path, &game.launch_target, &game.install_dir];
-    let own_exe = paths
-        .iter()
-        .any(|raw| OWN_EXES.contains(&exe_basename(raw).as_str()));
-    let in_install_dir = paths.iter().any(|raw| {
-        let lower = raw.trim().to_ascii_lowercase();
-        lower.contains("\\radialguard\\") || lower.ends_with("\\radialguard")
-    });
-    let own_name = matches!(
-        radial_core::naming::NameNormalizer::normalize(&game.name).as_str(),
-        "radiallauncher" | "radial launcher"
-    );
-    own_exe || in_install_dir || own_name
+    radial_core::naming::is_own_launcher_entry(
+        &game.name,
+        &game.install_dir,
+        &game.exe_path,
+        &game.launch_target,
+    )
 }

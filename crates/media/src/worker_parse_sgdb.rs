@@ -45,7 +45,8 @@ fn parse_sgdb_items(
     let Some(items) = value.get(field).and_then(Value::as_array) else {
         return;
     };
-    for item in items.iter().take(8) {
+    let mut ranked: Vec<(bool, f64, usize, GameMediaImageCandidate)> = Vec::new();
+    for (index, item) in items.iter().enumerate() {
         let Some(url) = item
             .get("url")
             .and_then(Value::as_str)
@@ -53,7 +54,7 @@ fn parse_sgdb_items(
         else {
             continue;
         };
-        if out.iter().any(|existing| existing.url == url) {
+        if ranked.iter().any(|entry| entry.3.url == url) || out.iter().any(|c| c.url == url) {
             continue;
         }
         let width = item.get("width").and_then(Value::as_i64).unwrap_or(0);
@@ -74,15 +75,28 @@ fn parse_sgdb_items(
             .filter(|s| s.is_finite())
             .unwrap_or(0.0)
             .clamp(0.0, 10.0);
-        out.push(GameMediaImageCandidate {
-            url,
-            source: String::from("SteamGridDB"),
-            is_panoramic_fallback: false,
-            width,
-            height,
+        let official = item.get("style").and_then(Value::as_str) == Some("official");
+        ranked.push((
+            official,
             score,
-        });
+            index,
+            GameMediaImageCandidate {
+                url,
+                source: String::from("SteamGridDB"),
+                is_panoramic_fallback: false,
+                width,
+                height,
+                score,
+            },
+        ));
     }
+    // Official-style artwork first, then higher score, then Worker order.
+    ranked.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.total_cmp(&a.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    out.extend(ranked.into_iter().map(|(_, _, _, candidate)| candidate));
 }
 
 /// Parse `/v1/sgdb/art/{id}` into an artwork-only MediaResult.

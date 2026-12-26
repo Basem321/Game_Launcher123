@@ -77,6 +77,47 @@ impl ResolvedIds {
         self.entries.remove(cache_key.trim()).is_some()
     }
 
+    pub fn clear_igdb(&mut self, cache_key: &str) -> bool {
+        let key = cache_key.trim();
+        let Some(entry) = self.entries.get_mut(key) else {
+            return false;
+        };
+        if entry.igdb_game_id.is_empty() {
+            return false;
+        }
+        entry.igdb_game_id.clear();
+        if entry.steam_grid_db_game_id.is_empty() {
+            self.entries.remove(key);
+        }
+        true
+    }
+
+    pub fn clear_sgdb(&mut self, cache_key: &str) -> bool {
+        let key = cache_key.trim();
+        let Some(entry) = self.entries.get_mut(key) else {
+            return false;
+        };
+        if entry.steam_grid_db_game_id.is_empty() {
+            return false;
+        }
+        entry.steam_grid_db_game_id.clear();
+        if entry.igdb_game_id.is_empty() {
+            self.entries.remove(key);
+        }
+        true
+    }
+
+    pub fn keys(&self) -> Vec<String> {
+        self.entries.keys().cloned().collect()
+    }
+
+    /// Case-insensitive existence check for exact cache key.
+    pub fn contains_key_ci(&self, cache_key: &str) -> bool {
+        self.entries
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case(cache_key.trim()))
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

@@ -32,11 +32,39 @@ pub(crate) fn steam_logo_url(app_id: &str) -> Option<String> {
     steam_cdn_url(app_id, "logo.png")
 }
 
+#[cfg(test)]
 pub(crate) fn steam_portrait_ladder(app_id: &str) -> Vec<(&'static str, String)> {
     ["library_600x900.jpg", "capsule_616x353.jpg", "header.jpg"]
         .into_iter()
         .filter_map(|file| steam_cdn_url(app_id, file).map(|url| ("Steam", url)))
         .collect()
+}
+
+/// Portrait ladder with hashed `IStoreBrowseService/GetItems` capsule URLs
+/// tried ahead of legacy `steam/apps/<id>/library_600x900.jpg` URLs.
+#[cfg(test)]
+pub(crate) fn steam_portrait_ladder_with_assets(
+    app_id: &str,
+    assets: Option<&radial_media::steam_queue::SteamBrowseAssets>,
+) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let mut push = |url: String| {
+        if !url.trim().is_empty() && !out.iter().any(|(_, existing)| existing == &url) {
+            out.push(("Steam", url));
+        }
+    };
+    if let Some(assets) = assets {
+        if let Some(u) = &assets.library_capsule_2x {
+            push(u.clone());
+        }
+        if let Some(u) = &assets.library_capsule {
+            push(u.clone());
+        }
+    }
+    for (_, url) in steam_portrait_ladder(app_id) {
+        push(url);
+    }
+    out
 }
 
 fn store_asset_allowed(raw: &str) -> bool {

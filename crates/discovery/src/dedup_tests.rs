@@ -3,6 +3,60 @@ use radial_core::models::DetectedGame;
 use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents};
 
 #[test]
+fn dominated_steam_duplicate_backfills_missing_steam_app_id() {
+    let game = |name: &str, source: &str, exe: &str, app_id: &str, uid: &str| DetectedGame {
+        name: name.into(),
+        source: source.into(),
+        launch_target: exe.into(),
+        launch_args: String::new(),
+        install_dir: r"D:\Games\CustomGame".into(),
+        exe_path: exe.into(),
+        steam_app_id: app_id.into(),
+        unique_id: uid.into(),
+        raw_name: None,
+    };
+    // Same unique_id: kept non-Steam holder lacks AppID, dominated Steam entry has it.
+    let kept = game(
+        "Custom Game",
+        "Epic",
+        r"D:\Games\CustomGame\game.exe",
+        "",
+        "UID_1",
+    );
+    let steam_same_uid = game(
+        "Custom Game",
+        "Steam",
+        r"D:\Games\CustomGame\game.exe",
+        "2475490",
+        "UID_1",
+    );
+    let merged = merge_and_dedup(&[vec![kept], vec![steam_same_uid]]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].steam_app_id, "2475490");
+
+    // Same exe path (different unique_id): FolderScan holder backfilled from Steam AppID.
+    let holder = game(
+        "Custom Game",
+        "Epic",
+        r"D:\Games\CustomGame\game.exe",
+        "",
+        "EPIC_1",
+    );
+    let steam_other_uid = game(
+        "Custom Game",
+        "Steam",
+        r"D:\Games\CustomGame\game.exe",
+        "2475490",
+        "Steam_2475490",
+    );
+    // Force non-Steam holder to be processed first via equal-priority ordering check:
+    let merged2 = merge_and_dedup(&[vec![holder], vec![steam_other_uid]]);
+    assert_eq!(merged2.len(), 1);
+    // Steam priority (0) sorts first, so Steam wins; AppID is still present.
+    assert_eq!(merged2[0].steam_app_id, "2475490");
+}
+
+#[test]
 fn common_folder_rules_match_known_paths_and_suffixes() {
     let desktop = super::known_folder(&FOLDERID_Desktop).unwrap();
     let documents = super::known_folder(&FOLDERID_Documents).unwrap();

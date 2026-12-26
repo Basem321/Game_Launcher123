@@ -171,27 +171,39 @@ fn normalize_fills_canvas_preserving_aspect_without_blur() {
 }
 
 #[test]
-fn landscape_banner_is_contained_over_darkened_backdrop_without_slicing() {
-    // Wide 460x215 banner: left half bright green, right half bright blue.
-    // Contained fit must preserve both horizontal halves intact inside 440x660.
+fn landscape_banner_uses_sharp_banner_and_lifted_gradient_without_blur() {
+    // Wide 460x215 banner with textured detail: left half green, right half blue.
+    // Sharp-banner layout puts intact green left / blue right edge-to-edge at top,
+    // and a lifted non-black dominant-color gradient below (no blurred bars).
     let mut src_buf = ImageBuffer::from_pixel(460, 215, Rgba([20, 220, 40, 255]));
     for y in 0..215 {
-        for x in 230..460 {
-            src_buf.put_pixel(x, y, Rgba([30, 60, 230, 255]));
+        for x in 0..460 {
+            let shade = ((x * 7 + y * 13) % 19) as u8;
+            if x < 230 {
+                src_buf.put_pixel(x, y, Rgba([20 + shade, 200, 40 + shade, 255]));
+            } else {
+                src_buf.put_pixel(x, y, Rgba([30 + shade, 60 + shade, 210, 255]));
+            }
         }
     }
     let canvas = normalize_to_card_canvas(&DynamicImage::ImageRgba8(src_buf)).to_rgba8();
     assert_eq!((canvas.width(), canvas.height()), (440, 660));
-    // Left and right edges of the centered foreground stay bright and intact.
-    let left_fg = canvas.get_pixel(24, 330);
-    let right_fg = canvas.get_pixel(416, 330);
-    assert!(left_fg[1] > 170, "left half preserved: {left_fg:?}");
-    assert!(right_fg[2] > 170, "right half preserved: {right_fg:?}");
-    // Top/bottom backdrop padding is darkened toward obsidian.
-    let top_bg = canvas.get_pixel(220, 20);
+    let left_fg = canvas.get_pixel(24, 60);
+    let right_fg = canvas.get_pixel(416, 60);
     assert!(
-        top_bg[0] < 100 && top_bg[1] < 120,
-        "top backdrop darkened: {top_bg:?}"
+        left_fg[1] > 150 && left_fg[0] < 90,
+        "left banner sharp: {left_fg:?}"
+    );
+    assert!(
+        right_fg[2] > 170 && right_fg[0] < 90,
+        "right banner sharp: {right_fg:?}"
+    );
+    // Bottom gradient lifted from dominant color (never near-black obsidian).
+    let bottom = canvas.get_pixel(220, 640);
+    let max_c = bottom[0].max(bottom[1]).max(bottom[2]);
+    assert!(
+        max_c >= 90,
+        "dominant gradient lifted and readable, not black: {bottom:?}"
     );
 }
 

@@ -1,8 +1,8 @@
-﻿//! Source-priority deduplication matching the established merge-and-dedup contract.
+//! Source-priority deduplication matching the established merge-and-dedup contract.
 
 use radial_core::models::DetectedGame;
 use radial_core::naming::NameNormalizer;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
@@ -85,20 +85,18 @@ pub fn merge_and_dedup_with_diagnostics(
     let mut all: Vec<DetectedGame> = results
         .iter()
         .flat_map(|r| r.iter())
-        .filter(|g| !g.name.trim().is_empty())
+        .filter(|g| {
+            !g.name.trim().is_empty()
+                && !radial_core::naming::is_own_launcher_entry(
+                    &g.name,
+                    &g.install_dir,
+                    &g.exe_path,
+                    &g.launch_target,
+                )
+        })
         .cloned()
         .collect();
     all.sort_by_key(|g| source_priority(&g.source));
-
-    let mut deduped = Vec::new();
-    let mut seen_unique_ids: HashSet<String> = HashSet::new();
-    let mut seen_exe_paths: HashMap<String, DetectedGame> = HashMap::new();
-    let mut seen_install_dirs: HashMap<String, DetectedGame> = HashMap::new();
-    // BUG-064/065: names map to ALL kept holders (not just the first),
-    // and exe/install/unique markers are only recorded for KEPT games
-    // (previously a name-dominated game left ghost markers behind).
-    let mut seen_names: HashMap<String, Vec<DetectedGame>> = HashMap::new();
-    let mut diagnostics = Vec::new();
 
     fn norm_path_key(raw: &str) -> String {
         // BUG-065: trailing-slash-insensitive comparison key.
@@ -108,22 +106,49 @@ pub fn merge_and_dedup_with_diagnostics(
             .to_ascii_lowercase()
     }
 
+    fn backfill_steam_app_id(deduped: &mut [DetectedGame], idx: usize, from: &DetectedGame) {
+        let app_id = from.steam_app_id.trim();
+        if app_id.is_empty() || app_id == "480" || !app_id.bytes().all(|b| b.is_ascii_digit()) {
+            return;
+        }
+        if deduped[idx].steam_app_id.trim().is_empty() {
+            deduped[idx].steam_app_id = app_id.to_owned();
+        }
+    }
+
+    // Indices into `deduped` so dominated duplicates can backfill a missing
+    // verified `steam_app_id` onto the kept holder (enables Steam portrait art).
+    let mut deduped: Vec<DetectedGame> = Vec::new();
+    let mut seen_unique_ids: HashMap<String, usize> = HashMap::new();
+    let mut seen_exe_paths: HashMap<String, usize> = HashMap::new();
+    let mut seen_install_dirs: HashMap<String, usize> = HashMap::new();
+    // BUG-064/065: names map to ALL kept holders, and markers are only
+    // recorded for KEPT games (no ghost markers from dominated games).
+    let mut seen_names: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut diagnostics = Vec::new();
+
     for game in all {
         if game.name.trim().is_empty() {
             continue;
         }
-        if !game.unique_id.is_empty() && seen_unique_ids.contains(&game.unique_id.to_lowercase()) {
-            continue;
+        if !game.unique_id.is_empty() {
+            let key = game.unique_id.to_lowercase();
+            if let Some(&idx) = seen_unique_ids.get(&key) {
+                backfill_steam_app_id(&mut deduped, idx, &game);
+                continue;
+            }
         }
 
         let mut dominated = false;
+        let mut holder: Option<usize> = None;
         let mut pending_exe: Option<String> = None;
         let mut pending_dir: Option<String> = None;
 
         if !game.exe_path.trim().is_empty() {
             let norm_exe = game.exe_path.trim().to_lowercase();
-            if seen_exe_paths.contains_key(&norm_exe) {
+            if let Some(&idx) = seen_exe_paths.get(&norm_exe) {
                 dominated = true;
+                holder = Some(idx);
             } else {
                 pending_exe = Some(norm_exe);
             }
@@ -132,12 +157,14 @@ pub fn merge_and_dedup_with_diagnostics(
         if !dominated && !game.install_dir.trim().is_empty() {
             let norm_dir = norm_path_key(&game.install_dir);
             if !is_common_folder(&norm_dir) {
-                if let Some(existing) = seen_install_dirs.get(&norm_dir) {
+                if let Some(&idx) = seen_install_dirs.get(&norm_dir) {
+                    let existing = &deduped[idx];
                     if NameNormalizer::are_same_game(&game.name, &existing.name)
                         || game.source.eq_ignore_ascii_case("Registry")
                         || game.source.eq_ignore_ascii_case("FolderScan")
                     {
                         dominated = true;
+                        holder = Some(idx);
                     }
                 } else {
                     pending_dir = Some(norm_dir);
@@ -148,7 +175,8 @@ pub fn merge_and_dedup_with_diagnostics(
         let norm_name = NameNormalizer::normalize(&game.name);
         if !dominated && !norm_name.is_empty() {
             if let Some(existing_list) = seen_names.get(&norm_name) {
-                for existing in existing_list {
+                for &idx in existing_list {
+                    let existing = &deduped[idx];
                     let g_id = game.steam_app_id.parse::<i64>().unwrap_or(0);
                     let e_id = existing.steam_app_id.parse::<i64>().unwrap_or(0);
                     let has_distinct_steam_id = g_id > 0 && e_id > 0 && g_id != e_id;
@@ -167,6 +195,7 @@ pub fn merge_and_dedup_with_diagnostics(
                         ));
                     } else {
                         dominated = true;
+                        holder = Some(idx);
                         diagnostics.push(format!(
                             "possible duplicate: '{}' ({}, {}) resolved to the same identity as '{}' ({}, {}); kept '{}' only",
                             game.name, game.source, game.unique_id, existing.name, existing.source, existing.unique_id, existing.name
@@ -179,19 +208,22 @@ pub fn merge_and_dedup_with_diagnostics(
 
         if !dominated {
             // Record markers only now that the game is kept (BUG-064).
+            let idx = deduped.len();
             if !game.unique_id.is_empty() {
-                seen_unique_ids.insert(game.unique_id.to_lowercase());
+                seen_unique_ids.insert(game.unique_id.to_lowercase(), idx);
             }
             if let Some(norm_exe) = pending_exe {
-                seen_exe_paths.insert(norm_exe, game.clone());
+                seen_exe_paths.insert(norm_exe, idx);
             }
             if let Some(norm_dir) = pending_dir {
-                seen_install_dirs.insert(norm_dir, game.clone());
+                seen_install_dirs.insert(norm_dir, idx);
             }
             if !norm_name.is_empty() {
-                seen_names.entry(norm_name).or_default().push(game.clone());
+                seen_names.entry(norm_name).or_default().push(idx);
             }
             deduped.push(game);
+        } else if let Some(idx) = holder {
+            backfill_steam_app_id(&mut deduped, idx, &game);
         }
     }
 

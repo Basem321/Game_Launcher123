@@ -1,11 +1,13 @@
 pub mod artwork_select;
 pub mod cache;
 pub mod failure_cache;
+pub mod migration;
 pub mod models;
 pub mod online;
 pub mod resolved_ids;
 pub mod resolver;
 pub mod sources;
+pub mod steam_queue;
 pub mod time;
 pub mod transport;
 pub mod worker_client;
@@ -18,6 +20,8 @@ mod api_client_resolver_tests;
 mod api_client_support;
 #[cfg(test)]
 mod api_client_tests;
+#[cfg(test)]
+mod first_install_tests;
 
 pub mod secrets {
     include!(concat!(env!("OUT_DIR"), "/secrets_generated.rs"));

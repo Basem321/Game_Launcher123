@@ -9,16 +9,17 @@ enclosing function (nearest preceding `fn` in the same file; `<top>` when none).
 This is an inventory for review, not a safety proof: every new FFI block still
 needs documented preconditions and failure behavior in code review.
 
-- Rust files scanned: 339
-- Files containing `unsafe`: 55
-- Total `unsafe` occurrences: 334
-- By kind: block 322, fn 12, impl 0, trait 0, extern-block 0
+- Rust files scanned: 385
+- Files containing `unsafe`: 56
+- Total `unsafe` occurrences: 335
+- By kind: block 323, fn 12, impl 0, trait 0, extern-block 0
 
 | File | Function | Kind | Count | Lines |
 |---|---|---|---:|---|
 | `crates/discovery/src/dedup.rs` | `known_folder` | block | 3 | 71, 72, 73 |
 | `crates/discovery/src/providers/common.rs` | `fixed_drive_roots` | block | 1 | 45 |
-| `crates/discovery/src/providers/folder_scan_support.rs` | `known_folder_path` | block | 2 | 143, 145 |
+| `crates/discovery/src/providers/folder_scan_support.rs` | `known_folder_path` | block | 2 | 146, 148 |
+| `crates/discovery/src/providers/folder_scan_tests.rs` | `write_lnk` | block | 1 | 208 |
 | `crates/discovery/src/providers/lnk.rs` | `target` | block | 3 | 18, 27, 29 |
 | `crates/discovery/src/providers/lnk.rs` | `read_target` | fn | 1 | 36 |
 | `crates/discovery/src/providers/lnk.rs` | `read_target` | block | 3 | 39, 41, 44 |
@@ -133,14 +134,14 @@ needs documented preconditions and failure behavior in code review.
 | `crates/launcher-ui/src/agent_bridge.rs` | `try_acquire` | block | 3 | 276, 277, 278 |
 | `crates/launcher-ui/src/agent_bridge_tests.rs` | `stalled_agent_pipe_times_out_within_budget` | block | 3 | 57, 73, 79 |
 | `crates/launcher-ui/src/guard_probe.rs` | `guard_service_running` | block | 1 | 32 |
-| `crates/launcher-ui/src/icon_commands.rs` | `encode_icon` | block | 1 | 108 |
-| `crates/launcher-ui/src/icon_commands.rs` | `drop` | block | 9 | 112, 128, 154, 158, 169, 208, 211, 222, 235 |
+| `crates/launcher-ui/src/icon_commands.rs` | `encode_icon` | block | 1 | 132 |
+| `crates/launcher-ui/src/icon_commands.rs` | `drop` | block | 9 | 136, 152, 178, 182, 193, 232, 235, 246, 259 |
 | `crates/launcher-ui/src/json_store.rs` | `acquire` | block | 1 | 67 |
 | `crates/launcher-ui/src/json_store.rs` | `drop` | block | 1 | 84 |
 | `crates/launcher-ui/src/json_store.rs` | `move_replace` | block | 1 | 156 |
 | `crates/launcher-ui/src/library_history.rs` | `local_year_month` | block | 1 | 43 |
 | `crates/launcher-ui/src/library_launch.rs` | `launch_game_sync` | block | 1 | 43 |
-| `crates/launcher-ui/src/main.rs` | `show_already_running_message` | block | 1 | 64 |
+| `crates/launcher-ui/src/main.rs` | `show_already_running_message` | block | 1 | 77 |
 | `crates/launcher-ui/src/media_dpapi.rs` | `protect_dpapi` | block | 3 | 60, 75, 76 |
 | `crates/launcher-ui/src/media_dpapi.rs` | `unprotect_dpapi` | block | 3 | 98, 114, 115 |
 | `crates/launcher-ui/src/p8_features.rs` | `poll_xinput_buttons` | block | 1 | 130 |
@@ -150,11 +151,11 @@ needs documented preconditions and failure behavior in code review.
 | `crates/launcher-ui/src/self_test.rs` | `webview2_present` | block | 2 | 18, 28 |
 | `crates/launcher-ui/src/settings_tx.rs` | `acquire` | block | 3 | 133, 141, 149 |
 | `crates/launcher-ui/src/settings_tx.rs` | `drop` | block | 1 | 175 |
-| `crates/launcher-ui/src/shell_cli.rs` | `drop` | block | 1 | 136 |
-| `crates/launcher-ui/src/shell_cli.rs` | `uninstall_shell_keys` | block | 1 | 157 |
-| `crates/launcher-ui/src/shell_cli.rs` | `create_key` | block | 1 | 170 |
-| `crates/launcher-ui/src/shell_cli.rs` | `set_value` | block | 2 | 197, 198 |
-| `crates/launcher-ui/src/shell_cli.rs` | `message_box` | block | 1 | 209 |
+| `crates/launcher-ui/src/shell_cli.rs` | `drop` | block | 1 | 140 |
+| `crates/launcher-ui/src/shell_cli.rs` | `uninstall_shell_keys` | block | 1 | 161 |
+| `crates/launcher-ui/src/shell_cli.rs` | `create_key` | block | 1 | 174 |
+| `crates/launcher-ui/src/shell_cli.rs` | `set_value` | block | 2 | 201, 202 |
+| `crates/launcher-ui/src/shell_cli.rs` | `message_box` | block | 1 | 213 |
 | `crates/launcher-ui/src/tray_hotkey.rs` | `init` | block | 1 | 51 |
 | `crates/launcher-ui/src/tray_hotkey.rs` | `spawn_exit_with_clean_guard` | block | 1 | 176 |
 | `crates/launcher-ui/src/tray_hotkey.rs` | `wnd_proc` | fn | 1 | 182 |

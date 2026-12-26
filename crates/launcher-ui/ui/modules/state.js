@@ -9,6 +9,7 @@ export const state = {
   collectionBase: null,
   autoCollections: [],
   mediaCache: {},
+  companions: {},
   localArtCache: {},
   iconCache: {},
   pendingIcons: new Set(),

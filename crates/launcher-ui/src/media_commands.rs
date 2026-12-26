@@ -10,7 +10,7 @@ mod media_override;
 mod media_resolve;
 #[path = "media_search.rs"]
 mod media_search;
-pub(crate) use media_resolve::resolve_card_media_sync;
+pub(crate) use media_resolve::{resolve_card_media_sync, resolve_own_card_media_sync};
 use media_resolve::{resolve_media_for_game, save_game_override_sync};
 use media_search::{search_media_matches_sync, search_steam_matches_sync};
 
@@ -36,13 +36,34 @@ pub struct MediaSearchHit {
 #[tauri::command]
 pub async fn get_cached_media() -> Result<HashMap<String, serde_json::Value>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        std::fs::read_to_string(data_dir().join("Cache").join("cache.json"))
-            .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default()
+        let root = data_dir();
+        let mut map: HashMap<String, serde_json::Value> =
+            std::fs::read_to_string(root.join("Cache").join("cache.json"))
+                .ok()
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_default();
+        enrich_companion_cache(&root, &mut map);
+        Ok(map)
     })
     .await
-    .map_err(|err| err.to_string())
+    .map_err(|err| err.to_string())?
+}
+
+fn enrich_companion_cache(root: &std::path::Path, map: &mut HashMap<String, serde_json::Value>) {
+    let games = crate::companion_commands::library_games_in(root);
+    let links = crate::companion_store::compute_links_offline_in(root, &games);
+    for (uid, link) in links {
+        if crate::artwork_commands::override_artwork_match_in(root, &uid).is_some() {
+            continue;
+        }
+        let base_entry = map
+            .get(&link.base_unique_id)
+            .or_else(|| map.get(&link.base_name))
+            .cloned();
+        if let Some(entry) = base_entry.filter(|v| v.is_object()) {
+            map.insert(uid, entry);
+        }
+    }
 }
 
 #[tauri::command]

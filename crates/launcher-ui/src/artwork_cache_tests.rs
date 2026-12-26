@@ -42,10 +42,14 @@ fn stale_match_key_invalidates_sidecar_but_keeps_original() {
     );
 
     // Fix Match changed the match: the OLD association must not be
-    // served, so the old source can never win again.
+    // served for the new key, and is never deleted on lookup either.
     assert!(find_cached(&dir, "game", "steam:20").is_none());
-    assert!(!dir.join("game.json").exists(), "stale sidecar removed");
-    assert!(original.is_file(), "original preserved, only unlinked");
+    assert!(dir.join("game.json").exists(), "sidecar kept");
+    assert_eq!(
+        find_cached(&dir, "game", "steam:10").as_deref(),
+        Some(original.as_path())
+    );
+    assert!(original.is_file(), "original preserved");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -94,7 +98,10 @@ fn legacy_or_traversing_sidecars_fail_closed() {
     let (original, _) = store_original(&dir, "game", &fake_png(3)).unwrap();
     std::fs::write(dir.join("game.json"), "{}").unwrap();
     assert!(find_cached(&dir, "game", "steam:1").is_none());
-    assert!(!dir.join("game.json").exists());
+    assert!(
+        dir.join("game.json").exists(),
+        "unreadable sidecar not deleted on lookup"
+    );
     assert!(original.is_file());
 
     let outside = dir.parent().unwrap().join("outside-assoc.png");
@@ -205,7 +212,7 @@ fn raw_sidecar(dir: &Path, version: u64, file_name: &str, url: &str, manual: boo
 }
 
 #[test]
-fn legacy_v1_and_v2_landscape_sidecars_flag_once_but_v3_and_manual_do_not() {
+fn non_manual_landscape_sidecars_always_flag_but_v3_portrait_and_manual_do_not() {
     let dir = test_dir("legacy-v2-header");
     let (original, _) = store_original(&dir, "game", &fake_png(5)).unwrap();
     let file_name = original.file_name().unwrap().to_str().unwrap().to_owned();
@@ -235,7 +242,7 @@ fn legacy_v1_and_v2_landscape_sidecars_flag_once_but_v3_and_manual_do_not() {
     raw_sidecar(&dir, 2, &file_name, header, true);
     assert!(!is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
 
-    // v3 is final even when it records a landscape.
+    // Non-manual v3 landscape is rechecked too; manual never is.
     write_sidecar(
         &dir,
         "game",
@@ -247,7 +254,7 @@ fn legacy_v1_and_v2_landscape_sidecars_flag_once_but_v3_and_manual_do_not() {
     .unwrap();
     assert_eq!(read_sidecar(&dir, "game").unwrap().version, 3);
     assert!(read_sidecar(&dir, "game").unwrap().is_landscape);
-    assert!(!is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
+    assert!(is_legacy_landscape_sidecar(&dir, "game", "steam:1245620"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

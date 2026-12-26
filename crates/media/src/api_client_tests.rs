@@ -68,7 +68,7 @@ fn real_ureq_clients_handle_200_redirects_mp4_fallback_and_header_isolation() {
             MockReply::Raw(
                 200,
                 "application/json",
-                r#"{"title":"Mock Quest","extract":"Summary","originalimage":{"source":"https://upload.wikimedia.org/mock.jpg"}}"#.into(),
+                r#"{"title":"Mock Quest","description":"Mock video game","extract":"Mock Quest is a video game.","originalimage":{"source":"https://upload.wikimedia.org/mock.jpg"}}"#.into(),
                 vec![],
             )
         } else {
@@ -247,13 +247,17 @@ fn real_ureq_transport_handles_timeouts_and_disconnects_and_default_endpoints_un
 
     let res = resolver.resolve("uid_slow", "slow", None);
     assert_eq!(res.source, "Local", "timeout falls back cleanly to Local");
-    assert!(matches!(
-        resolve_steam_with_endpoints("drop", None, &cands("drop"), &fast_timeout, &ep),
-        SourceOutcome::Failed {
-            kind: MediaFailureKind::Network,
-            ..
-        }
-    ));
+    let drop_res = resolve_steam_with_endpoints("drop", None, &cands("drop"), &fast_timeout, &ep);
+    assert!(
+        matches!(
+            drop_res,
+            SourceOutcome::Failed {
+                kind: MediaFailureKind::Network,
+                ..
+            }
+        ),
+        "unexpected drop_res: {drop_res:?}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     let defs = ProviderEndpoints::default();

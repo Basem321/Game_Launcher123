@@ -1,4 +1,7 @@
-use super::common::{game, path_string, top_level_exe};
+use super::common::{
+    game, is_own_launcher_path, is_publisher_stub_exe, is_publisher_stub_name, path_string,
+    registry_entry_is_stub, top_level_exe,
+};
 use super::GameProvider;
 use crate::evidence::paths_have_game_evidence;
 use crate::registry::{enum_subkeys, read_reg_dword, read_reg_string};
@@ -52,6 +55,9 @@ impl GameProvider for RegistryProvider {
                 else {
                     continue;
                 };
+                if is_publisher_stub_name(&name) {
+                    continue;
+                }
                 let install = read_reg_string(root, &full, "InstallLocation").unwrap_or_default();
                 let icon = read_reg_string(root, &full, "DisplayIcon").unwrap_or_default();
                 // Installer caches under %ProgramData%\Package Cache hold
@@ -60,7 +66,10 @@ impl GameProvider for RegistryProvider {
                     continue;
                 }
                 let icon_path = parse_display_icon(&icon);
-                let exe = if icon_path.to_ascii_lowercase().ends_with(".exe")
+                let icon_is_stub = !icon_path.is_empty()
+                    && is_publisher_stub_exe(std::path::Path::new(&icon_path));
+                let exe = if !icon_is_stub
+                    && icon_path.to_ascii_lowercase().ends_with(".exe")
                     && std::path::Path::new(&icon_path).is_file()
                 {
                     icon_path.to_owned()
@@ -69,7 +78,10 @@ impl GameProvider for RegistryProvider {
                         .map(|path| path_string(&path))
                         .unwrap_or_default()
                 };
-                if exe.is_empty() {
+                if exe.is_empty() || registry_entry_is_stub(&name, &exe) {
+                    continue;
+                }
+                if is_own_launcher_path(&name, &install, &exe, &exe) {
                     continue;
                 }
                 let exe_name = std::path::Path::new(&exe)

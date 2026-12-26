@@ -11,6 +11,8 @@ use crate::artwork_queue::{is_backing_off, next_retry_at_ms, RetryKind};
 
 #[path = "artwork_hero_fetch.rs"]
 mod fetch;
+#[path = "artwork_hero_local.rs"]
+mod local_hero;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -96,6 +98,39 @@ pub(crate) fn resolve_hero_artwork_with(
     resolve_hero_artwork_with_candidates(dir, stem, app_id, &[], fetch_store, fetch_image, now_ms)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn save_hero_bytes(
+    dir: &Path,
+    stem: &str,
+    source: &str,
+    url: &str,
+    bytes: &[u8],
+    dims: (u32, u32),
+    app_id: &str,
+    now_ms: u64,
+) -> Result<String, String> {
+    let hero = hero_dir(dir);
+    std::fs::create_dir_all(&hero).map_err(|e| format!("hero cache dir failed: {e}"))?;
+    let ext = crate::artwork_commands::image_extension(bytes).unwrap_or("jpg");
+    let file_name = format!("{stem}.{ext}");
+    let tmp = hero.join(format!(".{stem}.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| format!("hero cache write failed: {e}"))?;
+    let final_path = hero.join(&file_name);
+    std::fs::rename(&tmp, &final_path).map_err(|e| format!("hero cache rename failed: {e}"))?;
+    let meta = json!({
+        "file": file_name,
+        "source": source,
+        "url": if url.is_empty() { String::new() } else { redacted_url(url) },
+        "logoUrl": crate::artwork_ladder::steam_logo_url(app_id),
+        "width": dims.0,
+        "height": dims.1,
+        "atMs": now_ms,
+    });
+    let _ = std::fs::write(hero.join(format!("{stem}.json")), meta.to_string());
+    clear_retry(dir, stem);
+    Ok(final_path.to_string_lossy().into_owned())
+}
+
 /// Same as `resolve_hero_artwork_with` but tries resolver-provided wide
 /// candidates (IGDB / SteamGridDB / Steam, already ranked by resolution)
 /// before the keyless Steam ladder. Every candidate is downloaded and
@@ -151,25 +186,7 @@ pub(crate) fn resolve_hero_artwork_with_candidates(
     }
     match pick_first_wide(&ladder, fetch_image) {
         Ok((source, url, bytes, dims)) => {
-            let ext = crate::artwork_commands::image_extension(&bytes).unwrap_or("jpg");
-            let file_name = format!("{stem}.{ext}");
-            let tmp = hero.join(format!(".{stem}.tmp-{}", std::process::id()));
-            std::fs::write(&tmp, &bytes).map_err(|e| format!("hero cache write failed: {e}"))?;
-            let final_path = hero.join(&file_name);
-            std::fs::rename(&tmp, &final_path)
-                .map_err(|e| format!("hero cache rename failed: {e}"))?;
-            let meta = json!({
-                "file": file_name,
-                "source": source,
-                "url": redacted_url(&url),
-                "logoUrl": crate::artwork_ladder::steam_logo_url(app_id),
-                "width": dims.0,
-                "height": dims.1,
-                "atMs": now_ms,
-            });
-            let _ = std::fs::write(hero.join(format!("{stem}.json")), meta.to_string());
-            clear_retry(dir, stem);
-            Ok(final_path.to_string_lossy().into_owned())
+            save_hero_bytes(dir, stem, &source, &url, &bytes, dims, app_id, now_ms)
         }
         Err((kind, retry_after)) => {
             let attempts = read_retry(dir, stem)
@@ -207,6 +224,11 @@ fn resolve_sync(unique_id: String, name: String, steam_app_id: String) -> Option
     let dir = crate::artwork_commands::artwork_dir();
     std::fs::create_dir_all(&dir).ok()?;
     let stem = crate::artwork_commands::cache_stem(&identity);
+    if let Some(path) =
+        local_hero::resolve_local_own_banner(&dir, &stem, &unique_id, &name, now_ms())
+    {
+        return Some(path);
+    }
     let media = crate::media_commands::resolve_card_media_sync(&unique_id, &name, &steam_app_id);
     let extra: Vec<(&'static str, String)> = media
         .background_candidates

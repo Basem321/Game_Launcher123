@@ -5,6 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
+#[path = "artwork_local_scan.rs"]
+mod scan;
+pub(crate) use scan::{
+    cache_wide_local_image, launch_target_for_game, own_banner_for_game, own_banner_for_target,
+    read_local_image_bytes,
+};
+
 const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp", "ico"];
 
 fn image_ext_ok(path: &Path) -> bool {
@@ -121,6 +128,11 @@ pub(crate) fn local_art_candidates(target: &Path) -> Vec<PathBuf> {
         }
     };
 
+    // Own-game directory banner first, ahead of config assets and `.url` icons.
+    for banner in scan::own_banner_candidates(&base) {
+        push(banner);
+    }
+
     for config_rel in ["MicrosoftGame.Config", "Content/MicrosoftGame.Config"] {
         let config_path = base.join(config_rel);
         let Some(xml) = read_text_capped(&config_path, 512 * 1024) else {
@@ -165,7 +177,8 @@ pub(crate) fn local_art_candidates(target: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Returns the first validated local artwork file for a launch target.
+/// Returns a validated wide local artwork copy under the asset-scope
+/// `artwork/local-art/` directory for a launch target.
 #[tauri::command]
 pub async fn get_local_source_art(path: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -173,10 +186,11 @@ pub async fn get_local_source_art(path: String) -> Result<Option<String>, String
         if path.trim().is_empty() || !target.exists() {
             return None;
         }
+        let dest = crate::artwork_commands::artwork_dir().join("local-art");
         local_art_candidates(&target)
             .into_iter()
-            .next()
-            .map(|p| p.to_string_lossy().into_owned())
+            .find_map(|source| cache_wide_local_image(&source, &dest))
+            .map(|path| path.to_string_lossy().into_owned())
     })
     .await
     .map_err(|error| format!("local source artwork task failed: {error}"))

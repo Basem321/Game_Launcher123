@@ -1,10 +1,7 @@
-//! Network fetchers for wide hero artwork (Steam store media + throttled
-//! validated image download). Split from `artwork_hero.rs` for line limits.
-
-use std::io::Read;
+//! Network fetchers for wide hero artwork (Steam store media via the shared
+//! Steam request queue + throttled validated image download).
 
 const STORE_URL: &str = "https://store.steampowered.com/api/appdetails";
-const MAX_STORE_BYTES: u64 = 1024 * 1024;
 
 pub(super) fn fetch_store_real(app_id: &str) -> Option<String> {
     let numeric = app_id
@@ -12,29 +9,17 @@ pub(super) fn fetch_store_real(app_id: &str) -> Option<String> {
         .parse::<u64>()
         .ok()
         .filter(|n| *n > 0 && *n != 480)?;
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    let agent = AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .timeout_connect(std::time::Duration::from_secs(4))
-            .timeout(std::time::Duration::from_secs(8))
-            .build()
-    });
     let url = format!("{STORE_URL}?appids={numeric}&filters=screenshots,basic&l=english&cc=US");
-    let response = agent
-        .get(&url)
-        .set("User-Agent", "RadialLauncher")
-        .call()
+    let transport = radial_media::models::UreqTransport;
+    let sleep = |ms: i64| {
+        if ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+        }
+    };
+    let resp = radial_media::steam_queue::SteamRequestQueue::global()
+        .get(&url, &transport, &radial_media::time::SystemClock, &sleep)
         .ok()?;
-    if response.status() != 200 {
-        return None;
-    }
-    let mut raw = String::new();
-    response
-        .into_reader()
-        .take(MAX_STORE_BYTES)
-        .read_to_string(&mut raw)
-        .ok()?;
-    Some(raw)
+    (resp.status == 200).then_some(resp.body)
 }
 
 pub(super) fn throttle_hero_fetch() {

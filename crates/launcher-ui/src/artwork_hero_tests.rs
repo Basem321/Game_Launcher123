@@ -219,6 +219,46 @@ fn invalid_app_ids_are_rejected_without_network() {
 }
 
 #[test]
+fn own_banner_wide_jpeg_is_cached_as_local_hero_and_narrow_rejected() {
+    let dir = temp_dir("local-banner");
+    let game = dir.join("game");
+    let art = game.join("launcher").join("art");
+    std::fs::create_dir_all(&art).unwrap();
+    std::fs::write(game.join("BLauncher.exe"), b"exe").unwrap();
+    std::fs::write(art.join("home-banner.jpg"), wide_jpeg()).unwrap();
+    let target = game.join("BLauncher.exe");
+    let path = super::local_hero::resolve_local_own_hero(&dir, "stemlocal", &target, 500)
+        .expect("own banner wide hero");
+    let path_buf = PathBuf::from(&path);
+    assert!(path_buf.starts_with(dir.join("hero")));
+    assert!(path_buf.is_file());
+    let meta = std::fs::read_to_string(dir.join("hero/stemlocal.json")).unwrap();
+    assert!(meta.contains("\"source\":\"Local\""), "{meta}");
+
+    let narrow = dir.join("narrow");
+    std::fs::create_dir_all(narrow.join("launcher").join("art")).unwrap();
+    let mut png = vec![0u8; 33];
+    png[..8].copy_from_slice(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+    png[12..16].copy_from_slice(b"IHDR");
+    png[16..20].copy_from_slice(&64u32.to_be_bytes());
+    png[20..24].copy_from_slice(&64u32.to_be_bytes());
+    std::fs::write(
+        narrow.join("launcher").join("art").join("home-banner.png"),
+        png,
+    )
+    .unwrap();
+    std::fs::write(narrow.join("BLauncher.exe"), b"exe").unwrap();
+    assert!(super::local_hero::resolve_local_own_hero(
+        &dir,
+        "stemnarrow",
+        &narrow.join("BLauncher.exe"),
+        500
+    )
+    .is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn store_parser_and_ladder_agree_on_fixture_data() {
     let store = parse_store_media(&store_json());
     let ladder = steam_wide_ladder("900001", &store);

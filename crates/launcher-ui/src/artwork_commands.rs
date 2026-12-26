@@ -13,12 +13,14 @@
 //! Every download is size-capped and magic-byte validated before an
 //! atomic write; invalid payloads are never cached or served.
 
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 
 #[path = "artwork_cache.rs"]
-mod cache;
+pub(crate) mod cache;
 #[path = "artwork_sgdb.rs"]
 mod sgdb;
 pub(crate) use sgdb::strict_title_key;
@@ -31,7 +33,6 @@ pub(crate) use candidates::is_foreign_steam_url;
 
 /// Steam vertical capsule URL for a usable AppID, else None.
 /// AppID 480 (Spacewar) is rejected numerically so "0480" cannot slip.
-#[cfg(test)]
 pub(crate) fn steam_capsule_url(app_id: &str) -> Option<String> {
     steam_asset_url(app_id, "library_600x900.jpg")
 }
@@ -39,6 +40,7 @@ pub(crate) fn steam_capsule_url(app_id: &str) -> Option<String> {
 /// Steam header (460x215) URL — keyless fallback when an app has no
 /// library capsule (older apps, demos). Verified by download like
 /// every other candidate; never assumed to exist.
+#[cfg(test)]
 pub(crate) fn steam_header_url(app_id: &str) -> Option<String> {
     steam_asset_url(app_id, "header.jpg")
 }
@@ -54,7 +56,7 @@ fn steam_asset_url(app_id: &str, file: &str) -> Option<String> {
 }
 
 #[path = "artwork_candidates.rs"]
-mod candidates;
+pub(crate) mod candidates;
 #[path = "artwork_failcache.rs"]
 mod failcache;
 #[path = "artwork_identity.rs"]
@@ -62,9 +64,9 @@ mod identity;
 #[path = "artwork_pick.rs"]
 mod pick;
 #[path = "artwork_resolve.rs"]
-mod resolve;
+pub(crate) mod resolve;
 #[path = "artwork_thumb.rs"]
-mod thumb;
+pub(crate) mod thumb;
 
 pub(crate) use resolve::{safe_download_image_classified, RemoteFailure};
 
@@ -72,6 +74,7 @@ pub(crate) use resolve::{safe_download_image_classified, RemoteFailure};
 /// back to the original itself when generation is unavailable.
 /// Derivatives live under `artwork/thumbnails/` inside the
 /// asset-protocol scope (see tauri.conf.json).
+#[cfg(test)]
 fn card_artwork_path(dir: &Path, stem: &str, original: &Path) -> String {
     thumb::ensure_card_thumbnail(dir, stem, original)
         .unwrap_or_else(|| original.to_path_buf())
@@ -85,10 +88,21 @@ pub(crate) use failcache::{
     artwork_config_revision, clear_artwork_fail_records, now_ms, read_fail_record,
     set_fail_lock_hook_for_test, should_skip_retry, write_fail_record, FailLockEvent,
 };
+#[cfg(test)]
 pub(crate) use failcache::{
-    capture_credentials_snapshot, clear_artwork_fail_record, clear_artwork_fail_records_locked,
-    fail_record_blocks_retry, lock_artwork_config, write_fail_record_guarded,
+    capture_credentials_snapshot, fail_record_blocks_retry, write_fail_record_guarded,
 };
+pub(crate) use failcache::{
+    clear_artwork_fail_record, clear_artwork_fail_records_locked, lock_artwork_config,
+};
+
+pub(crate) fn validate_remote_url(raw: &str) -> Option<url::Url> {
+    resolve::validate_remote_image_url(raw)
+}
+
+pub(crate) fn local_groups_art_path(label: &str) -> Option<PathBuf> {
+    candidates::local_groups_art(label)
+}
 
 /// Extension for a payload whose magic bytes identify a raster image.
 pub(crate) fn image_extension(bytes: &[u8]) -> Option<&'static str> {
@@ -125,15 +139,30 @@ pub(crate) fn artwork_dir() -> PathBuf {
     crate::launcher_settings::data_dir().join("artwork")
 }
 
-/// Returns the absolute local path of verified portrait artwork, or
-/// an error string when no source produced a valid image (the
-/// frontend then keeps its placeholder/icon fallback).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardArtworkInfo {
+    pub path: String,
+    pub tier: u8,
+    pub provider: String,
+    pub source_url: String,
+    pub inherited_from: String,
+    pub is_landscape: bool,
+    pub manual: bool,
+    pub show_title: bool,
+}
+
+/// Returns the absolute local path of verified card artwork plus whether the
+/// served derivative is a non-manual landscape fallback (so the frontend can
+/// run bounded background portrait upgrades), or an error string when no
+/// source produced a valid image.
 #[tauri::command]
 pub async fn get_card_artwork(
     unique_id: String,
     name: String,
     steam_app_id: String,
-) -> Result<String, String> {
+    upgrade: Option<bool>,
+) -> Result<CardArtworkInfo, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let identity = if unique_id.trim().is_empty() {
             name.clone()
@@ -146,7 +175,24 @@ pub async fn get_card_artwork(
         let dir = artwork_dir();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let stem = cache_stem(&identity);
-        resolve::resolve_card_artwork(&dir, &stem, &unique_id, &name, &steam_app_id)
+        let r = resolve::resolve_card_artwork(
+            &dir,
+            &stem,
+            &unique_id,
+            &name,
+            &steam_app_id,
+            upgrade.unwrap_or(false),
+        )?;
+        Ok(CardArtworkInfo {
+            path: r.path,
+            tier: r.tier,
+            provider: r.provider,
+            source_url: r.source_url,
+            inherited_from: r.inherited_from,
+            is_landscape: r.is_landscape,
+            manual: r.manual,
+            show_title: r.show_title,
+        })
     })
     .await
     .map_err(|err| err.to_string())?

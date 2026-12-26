@@ -26,13 +26,13 @@ use std::path::Path;
 #[cfg(test)]
 use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Negative-cache TTL: a game whose every artwork source failed is
 /// not retried against the network for 24h (per-session frontend
 /// dedup already covers in-session repeats). A change in key
 /// availability (user adds/removes the optional SGDB key) voids
 /// the record immediately.
+#[cfg(test)]
 const FAIL_TTL_MS: u64 = 24 * 3600 * 1000;
 
 static FAIL_RECORD_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -88,6 +88,7 @@ pub(crate) fn lock_artwork_config() -> ArtworkConfigGuard<'static> {
     ArtworkConfigGuard(Some(guard))
 }
 
+#[cfg(test)]
 pub(crate) fn should_skip_retry(
     failed_at_ms: u64,
     had_sgdb_key_then: bool,
@@ -100,16 +101,16 @@ pub(crate) fn should_skip_retry(
         && had_sgdb_key_then == has_sgdb_key_now
 }
 
-pub(crate) fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+#[cfg(test)]
+#[path = "artwork_failcache_support.rs"]
+mod support;
+#[cfg(test)]
+pub(crate) use support::{now_ms, write_fail_record};
 
 /// `(failed_at_ms, had_sgdb_key, generation)`. Records without a
 /// generation (written by older builds) parse as `None`: treated
 /// as absent rather than trusted under an unknown generation.
+#[cfg(test)]
 pub(crate) fn read_fail_record(dir: &Path, stem: &str) -> Option<(u64, bool, u64)> {
     let raw = std::fs::read_to_string(dir.join(format!("{stem}.fail.json"))).ok()?;
     let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
@@ -124,6 +125,7 @@ pub(crate) fn read_fail_record(dir: &Path, stem: &str) -> Option<(u64, bool, u64
 /// running under `revision`: generation must match exactly (a
 /// record whose deletion failed during invalidation still fails
 /// this check) AND the 24h/key-presence TTL rules must pass.
+#[cfg(test)]
 pub(crate) fn fail_record_blocks_retry(
     dir: &Path,
     stem: &str,
@@ -164,6 +166,7 @@ fn persisted_default_generation() -> u64 {
         .unwrap_or(0)
 }
 
+#[cfg(test)]
 pub(crate) fn artwork_config_revision() -> u64 {
     revision_cell().load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -190,6 +193,7 @@ fn bump_artwork_config_revision_locked(dir: &Path) {
 /// and deleting records. A credential save holds the lock across
 /// the settings write and the invalidation, so the returned pair
 /// can never be (old credentials, new revision).
+#[cfg(test)]
 pub(crate) fn capture_credentials_snapshot() -> (radial_media::models::MediaCredentials, u64) {
     let _guard = lock_artwork_config();
     let credentials = crate::media_commands::media_credentials::load_media_credentials();
@@ -223,6 +227,7 @@ pub(crate) fn set_fail_write_hook_for_test(hook: Option<FailWriteHook>) {
 /// revision comparison and the file write happen atomically under
 /// `FAIL_RECORD_LOCK`, so an invalidation can never slip between
 /// them. Returns whether the record was written.
+#[cfg(test)]
 pub(crate) fn write_fail_record_guarded(
     dir: &Path,
     stem: &str,
@@ -287,13 +292,4 @@ pub(crate) fn clear_artwork_fail_record(dir: &Path, stem: &str) {
     let _guard = lock_artwork_config();
     bump_artwork_config_revision_locked(dir);
     let _ = std::fs::remove_file(dir.join(format!("{stem}.fail.json")));
-}
-
-pub(crate) fn write_fail_record(dir: &Path, stem: &str, had_sgdb_key: bool) {
-    let record = serde_json::json!({
-        "atMs": now_ms(),
-        "gen": artwork_config_revision(),
-        "hadSgdbKey": had_sgdb_key,
-    });
-    let _ = std::fs::write(dir.join(format!("{stem}.fail.json")), record.to_string());
 }

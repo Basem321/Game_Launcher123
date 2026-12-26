@@ -1,5 +1,7 @@
 use super::endpoints::ProviderEndpoints;
-use super::{classify_http_status, is_title_match, url_encode, SourceOutcome};
+use super::{
+    build_search_queries, classify_http_status, is_title_match, url_encode, SourceOutcome,
+};
 use crate::failure_cache::MediaFailureKind;
 use crate::models::{GameMediaImageCandidate, HttpTransport, MediaResult};
 use radial_core::naming::NameCandidate;
@@ -51,7 +53,7 @@ pub(crate) fn resolve_sgdb_with_endpoints(
     let game_id = if let Some(id) = numeric_override {
         id
     } else {
-        match search_sgdb_game(api_base, candidates, &headers, transport) {
+        match search_sgdb_game(api_base, raw_name, candidates, &headers, transport) {
             Ok(Some(id)) => id,
             Ok(None) => {
                 return SourceOutcome::Failed {
@@ -159,13 +161,14 @@ pub(crate) fn resolve_sgdb_with_endpoints(
 
 fn search_sgdb_game(
     api_base: &str,
+    raw_name: &str,
     candidates: &[NameCandidate],
     headers: &[(&str, &str)],
     transport: &dyn HttpTransport,
 ) -> Result<Option<String>, (MediaFailureKind, String)> {
     // BUG-077: remember the first failure, keep trying candidates.
     let mut first_failure: Option<(MediaFailureKind, String)> = None;
-    for candidate in candidates.iter().take(6) {
+    for candidate in build_search_queries(raw_name, candidates, 6) {
         let url = format!(
             "{api_base}/api/v2/search/autocomplete/{}",
             url_encode(&candidate.name)
@@ -195,7 +198,7 @@ fn search_sgdb_game(
             let Some(name) = item.get("name").and_then(Value::as_str) else {
                 continue;
             };
-            if is_title_match(&candidate.name, name, candidate.reduced) {
+            if is_title_match(raw_name, name, candidate.reduced) {
                 if let Some(id) = item.get("id").and_then(Value::as_u64) {
                     return Ok(Some(id.to_string()));
                 }

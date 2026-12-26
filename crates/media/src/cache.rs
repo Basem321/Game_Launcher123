@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 pub const SUCCESS_TTL_MS: i64 = 30 * 24 * 3_600_000;
 pub const NEGATIVE_RESOLUTION_TTL_MS: i64 = 3 * 24 * 3_600_000;
 pub const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
-pub const CURRENT_LOOKUP_VERSION: i32 = 6;
+pub const CURRENT_MATCHER_VERSION: i32 = 8;
+pub const CURRENT_LOOKUP_VERSION: i32 = CURRENT_MATCHER_VERSION;
+pub const CURRENT_RESOLUTION_VERSION: i32 = 3;
 
 pub fn resolve_media_data_dir() -> PathBuf {
     std::env::var_os("RADIAL_LAUNCHER_DATA_DIR")
@@ -52,19 +54,34 @@ impl MediaPaths {
 }
 
 pub fn load_media_cache(path: &Path, clock: &dyn Clock) -> HashMap<String, MediaResult> {
-    let Ok(raw) = fs::read_to_string(path) else {
-        return HashMap::new();
-    };
-    let Ok(map) = serde_json::from_str::<HashMap<String, MediaResult>>(&raw) else {
-        return HashMap::new();
-    };
     let now = clock.now_unix_ms();
-    map.into_iter()
-        .filter(|(_, v)| {
-            parse_iso_utc_ms(&v.cached_at).is_some_and(|at| now.saturating_sub(at) < SUCCESS_TTL_MS)
+    load_media_cache_raw(path)
+        .into_iter()
+        .filter(|(key, v)| {
+            let manual = crate::migration::is_manual_key(key);
+            let fresh = parse_iso_utc_ms(&v.cached_at)
+                .is_some_and(|at| now.saturating_sub(at) < SUCCESS_TTL_MS);
+            fresh && (manual || v.lookup_version >= CURRENT_MATCHER_VERSION)
         })
         .collect()
 }
+
+/// Load all readable entries from `cache.json` regardless of matcher version
+/// or TTL, so re-resolves can preserve valid art/description/video if a new
+/// lookup fails or returns partial data.
+pub fn load_media_cache_raw(path: &Path) -> HashMap<String, MediaResult> {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return HashMap::new();
+    };
+    serde_json::from_str::<HashMap<String, MediaResult>>(&raw).unwrap_or_default()
+}
+
+#[path = "cache_tx.rs"]
+mod cache_tx;
+pub use cache_tx::{
+    remove_media_cache_keys, retain_media_cache_art_entries, update_media_cache_entry,
+    update_resolution_cache_entry,
+};
 
 pub fn save_media_cache(
     path: &Path,
@@ -124,13 +141,16 @@ pub fn load_resolution_cache(path: &Path, clock: &dyn Clock) -> HashMap<String, 
     };
     let now = clock.now_unix_ms();
     map.into_iter()
-        .filter(|(_, v)| {
+        .filter(|(key, v)| {
+            let manual = crate::migration::is_manual_key(key);
             let ttl = if v.app_id.as_deref().is_some_and(|s| !s.trim().is_empty()) {
                 SUCCESS_TTL_MS
             } else {
                 NEGATIVE_RESOLUTION_TTL_MS
             };
-            parse_iso_utc_ms(&v.cached_at).is_some_and(|at| now.saturating_sub(at) < ttl)
+            let fresh =
+                parse_iso_utc_ms(&v.cached_at).is_some_and(|at| now.saturating_sub(at) < ttl);
+            fresh && (manual || v.resolver_version >= CURRENT_RESOLUTION_VERSION)
         })
         .collect()
 }

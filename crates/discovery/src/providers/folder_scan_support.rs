@@ -2,7 +2,9 @@
 //! `FolderScanProvider`.
 
 use crate::evidence::{inspect_install, GameEvidence};
-use crate::providers::common::{game, is_helper_exe, path_string};
+use crate::providers::common::{
+    game, is_helper_exe, is_own_launcher_path, is_publisher_stub_shortcut, path_string,
+};
 use radial_core::models::DetectedGame;
 use radial_core::naming::{NameCleaner, NameNormalizer};
 use std::collections::HashMap;
@@ -23,11 +25,12 @@ pub(super) fn child_exes(root: &Path, depth: usize, cancel: &AtomicBool) -> Vec<
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
             {
                 found.push(path);
-            } else if depth > 0
-                && path.is_dir()
-                && !is_excluded(path.file_name().and_then(|v| v.to_str()).unwrap_or(""))
-            {
-                found.extend(child_exes(&path, depth - 1, cancel));
+            } else if depth > 0 && path.is_dir() {
+                let dir_name = path.file_name().and_then(|v| v.to_str()).unwrap_or("");
+                // Do not skip "bin" inside a game install tree (e.g. Cyberpunk 2077\bin\x64\).
+                if dir_name.eq_ignore_ascii_case("bin") || !is_excluded(dir_name) {
+                    found.extend(child_exes(&path, depth - 1, cancel));
+                }
             }
         }
     }
@@ -153,10 +156,14 @@ pub(super) fn known_folder_path(folder_id: &windows::core::GUID) -> Option<PathB
 }
 
 pub(super) fn is_excluded(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
     name.is_empty()
         || name.starts_with('$')
         || name.starts_with('.')
-        || name.to_ascii_lowercase().starts_with("radiallauncher")
+        || matches!(
+            lower.as_str(),
+            "radiallauncher" | "radial launcher" | "radialguard"
+        )
         || [
             "Windows",
             "System32",
@@ -226,37 +233,65 @@ pub(super) fn scan_lnk(
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
         || (!is_unc && !target.is_file())
-        || is_helper_exe(&target)
     {
         return;
     }
-    // Normalize separators so the forward-slash spelling cannot bypass.
-    let target_lower = path_string(&target).replace('/', "\\").to_ascii_lowercase();
-    if target_lower.contains("\\windows\\") || !shortcut_has_game_evidence(&target) {
+    let install_dir = target.parent().map(Path::to_path_buf).unwrap_or_default();
+    let install = path_string(&install_dir);
+    let lnk_str = path_string(path);
+    if is_own_launcher_path(name, &install, &path_string(&target), &lnk_str) {
         return;
     }
-    let clean = NameCleaner::clean(name);
-    let clean = if clean.trim().is_empty() {
-        name
+    // Publisher prelaunch stub (e.g. REDprelauncher.exe): substitute the
+    // real game executable in the same install tree with the install folder
+    // name; otherwise hide the stub completely.
+    let is_stub = is_publisher_stub_shortcut(name, &target);
+    let (resolved_name, resolved_exe, uid_prefix, launch_target) = if is_stub {
+        if is_unc || !shortcut_has_game_evidence(&target) {
+            return;
+        }
+        let dir_name = install_dir
+            .file_name()
+            .and_then(|v| v.to_str())
+            .unwrap_or(name);
+        let Some(real_exe) = select_verified_game_exe(&install_dir, Some(dir_name), cancel) else {
+            return;
+        };
+        let real_str = path_string(&real_exe);
+        if is_own_launcher_path(dir_name, &install, &real_str, &real_str) {
+            return;
+        }
+        (dir_name.to_owned(), real_str.clone(), "FS", real_str)
     } else {
-        &clean
+        if is_helper_exe(&target) {
+            return;
+        }
+        let target_lower = path_string(&target).replace('/', "\\").to_ascii_lowercase();
+        if target_lower.contains("\\windows\\") || !shortcut_has_game_evidence(&target) {
+            return;
+        }
+        (name.to_owned(), path_string(&target), "LNK", lnk_str)
     };
-    let uid = format!("LNK_{}", NameNormalizer::normalize(clean));
+    let clean = NameCleaner::clean(&resolved_name);
+    let clean = if clean.trim().is_empty() {
+        resolved_name.as_str()
+    } else {
+        clean.as_str()
+    };
+    let uid = format!("{uid_prefix}_{}", NameNormalizer::normalize(clean));
     if seen.iter().any(|value| value.eq_ignore_ascii_case(&uid)) {
         return;
     }
-    let exe = path_string(&target);
-    let install = target.parent().map(path_string).unwrap_or_default();
     seen.push(uid.clone());
     let mut found = game(
         clean,
         "FolderScan",
-        &path_string(path),
+        &launch_target,
         &install,
-        &exe,
+        &resolved_exe,
         "",
         &uid,
     );
-    found.raw_name = Some(name.to_owned());
+    found.raw_name = Some(resolved_name);
     games.push(found);
 }

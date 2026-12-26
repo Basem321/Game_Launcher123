@@ -2,6 +2,9 @@ import { PAGE_SIZE, displayedDetailsGame, invoke, sfx, state } from "./state.js"
 import { applyAutoCollection, isPinned, lastPlayedTime, playtimeMinutes } from "./collections.js";
 import { mediaFor } from "./hero-media.js";
 import { artworkImageFailed, artworkImageLoaded, ensureArtwork } from "./card-artwork.js";
+import { companionFor } from "./companions.js";
+import { buildLauncherBadge, buildPinnedBadge, buildPosterTitle, companionSignature, fallbackHueFor, initials } from "./card-overlays.js";
+export { fallbackHueFor };
 import { launchGame, restoreWheelSelection } from "./navigation.js";
 import { showItemMenu } from "./modals.js";
 import { spinContextLocked } from "./spin-context.js";
@@ -125,19 +128,12 @@ function observeTiles() {
   artObserver = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
-      const game = state.visibleGames[Number(entry.target.dataset.idx)];
-      if (game) ensureArtwork(game, entry.target.querySelector(".tile-art-img"), entry.target, handlers);
-      artObserver.unobserve(entry.target);
+      const key = entry.target.dataset.key;
+      const game = state.visibleGames.find((g) => gameKey(g) === key) || state.wheelItems?.find((g) => gameKey(g) === key);
+      if (game) { ensureArtwork(game, entry.target.querySelector(".tile-art-img"), entry.target, handlers); artObserver.unobserve(entry.target); }
     }
   }, { root: el("cardsView"), rootMargin: "240px" });
   document.querySelectorAll(".game-tile").forEach((t) => artObserver.observe(t));
-}
-const initials = (name) => String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "?";
-/// Deterministic bundled-fallback hue (0-359) for a game identity,
-/// so every game gets a distinguishable offline placeholder —
-/// same game, same colors, every launch; no network involved.
-export function fallbackHueFor(key) {
-  let hash = 0; for (const ch of String(key || "")) hash = ((hash * 31) + ch.codePointAt(0)) >>> 0; return hash % 360;
 }
 function buildTile(game, idx) {
   const tile = h("article", "game-tile"); tile.dataset.idx = String(idx); tile.dataset.key = gameKey(game);
@@ -147,12 +143,15 @@ function buildTile(game, idx) {
   const vignette = h("span", "tile-art-vignette"); vignette.hidden = true; vignette.setAttribute("aria-hidden", "true");
   const glare = h("span", "tile-glare"); glare.setAttribute("aria-hidden", "true");
   const img = h("img", "tile-art-img"); img.alt = ""; img.draggable = false; img.hidden = true; img.loading = "lazy";
+  const posterTitle = buildPosterTitle();
   const placeholder = h("div", "tile-placeholder", initials(game.Name));
   const hue = fallbackHueFor(gameKey(game)); placeholder.style.background = `linear-gradient(160deg, hsl(${hue} 42% 27%), hsl(${(hue + 45) % 360} 48% 15%))`;
   img.addEventListener("error", () => artworkImageFailed(game, img, tile, handlers));
-  img.addEventListener("load", () => artworkImageLoaded(game, img, tile));
-  art.append(bg, vignette, img, placeholder, glare);
-  if (isPinned(game)) { const pin = h("span", "tile-pin"); pin.append(createIcon("pin"), document.createTextNode("Pinned")); art.appendChild(pin); }
+  img.addEventListener("load", () => artworkImageLoaded(game, img, tile, handlers));
+  art.append(bg, vignette, img, posterTitle, placeholder, glare);
+  if (isPinned(game)) art.appendChild(buildPinnedBadge());
+  const companion = companionFor(game);
+  if (companion) art.appendChild(buildLauncherBadge(companion));
   // No developer/publisher field exists in the data model, so the
   // subtitle shows genre only (source labels like "Steam"/
   // "Registry"/"FolderScan" are intentionally not displayed).
@@ -238,7 +237,7 @@ function clearFilters() {
 }
 function signature() {
   return [mode, state.games.length, state.wheelItems?.length || 0, state.collectionCursor, state.pinnedIds.length, Object.keys(state.mediaCache).length,
-    Object.keys(state.firstSeen || {}).length, state.libraryUpdatedAt || 0, state.autoCollections.map((c) => c.name).join("|")].join("#");
+    Object.keys(state.firstSeen || {}).length, state.libraryUpdatedAt || 0, state.autoCollections.map((c) => c.name).join("|"), companionSignature(state.companions), state.visibleGames.map(gameKey).join(",")].join("#");
 }
 // Lightweight sync with wheel-side state (library load/rescan,
 // Tab/Q/E collection cycling, pin toggles, media resolution); the
@@ -277,6 +276,7 @@ export function initCards(wheelHandlers) {
     selectGame(state.visibleGames[(selectedIndex() + delta + state.visibleGames.length) % state.visibleGames.length], { scroll: true });
   }, true);
   loadFirstSeen();
+  document.addEventListener("radial-companions-changed", () => { if (mode === "cards") { applyFiltered({ preserve: true, render: true }); renderCards(); } });
   let stored = null; try { stored = localStorage.getItem("radial-display-mode"); } catch { /* ignore */ }
   if (stored === "cards") setDisplayMode("cards", { save: false });
   setInterval(() => {

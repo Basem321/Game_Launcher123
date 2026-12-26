@@ -57,6 +57,7 @@ pub(crate) fn match_key_for(
 /// Repair an erroneous `manual` flag written by an ID-only Fix Match:
 /// clear it, and make landscape entries legacy (v2) so they are rechecked
 /// once for that game's portrait cover.
+#[cfg(test)]
 pub(crate) fn repair_manual_sidecar(dir: &Path, stem: &str, match_key: &str) -> bool {
     let Some(sidecar) = super::cache::read_sidecar(dir, stem) else {
         return false;

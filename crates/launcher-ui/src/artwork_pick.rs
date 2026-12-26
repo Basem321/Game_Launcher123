@@ -7,6 +7,7 @@
 //! choices (Game Groups art) win regardless of shape; a Fix Match that
 //! only selects a game ID is not an image choice.
 
+#![cfg(test)]
 use super::cache;
 use super::candidates::{is_portrait_dimensions, read_dimensions, redacted_url, PickCandidate};
 use super::thumb;
@@ -19,20 +20,19 @@ pub(crate) enum Outcome {
     Unavailable { transient: bool },
 }
 
+#[cfg(test)]
 pub(crate) fn cached_derivative(dir: &Path, stem: &str, match_key: &str) -> Option<String> {
     let cached = cache::find_cached(dir, stem, match_key)?;
-    match thumb::ensure_card_thumbnail(dir, stem, &cached) {
-        Some(derivative) => Some(derivative.to_string_lossy().into_owned()),
-        None => {
-            cache::invalidate(dir, stem);
-            None
-        }
-    }
+    // Never delete the sidecar on a failed decode/thumbnail: a failed
+    // re-resolve must not remove existing artwork before a valid replacement.
+    thumb::ensure_card_thumbnail(dir, stem, &cached)
+        .map(|derivative| derivative.to_string_lossy().into_owned())
 }
 
 /// Persist picked bytes as a new content-addressed original + sidecar,
 /// then normalize into the card derivative.
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) fn persist_picked(
     dir: &Path,
     stem: &str,
@@ -66,6 +66,7 @@ pub(crate) fn persist_picked(
     Some(super::card_artwork_path(dir, stem, &original))
 }
 
+#[cfg(test)]
 pub(crate) fn is_transient(kind: RetryKind) -> bool {
     matches!(
         kind,
@@ -87,6 +88,7 @@ fn fetch_candidate(
 /// wins immediately; the first landscape is remembered and only used if
 /// no portrait exists. `portrait_only` keeps an already-cached legacy
 /// landscape untouched while a portrait is sought.
+#[cfg(test)]
 pub(crate) fn pick_and_persist(
     dir: &Path,
     stem: &str,
@@ -150,12 +152,14 @@ pub(crate) fn pick_and_persist(
     (None, transient)
 }
 
-/// Full cache/candidate decision for one game. An existing non-legacy
+/// Full cache/candidate decision for one game. An existing portrait
 /// association is served untouched. `manual` means an explicit image
 /// choice (never a game-ID-only Fix Match); otherwise an old Fix Match
-/// manual flag is repaired, and a legacy landscape is rechecked once: a
-/// downloaded portrait replaces it, otherwise the old image stays.
-/// Network failures leave the legacy entry retryable.
+/// manual flag is repaired, and ANY non-manual landscape sidecar (any
+/// `SIDECAR_VERSION`) is rechecked for a portrait without ever marking it
+/// final: a downloaded portrait replaces it, otherwise the old banner stays.
+/// Transient failures never write sidecars or burn a "checked once" budget.
+#[cfg(test)]
 pub(crate) fn resolve_with_candidates(
     dir: &Path,
     stem: &str,
@@ -181,13 +185,10 @@ pub(crate) fn resolve_with_candidates(
             }
             return Outcome::Ready(path);
         }
-        let (upgraded, transient) =
+        let (upgraded, _transient) =
             pick_and_persist(dir, stem, match_key, false, true, candidates, fetch_remote);
         if let Some(derivative) = upgraded {
             return Outcome::Ready(derivative);
-        }
-        if !transient {
-            cache::mark_sidecar_final(dir, stem, match_key, false);
         }
         return Outcome::Ready(path);
     }

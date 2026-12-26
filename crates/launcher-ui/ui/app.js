@@ -16,6 +16,7 @@ import { initPrimaryNavigation } from "./modules/primary-navigation.js";
 import { initCinematicScene } from "./modules/cinematic-scene.js";
 import { initFxController } from "./modules/fx-controller.js";
 import { initLowerPingPulse } from "./modules/lower-ping-pulse.js";
+import { loadCompanions } from "./modules/companions.js";
 const wheelHandlers = {
   setPage,
   launchSelected,
@@ -234,6 +235,10 @@ window.addEventListener("keyup", (event) => {
   }).catch(() => {});
 });
 
+function refreshCompanions() {
+  loadCompanions().then(() => { renderWheel(wheelHandlers); renderDetails(setPage); }).catch(() => {});
+}
+
 async function initialize() {
   try {
     [state.prefs, state.features, state.pinnedIds, state.playHistory, state.importedPlaytime, state.mediaServiceStatus, state.uiTheme] = await Promise.all([
@@ -245,10 +250,7 @@ async function initialize() {
     document.dispatchEvent(new CustomEvent("radial-prefs-loaded"));
     const savedHover = localStorage.getItem("radial-hover-sound"); state.hoverSound = ["game_hover", "ui_hover", "button_hover", "menu_item_hover"].includes(savedHover) ? savedHover : "game_hover";
     document.body.classList.toggle("cinematic-mode", !!state.features.cinematic_mode); if (state.prefs.startupSoundEnabled !== false) sfx("application_startup"); sfx("loading_start");
-    // First paint from local caches, then refresh with the live
-    // scan in the background. Previously discover_games (full
-    // multi-provider scan) gated the first render, leaving an
-    // empty launcher until the scan finished.
+    // First paint from local caches, then refresh with the live scan in the background.
     const [cached, startupWheel, cachedGames] = await Promise.all([
       invoke("get_cached_media", {}), invoke("load_startup_wheel", {}).catch(() => null), invoke("get_cached_games", {}).catch(() => []),
     ]);
@@ -269,6 +271,7 @@ async function initialize() {
       renderDetails(setPage);
     }
     sfx("loading_complete");
+    refreshCompanions(); // Launcher label + inherited base media, after first paint
     if (state.features.themes_json) {
       state.themeOverride = await invoke("get_theme_override", {}).catch(() => null);
       if (state.themeOverride?.font_family) document.body.style.fontFamily = state.themeOverride.font_family;
@@ -279,7 +282,7 @@ async function initialize() {
       dom.descEl().textContent = "Welcome to Radial Launcher. Hover a game, right-click for actions, or press S to spin.";
     }
     state.gamepadTimer = setInterval(pollGamepad, 120);
-    try { applyScannedGames(await invoke("discover_games", {}), wheelHandlers, displayedDetailsGame()?.UniqueId || ""); }
+    try { applyScannedGames(await invoke("discover_games", {}), wheelHandlers, displayedDetailsGame()?.UniqueId || ""); refreshCompanions(); }
     catch (error) { dom.descEl().textContent = `Library scan failed: ${String(error)}`; }
   } catch (error) {
     sfx("notification_error");

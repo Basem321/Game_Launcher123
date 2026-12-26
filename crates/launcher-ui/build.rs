@@ -15,4 +15,13 @@ fn main() {
             .app_manifest(tauri_build::AppManifest::new().commands(APP_COMMANDS)),
     )
     .expect("failed to run tauri-build");
+
+    // Embed a build stamp supplied by build.ps1 so `--self-test` and
+    // `--version` can distinguish fresh builds from stale Setup.exe copies.
+    println!("cargo:rerun-if-env-changed=RADIAL_BUILD_STAMP");
+    let stamp = std::env::var("RADIAL_BUILD_STAMP")
+        .ok()
+        .filter(|s| !s.trim().is_empty() && !s.contains('\n'))
+        .unwrap_or_else(|| "dev-local".to_string());
+    println!("cargo:rustc-env=RADIAL_BUILD_STAMP={stamp}");
 }

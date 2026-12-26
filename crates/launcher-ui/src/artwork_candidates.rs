@@ -4,12 +4,14 @@
 use super::thumb;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
 pub(crate) struct PickCandidate {
     pub source: String,
     pub url: String,
     pub local: Option<PathBuf>,
 }
 
+#[cfg(test)]
 impl PickCandidate {
     pub(crate) fn remote(source: &str, url: &str) -> Self {
         Self {
@@ -28,6 +30,7 @@ impl PickCandidate {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn redacted_url(raw: &str) -> String {
     match url::Url::parse(raw) {
         Ok(mut parsed) => {
@@ -39,19 +42,9 @@ pub(crate) fn redacted_url(raw: &str) -> String {
     }
 }
 
-pub(crate) fn local_roots() -> Vec<PathBuf> {
-    let mut roots = vec![crate::launcher_settings::data_dir()];
-    if let Some(docs) = dirs::document_dir() {
-        roots.push(docs.join("Game Groups").join("Art"));
-    }
-    roots
-        .into_iter()
-        .filter_map(|root| root.canonicalize().ok())
-        .collect()
-}
-
 /// A resolver-supplied LOCAL path is usable only if it canonicalizes
 /// under a trusted root (app data dir or Game Groups art folder).
+#[cfg(test)]
 pub(crate) fn validated_local_file(candidate: &str, roots: &[PathBuf]) -> Option<PathBuf> {
     let path = Path::new(candidate.trim());
     if !path.is_file() {
@@ -92,6 +85,7 @@ pub(crate) fn read_dimensions(bytes: &[u8]) -> (u32, u32) {
     crate::artwork_dims::image_dimensions(bytes).unwrap_or((0, 0))
 }
 
+#[cfg(test)]
 pub(crate) fn is_portrait_dimensions(width: u32, height: u32) -> bool {
     width > 0 && height > 0 && !thumb::is_landscape_ratio(width, height)
 }

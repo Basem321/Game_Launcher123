@@ -4,6 +4,7 @@ import { formatPlaytime, formatPlaytimeCompact, lastPlayedTime } from "./collect
 import { applyHeroBackdrop, heroBackdropUrl, mediaFor, requestMedia, setBackdrop, updateHero, wheelCoverUrl } from "./hero-media.js";
 import { renderFranchisePopouts } from "./wheel-franchise.js";
 import { itemIcon, requestGameIcon } from "./wheel_icons.js";
+import { companionFor } from "./companions.js";
 
 export function polar(cx, cy, radius, degrees) {
   const rad = ((degrees - 90) * Math.PI) / 180;
@@ -64,6 +65,11 @@ export function renderDetails(setPageFn) {
   const statsEl = document.getElementById("gameStats");
   const lastPlayed = lastPlayedTime(game);
   const stats = [];
+  const companion = companionFor(game);
+  if (companion) {
+    const hint = companion.baseName ? ` title="Launcher for ${escapeHtml(companion.baseName)}"` : "";
+    stats.push(`<span class="game-stat game-stat-launcher"${hint}>${escapeHtml(companion.label || "Launcher")}</span>`);
+  }
   const genre = media.Genre || game.Genre || "";
   if (genre) stats.push(`<span class="game-stat">${escapeHtml(genre)}</span>`);
   if (playtime) stats.push(`<span class="game-stat">${escapeHtml(playtime)}</span>`);

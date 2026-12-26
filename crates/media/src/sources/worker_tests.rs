@@ -1,9 +1,10 @@
 use super::*;
 use crate::failure_cache::MediaFailureKind;
-use crate::models::HttpResponse;
+use crate::models::{HttpResponse, HttpTransport};
 use crate::online::OnlineMediaConfig;
 use crate::sources::endpoints::ProviderEndpoints;
-use crate::time::FakeClock;
+use crate::sources::SourceOutcome;
+use crate::time::{Clock, FakeClock};
 use crate::worker_client::CircuitBreaker;
 use radial_core::naming::NameCandidateGenerator;
 use std::collections::VecDeque;
@@ -235,3 +236,6 @@ fn title_gate_rejects_wrong_candidate_and_never_requests_its_game() {
 
 #[path = "worker_sgdb_tests.rs"]
 mod sgdb_tests;
+
+#[path = "worker_sticky_tests.rs"]
+mod sticky_tests;

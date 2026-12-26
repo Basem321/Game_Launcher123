@@ -1335,9 +1335,18 @@
 
         let triedMax = false;
         let triedHq = false;
+        let posterFallbackIdx = 0;
+        const posterFallbacks = Array.isArray(data.posterFallbacks)
+          ? data.posterFallbacks.map(s => String(s || '').trim()).filter(Boolean)
+          : [];
 
         function ytPosterError() {
           if (generation !== heroGeneration) return;
+          // Try remaining known-good posters (PosterUrl/CoverUrl/local) before giving up.
+          if (posterFallbackIdx < posterFallbacks.length) {
+            posterImg.src = posterFallbacks[posterFallbackIdx++];
+            return;
+          }
           // Cascade: maxresdefault -> hqdefault -> give up
           if (isYouTube && ytThumbMax && !triedMax) {
             triedMax = true;

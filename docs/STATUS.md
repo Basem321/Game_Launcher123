@@ -43,6 +43,9 @@ still works keyless when it is off.
 | Online media UI (toggle + disclosure, no key dialog, attribution, install-id reset, status) | BUILT / AUTO-TESTED | `tools/test-media-service.mjs` |
 | Committed-secret scan (`tools/check-committed-secrets.mjs`) | BUILT / AUTO-TESTED | Runs in `RADIAL_DISTRIBUTION=1` builds; placeholder/test values ignored |
 | Keyless artwork ladder (Steam portrait/wide/logo, Xbox config, `.url` icon) | BUILT / AUTO-TESTED | Golden fixture + 100-game 404 fixture + mock transport |
+| Companion launchers (generic title/folder classification, `Launcher` badge, base media inheritance, `companions.json` store, `Not a launcher` opt-out) | BUILT / AUTO-TESTED (live-verified 2026-12-26) | Own AppID store entries never linked; `Left 4 Dead 2` / `Portal Stories: Mel` / `Grand Theft Auto Online` never classified; opt-out survives `discover_games` (verified live); companion inherits base art/trailer/description/genre while keeping own name, exe and playtime |
+| Six-tier 2:3 poster pipeline (manual → portrait → strict base/demo → hero+logo → banner layout → icon/title layout, `THUMB_VERSION` 7, 440×660) | BUILT / AUTO-TESTED (tiers 2/3/6 seen live) | Tiers 4 and 5 layouts and the automatic later portrait-upgrade transition are **LIVE-PENDING** on a real card (offline tests cover both); tiers 5/6 draw the title in HTML/CSS (max 3 lines, RTL `dir="auto"`, long Arabic title **LIVE-PENDING** with a real Arabic library title) |
+| Artwork provenance + dark/empty measurement (unprovenanced sidecars purged, CDN/AppID match required, flat/dark border trim, lifted dominant color, no blurred banner backdrop) | BUILT / AUTO-TESTED (live-verified 2026-12-26) | Old `Local`/empty-URL Yharnam sidecar and landscape `header.jpg` Fart Together Demo card no longer used; all 10 live cards rendered portrait 2:3 with no blurred background and no letterbox bars |
 | Designed backdrops (blurred portrait, icon gradient, deterministic hue) | BUILT / AUTO-TESTED | Pure JS planner + UI contract tests |
 | Artwork pacing/retry (2/5/15 min, 1h cap, Retry-After, no 24h cache for 429/network) | BUILT / AUTO-TESTED | `artwork_queue.rs`, `artwork_hero.rs` |
 | Media health (`--media-health`, `scripts/user/media-health.ps1`) | BUILT / AUTO-TESTED | Read-only JSON, provider booleans only |
@@ -59,11 +62,11 @@ hand-edit inside the markers).
 <!-- TEST_COUNTS_START -->
 | Suite | Passed | Failed | Ignored |
 |---|---:|---:|---:|
-| Rust workspace (`cargo test --workspace --release`) | 578 | 0 | 0 |
-| JavaScript contract tests (`node --test tools/test-*.mjs`, 27 files) | 181 | 0 | 0 |
-| **Total** | **759** | **0** | **0** |
+| Rust workspace (`cargo test --workspace --release`) | 647 | 0 | 0 |
+| JavaScript contract tests (`node --test tools/test-*.mjs`, 30 files) | 194 | 0 | 0 |
+| **Total** | **841** | **0** | **0** |
 
-Last generated: 2026-12-23 15:57 local.
+Last generated: 2026-12-26 09:04 local.
 <!-- TEST_COUNTS_END -->
 
 ## Gates

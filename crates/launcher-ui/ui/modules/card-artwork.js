@@ -10,12 +10,25 @@
 import { invoke } from "./state.js";
 import { toMediaUrl } from "./theme.js";
 import { itemIcon, mediaFor, requestGameIcon, requestMedia } from "./hero-media.js";
+import { isCompanion } from "./companions.js";
 
 export const MAX_ARTWORK_RETRIES = 1;
+const BACKGROUND_RETRY_DELAYS_MS = [15_000, 60_000, 180_000];
 const artCache = new Map();
 const artPending = new Set();
 const artFailed = new Set();
 const artRetries = new Map();
+const artBgRetries = new Map();
+const artBgTimers = new Map();
+// Latest tile DOM per key: a tile rebuilt while its artwork request is still
+// pending (rescan, companion refresh) must receive the resolved art when it lands.
+const artTargets = new Map();
+// Keys whose served derivative is a built/landscape poster: title is drawn
+// by HTML/CSS in the card (tiers 5 and 6) and a real portrait may replace it.
+const posterTitleKeys = new Set();
+const landscapeKeys = new Set();
+const landscapeTimers = new Map();
+const landscapeRetryCounts = new Map();
 const gameKey = (game) => String(game?.UniqueId || game?.Name || "");
 
 /// Bounded-retry decision: one regeneration attempt per game while
@@ -44,6 +57,21 @@ function applyArtUrl(img, tile, url) {
   if (placeholder) placeholder.hidden = true;
 }
 
+/// Tiers 5 and 6 are a layout, not a stretched image: the backend returns
+/// `showTitle` and HTML/CSS draws the game title large in the poster's clean
+/// lower zone (max 3 lines, RTL-safe). Never painted into the image itself.
+export function applyPosterTitle(tile, showTitle, game) {
+  const title = tile?.querySelector?.(".tile-poster-title");
+  if (!title) return;
+  const on = Boolean(showTitle);
+  title.hidden = !on;
+  tile.classList?.toggle?.("poster-title-on", on);
+  if (on) {
+    title.textContent = String(game?.Name || game?.RawName || "");
+    title.dir = "auto";
+  }
+}
+
 function showIconFallback(game, img, tile) {
   const show = (url) => {
     applyArtUrl(img, tile, url);
@@ -59,44 +87,116 @@ function showIconFallback(game, img, tile) {
   });
 }
 
-function requestArtwork(game) {
+function requestArtwork(game, upgrade = false) {
+  const ownAppId = String(game.SteamAppId || "").trim();
+  const fallbackAppId = isCompanion(game) ? "" : (mediaFor(game).AppId || "");
   return invoke("get_card_artwork", {
     uniqueId: game.UniqueId || "",
     name: game.RawName || game.Name || "",
-    steamAppId: game.SteamAppId || mediaFor(game).AppId || "",
+    steamAppId: ownAppId || fallbackAppId,
+    upgrade: Boolean(upgrade),
   });
 }
 
+function clearLandscapeTimer(key) {
+  const timer = landscapeTimers.get(key);
+  if (timer != null) { clearTimeout(timer); landscapeTimers.delete(key); }
+}
+
+/// Bounded background upgrade recheck for non-manual landscape banners and
+/// built posters (tiers 4–6): at most BACKGROUND_RETRY_DELAYS_MS attempts per
+/// session while the card stays connected. Never shows an icon over existing art.
+function scheduleLandscapeUpgrade(game, img, tile, handlers) {
+  const key = gameKey(game);
+  if (!landscapeKeys.has(key) || landscapeTimers.has(key) || !img.isConnected) return;
+  const count = landscapeRetryCounts.get(key) || 0;
+  if (count >= BACKGROUND_RETRY_DELAYS_MS.length) return;
+  landscapeRetryCounts.set(key, count + 1);
+  const timer = setTimeout(() => {
+    landscapeTimers.delete(key);
+    if (!landscapeKeys.has(key) || !img.isConnected) return;
+    ensureArtwork(game, img, tile, handlers, { retry: true, mediaRetry: false, upgrade: true });
+  }, BACKGROUND_RETRY_DELAYS_MS[count]);
+  landscapeTimers.set(key, timer);
+}
+
 /// Load (or reuse) the backend-derived artwork for one tile.
-export function ensureArtwork(game, img, tile, handlers, { retry = false } = {}) {
+export function ensureArtwork(game, img, tile, handlers, { retry = false, mediaRetry = null, upgrade = false } = {}) {
   if (!img) return;
   const key = gameKey(game);
+  artTargets.set(key, { game, img, tile, handlers });
   if (!retry && artCache.has(key)) {
     applyArtUrl(img, tile, toMediaUrl(artCache.get(key)));
+    applyPosterTitle(tile, posterTitleKeys.has(key), game);
     return;
   }
   if (!retry && artFailed.has(key)) {
+    if (landscapeKeys.has(key)) return;
     showIconFallback(game, img, tile);
     return;
   }
   if (artPending.has(key)) return;
   artPending.add(key);
-  requestMedia(game, false, handlers);
-  requestArtwork(game)
-    .then((path) => {
+  requestMedia(game, mediaRetry == null ? Boolean(retry) : mediaRetry, handlers);
+  requestArtwork(game, upgrade)
+    .then((result) => {
+      const info = typeof result === "string" ? { path: result } : (result || {});
+      const path = info.path;
       if (!path) throw new Error("empty artwork path");
+      const manual = Boolean(info.manual);
+      const tier = Number(info.tier) || 0;
+      const builtPoster = tier >= 4 && !manual;
+      const showTitle = Boolean(info.showTitle) && !manual;
+      const keepLandscape = (Boolean(info.isLandscape) || builtPoster) && !manual;
       artCache.set(key, path);
       artFailed.delete(key);
-      if (img.isConnected) applyArtUrl(img, tile, toMediaUrl(path));
+      if (showTitle) posterTitleKeys.add(key); else posterTitleKeys.delete(key);
+      if (keepLandscape) {
+        landscapeKeys.add(key);
+      } else {
+        landscapeKeys.delete(key);
+        landscapeRetryCounts.delete(key);
+        clearLandscapeTimer(key);
+      }
+      const target = artTargets.get(key) || { game, img, tile, handlers };
+      if (target.img.isConnected && target.img.dataset.artSrc !== toMediaUrl(path)) {
+        applyArtUrl(target.img, target.tile, toMediaUrl(path));
+      }
+      applyPosterTitle(target.tile, showTitle, target.game);
+      if (keepLandscape) scheduleLandscapeUpgrade(target.game, target.img, target.tile, target.handlers);
     })
     .catch(() => {
-      // Backend resolution failure = no verified art (negative
-      // cache); do not spin. A concrete broken-file error is handled
-      // by `artworkImageFailed` below with the single retry budget.
-      artFailed.add(key);
-      if (img.isConnected) showIconFallback(game, img, tile);
+      const target = artTargets.get(key) || { game, img, tile, handlers };
+      // Never overwrite a cached landscape banner/built poster with an icon on 429/fail.
+      if (!landscapeKeys.has(key)) {
+        artFailed.add(key);
+        applyPosterTitle(target.tile, false, target.game);
+        if (target.img.isConnected) showIconFallback(target.game, target.img, target.tile);
+      }
+      const count = artBgRetries.get(key) || 0;
+      if (count < BACKGROUND_RETRY_DELAYS_MS.length && !artBgTimers.has(key)) {
+        const delay = BACKGROUND_RETRY_DELAYS_MS[count];
+        artBgRetries.set(key, count + 1);
+        const timer = setTimeout(() => {
+          artBgTimers.delete(key);
+          artFailed.delete(key);
+          const latest = artTargets.get(key) || target;
+          if (latest.img.isConnected) ensureArtwork(latest.game, latest.img, latest.tile, latest.handlers, { retry: true });
+        }, delay);
+        artBgTimers.set(key, timer);
+      }
     })
-    .finally(() => artPending.delete(key));
+    .finally(() => {
+      artPending.delete(key);
+      // A tile rebuilt while the request was pending still receives the resolved art.
+      const target = artTargets.get(key);
+      if (!target?.img?.isConnected || !artCache.has(key)) return;
+      const url = toMediaUrl(artCache.get(key));
+      if (target.img.dataset.artSrc !== url) {
+        applyArtUrl(target.img, target.tile, url);
+        applyPosterTitle(target.tile, posterTitleKeys.has(key), target.game);
+      }
+    });
 }
 
 /// `<img>` error recovery: hide the broken image immediately, then
@@ -107,6 +207,7 @@ export function artworkImageFailed(game, img, tile, handlers) {
   if (!img) return;
   img.hidden = true;
   img.removeAttribute("src");
+  applyPosterTitle(tile, false, game);
   const placeholder = tile.querySelector(".tile-placeholder");
   if (placeholder) placeholder.hidden = false;
   const bg = tile.querySelector?.(".tile-art-bg");
@@ -167,9 +268,18 @@ export function artworkImageLoaded(game, img, tile = null) {
 /// Fix Match / identity changes must drop the in-session path so the
 /// new match is fetched on the next render.
 export function forgetArtwork(key) {
-  artCache.delete(String(key));
-  artFailed.delete(String(key));
-  artRetries.delete(String(key));
+  const k = String(key);
+  artCache.delete(k);
+  artFailed.delete(k);
+  artRetries.delete(k);
+  artBgRetries.delete(k);
+  posterTitleKeys.delete(k);
+  artTargets.delete(k);
+  landscapeKeys.delete(k);
+  landscapeRetryCounts.delete(k);
+  clearLandscapeTimer(k);
+  const timer = artBgTimers.get(k);
+  if (timer != null) { clearTimeout(timer); artBgTimers.delete(k); }
 }
 
 if (typeof document !== "undefined") {

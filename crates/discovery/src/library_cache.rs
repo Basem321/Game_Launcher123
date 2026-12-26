@@ -15,19 +15,29 @@ struct LibraryV2Cache {
     games: Vec<DetectedGame>,
 }
 
+fn not_own_launcher(game: &DetectedGame) -> bool {
+    !radial_core::naming::is_own_launcher_entry(
+        &game.name,
+        &game.install_dir,
+        &game.exe_path,
+        &game.launch_target,
+    )
+}
+
 pub fn load_library_cache(path: &Path) -> Vec<DetectedGame> {
     let Ok(raw) = fs::read_to_string(path) else {
         return Vec::new();
     };
     // BUG-082: tolerate a BOM-prefixed cache instead of discarding it.
     let raw = raw.trim_start_matches('\u{feff}');
-    if raw.trim_start().starts_with('{') {
+    let games = if raw.trim_start().starts_with('{') {
         serde_json::from_str::<LibraryV2Cache>(raw)
             .map(|c| if c.schema == 2 { c.games } else { Vec::new() })
             .unwrap_or_default()
     } else {
         serde_json::from_str::<Vec<DetectedGame>>(raw).unwrap_or_default()
-    }
+    };
+    games.into_iter().filter(not_own_launcher).collect()
 }
 
 pub fn save_library_cache_atomic(path: &Path, games: &[DetectedGame]) -> std::io::Result<()> {
@@ -135,4 +145,35 @@ fn utc_now_iso8601() -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if month <= 2 { year + 1 } else { year };
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cached_library_never_returns_own_launcher_but_allows_radial_game() {
+        let dir = std::env::temp_dir().join(format!("radial-lib-cache-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("library.json");
+        let entry = |uid: &str, name: &str, exe: &str| {
+            serde_json::json!({
+                "UniqueId": uid, "Name": name, "Source": "FolderScan",
+                "LaunchTarget": exe, "LaunchArgs": "", "InstallDir": r"D:\Games",
+                "ExePath": exe, "SteamAppId": "", "RawName": name
+            })
+        };
+        let payload = serde_json::json!({
+            "schema": 2, "generatedAt": "2026-12-24T00:00:00Z",
+            "games": [
+                entry("LNK_radial", "Radial Launcher", r"C:\Program Files\RadialGuard\launcher-ui.exe"),
+                entry("Steam_999", "Radial", r"D:\Games\Radial\Radial.exe")
+            ]
+        });
+        fs::write(&path, payload.to_string()).unwrap();
+        let loaded = load_library_cache(&path);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].name, "Radial");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

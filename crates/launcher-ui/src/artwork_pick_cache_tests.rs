@@ -1,4 +1,4 @@
-﻿//! Legacy landscape recheck / offline-retry tests for the card picker.
+//! Legacy landscape recheck / offline-retry tests for the card picker.
 
 use super::super::cache;
 use super::super::candidates::PickCandidate;
@@ -127,10 +127,13 @@ fn v2_landscape_without_portrait_is_rechecked_only_once() {
         matches!(first, Outcome::Ready(p) if p == old),
         "old image kept"
     );
-    assert_eq!(calls, 1, "rechecked once");
+    assert_eq!(calls, 1, "rechecked without portrait hit");
     let sidecar = cache::read_sidecar(&dir, "game").unwrap();
-    assert_eq!(sidecar.version, 3, "recheck recorded");
     assert!(sidecar.is_landscape);
+    assert!(
+        cache::is_legacy_landscape_sidecar(&dir, "game", "steam:1"),
+        "landscape is never marked final"
+    );
 
     let mut second_calls = 0;
     let mut second_fetch = |_url: &str| {
@@ -147,9 +150,18 @@ fn v2_landscape_without_portrait_is_rechecked_only_once() {
         &mut second_fetch,
     );
     assert!(matches!(second, Outcome::Ready(p) if p == old));
-    assert_eq!(second_calls, 0, "no second recheck");
+    assert_eq!(
+        second_calls, 1,
+        "still retryable on next call; old banner kept"
+    );
+    assert_eq!(
+        cache::read_sidecar(&dir, "game").unwrap().original_file,
+        sidecar.original_file,
+        "old sidecar association untouched on failure"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
 #[test]
 fn offline_recheck_keeps_old_image_and_stays_retryable() {
     let dir = test_dir("offline");
@@ -233,3 +245,6 @@ fn network_failures_leave_no_cache_block_while_definitive_misses_do() {
     ));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[path = "artwork_portrait_upgrade_tests.rs"]
+mod upgrade_tests;

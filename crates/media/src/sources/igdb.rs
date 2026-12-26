@@ -5,7 +5,9 @@ mod igdb_state;
 pub use igdb_state::IgdbClientState;
 
 use super::endpoints::ProviderEndpoints;
-use super::{classify_http_status, is_title_match, url_encode, SourceOutcome};
+use super::{
+    build_search_queries, classify_http_status, is_title_match, url_encode, SourceOutcome,
+};
 use crate::failure_cache::MediaFailureKind;
 use crate::models::{HttpResponse, HttpTransport, MediaCredentials};
 use crate::time::Clock;
@@ -95,7 +97,7 @@ pub(crate) fn resolve_igdb_with_endpoints(
     }
 
     let mut first_failure: Option<(MediaFailureKind, String)> = None;
-    for candidate in candidates.iter().take(6) {
+    for candidate in build_search_queries(raw_name, candidates, 6) {
         let clean = NameCleaner::clean(&candidate.name);
         if clean.len() < 2 {
             continue;
@@ -129,8 +131,8 @@ pub(crate) fn resolve_igdb_with_endpoints(
             .iter()
             .filter_map(|entry| {
                 let entry_name = entry.get("name").and_then(Value::as_str)?;
-                is_title_match(&candidate.name, entry_name, candidate.reduced)
-                    .then(|| (score_igdb_match(&candidate.name, entry_name), entry))
+                is_title_match(raw_name, entry_name, candidate.reduced)
+                    .then(|| (score_igdb_match(raw_name, entry_name), entry))
             })
             .max_by_key(|(score, _)| *score)
             .map(|(_, entry)| entry)

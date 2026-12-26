@@ -138,6 +138,7 @@ pub(crate) fn discover_games_sync() -> Vec<DetectedGame> {
         &data_dir().join("library.json"),
         &visible,
     );
+    crate::companion_commands::compute_links_for_root(&data_dir(), &visible, true);
     visible
 }
 

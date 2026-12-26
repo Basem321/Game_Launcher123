@@ -58,13 +58,22 @@ impl<'a> MediaResolver<'a> {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_steam_queue(mut self, queue: crate::steam_queue::SteamRequestQueue) -> Self {
+        self.steam_queue = queue;
+        self
+    }
+
     pub fn on_rescan_game(&mut self, unique_id: &str, cache_key: &str) {
-        self.cache.remove(cache_key);
-        self.failures.clear_for_game(unique_id);
-        let _ = save_media_cache(&self.paths.cache_file, &self.cache);
-        if self.resolved_ids.remove(cache_key) {
-            let _ = self.resolved_ids.save(&self.paths.resolved_ids_file);
+        // Keep the old entry in `previous_cache` as non-destructive fallback:
+        // drop only the active cache hit and negative failure blocks so
+        // providers re-run, and only replace on disk when a valid new result lands.
+        if let Some(prev) = self.cache.remove(cache_key) {
+            self.previous_cache
+                .entry(cache_key.to_owned())
+                .or_insert(prev);
         }
+        self.failures.clear_for_game(unique_id);
         let uid = unique_id.to_owned();
         let _ = MediaFailureCache::update_transaction(&self.paths.failure_cache_file, |cache| {
             cache.clear_for_game(&uid);
@@ -83,9 +92,11 @@ impl<'a> MediaResolver<'a> {
             return false;
         }
         self.cache.remove(cache_key);
+        self.previous_cache.remove(cache_key);
         self.failures.clear_for_game(unique_id);
         let _ = save_overrides(&self.paths.overrides_file, &self.overrides);
-        let _ = save_media_cache(&self.paths.cache_file, &self.cache);
+        let keys = [cache_key.to_owned()];
+        let _ = crate::cache::remove_media_cache_keys(&self.paths.cache_file, &keys);
         if self.resolved_ids.remove(cache_key) {
             let _ = self.resolved_ids.save(&self.paths.resolved_ids_file);
         }
@@ -110,6 +121,14 @@ impl<'a> MediaResolver<'a> {
         if let Some((kind, remaining_h)) =
             self.failures.is_blocked(unique_id, source_name, self.clock)
         {
+            if matches!(
+                kind,
+                MediaFailureKind::Network
+                    | MediaFailureKind::RateLimited
+                    | MediaFailureKind::InvalidKey
+            ) {
+                self.blocked_transient_in_resolve = true;
+            }
             append_media_log(
                 &self.paths.log_file,
                 title,

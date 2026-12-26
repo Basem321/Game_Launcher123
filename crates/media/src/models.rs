@@ -96,6 +96,10 @@ pub struct MediaResult {
     pub igdb_lookup_result: String,
     #[serde(default)]
     pub steam_grid_db_lookup_result: String,
+    /// True when a transient error (429 / network / cooldown) left this result
+    /// partial or fallback-only so the UI retries without requiring a restart.
+    #[serde(default)]
+    pub retryable: bool,
 }
 
 fn default_dominant_color() -> String {
@@ -122,7 +126,7 @@ impl Default for MediaResult {
             local_hero_path: String::new(),
             local_logo_path: String::new(),
             cached_at: String::new(),
-            lookup_version: 7,
+            lookup_version: crate::cache::CURRENT_MATCHER_VERSION,
             background_candidates: Vec::new(),
             portrait_candidates: Vec::new(),
             alternative_steam_matches: Vec::new(),
@@ -134,6 +138,7 @@ impl Default for MediaResult {
             steam_lookup_result: String::new(),
             igdb_lookup_result: String::new(),
             steam_grid_db_lookup_result: String::new(),
+            retryable: false,
         }
     }
 }

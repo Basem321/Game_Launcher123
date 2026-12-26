@@ -2,21 +2,18 @@ import { displayedDetailsGame, dom, invoke, state } from "./state.js";
 import { escapeHtml, toMediaUrl } from "./theme.js";
 import { refreshAutoCollections } from "./collections.js";
 import { backdropPlan, designedBackdropCss, heroFallbackModel } from "./hero-backdrop.js";
+import { mediaNeedsRetry, mergePreservingMedia, scheduleMediaRetry } from "./media-retry.js";
 
 export function mediaFor(game) {
   const entry = state.mediaCache[game.UniqueId] || state.mediaCache[game.Name] || {};
-  // Identity guard: a cache entry stamped with a different Steam AppID
-  // than the game's own can never be this game's media (mixed/stale
-  // cache entries would otherwise show another game's trailer under
-  // this game's title). Treat it as a miss so resolve runs again.
   const entryAppId = String(entry.AppId || "").trim();
   const gameAppId = String(game.SteamAppId || "").trim();
-  if (entryAppId && gameAppId && entryAppId !== gameAppId) return {};
+  // Companions inherit their base game's media (different AppId) by design.
+  const companion = Boolean(state.companions?.[game.UniqueId] || state.companions?.[game.Name]);
+  if (!companion && entryAppId && gameAppId && gameAppId !== "480" && entryAppId !== gameAppId) return {};
   return entry;
 }
 
-/// Named seamless loops (wheel spin). The Rust audio worker keeps exactly one
-/// instance per id, so restarting replaces instead of stacking.
 export function startNamedLoop(id, event) {
   invoke("audio_loop_start", { loopId: id, event }).catch(() => {});
 }
@@ -25,10 +22,6 @@ export function stopNamedLoop(id, fade = true) {
   invoke("audio_loop_stop", { loopId: id, fade }).catch(() => {});
 }
 
-/// Fades the loop out on the audio worker's clock and resolves only after
-/// the worker confirms the sink is gone — follow-up sounds scheduled after
-/// this await can never overlap the still-fading loop. Rejections propagate
-/// to the caller: a failed acknowledgement must never look like success.
 export function stopNamedLoopAndWait(id) {
   return invoke("audio_loop_fade_stop", { loopId: id });
 }
@@ -37,16 +30,9 @@ export function setNamedLoopSpeed(id, speed) {
   invoke("audio_loop_speed", { loopId: id, speed }).catch(() => {});
 }
 
-/// Strict artwork separation: the backdrop behind the wheel uses ONLY the
-/// wide Hero asset (remote HeroUrl or local hero artwork). Compact cover /
-/// poster images are never reused here; no Hero means the dark fallback.
 export function heroBackdropUrl(media, localHeroPath) {
   return media?.HeroUrl || localHeroPath || "";
 }
-
-/// Strict artwork separation: wheel slices use ONLY compact cover artwork
-/// (CoverUrl, then PosterUrl). Wide Hero banners are never slice images;
-/// games without compact artwork keep the existing exe-icon fallback.
 export function wheelCoverUrl(media) {
   return media?.CoverUrl || media?.PosterUrl || "";
 }
@@ -115,15 +101,23 @@ export function setBackdrop(value) {
   tryCandidate(0);
 }
 
-const heroArtCache = new Map();
-const pendingHeroArt = new Set();
+const heroArtCache = new Map(); const pendingHeroArt = new Set();
+
+if (typeof document !== "undefined") {
+  document.addEventListener("radial-artwork-invalidate", (event) => {
+    const key = String(event?.detail?.key || "");
+    if (!key) return;
+    for (const entry of heroArtCache.keys()) {
+      if (entry.startsWith(`${key}:`)) heroArtCache.delete(entry);
+    }
+  });
+}
 
 function currentAccent() {
   return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#E11D48";
 }
 
-/// Designed backdrop (no validated wide image): blurred portrait, icon on an
-/// accent gradient, or initials on a deterministic hue gradient.
+/// Designed backdrop (no validated wide image): blurred portrait, icon or initials on a hue gradient.
 export function showDesignedBackdrop(plan) {
   const layerA = document.getElementById("gameBackdropA");
   const layerB = document.getElementById("gameBackdropB");
@@ -225,6 +219,7 @@ export function updateHero(game, media) {
     genre: media.Genre || "",
     desc: media.Description || "",
     posterUrl: toMediaUrl(image),
+    posterFallbacks: [...new Set([media.PosterUrl, media.CoverUrl, media.LocalHeroPath, media.LocalLogoPath].map((v) => toMediaUrl(v)).filter((u) => u && u !== toMediaUrl(image)))],
     logoUrl: toMediaUrl(media.LogoUrl || media.LocalLogoPath || ""),
     videoUrl: safeVideoUrl(media.VideoUrl, media.VideoType),
     videoType: media.VideoType || "",
@@ -240,7 +235,7 @@ export function updateHero(game, media) {
 export function requestMedia(game, force, callbacks) {
   if (!game || !game.UniqueId) return;
   const key = `${game.UniqueId}:${force ? "rescan" : "load"}`;
-  if (state.pendingMedia.has(key) || (!force && Object.hasOwn(state.mediaCache, game.UniqueId))) return;
+  if (state.pendingMedia.has(key) || (!force && Object.hasOwn(state.mediaCache, game.UniqueId) && !mediaNeedsRetry(state.mediaCache[game.UniqueId]))) return;
   state.pendingMedia.add(key);
   const command = force ? "rescan_game_media" : "resolve_game_media";
   invoke(command, {
@@ -249,7 +244,11 @@ export function requestMedia(game, force, callbacks) {
     steamAppId: game.SteamAppId || "",
   }).then((media) => {
     const oldGenre = mediaFor(game).Genre || "";
-    if (media) state.mediaCache[game.UniqueId] = media;
+    if (media) {
+      const merged = mergePreservingMedia(state.mediaCache[game.UniqueId], media);
+      state.mediaCache[game.UniqueId] = merged;
+      scheduleMediaRetry(game.UniqueId, merged, () => requestMedia(game, true, callbacks));
+    }
     if (media && oldGenre !== (media.Genre || "") && state.autoCollections.length) {
       if (!refreshAutoCollections(true, callbacks.setPage) && displayedDetailsGame()?.UniqueId === game.UniqueId) {
         callbacks.renderWheel();
@@ -262,6 +261,7 @@ export function requestMedia(game, force, callbacks) {
       callbacks.renderDetails();
     }
   }).catch((error) => {
+    scheduleMediaRetry(game.UniqueId, { Retryable: true }, () => requestMedia(game, true, callbacks));
     if (displayedDetailsGame()?.UniqueId === game.UniqueId) {
       dom.descEl().textContent = `Media lookup failed: ${String(error)}`;
     }

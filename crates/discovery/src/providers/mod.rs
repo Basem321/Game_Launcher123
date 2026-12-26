@@ -14,7 +14,16 @@ mod ubisoft;
 mod xbox;
 
 use radial_core::models::DetectedGame;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+pub(crate) fn folder_scan_in_roots(
+    desktops: &[PathBuf],
+    containers: &[PathBuf],
+    cancel: &AtomicBool,
+) -> Vec<DetectedGame> {
+    folder_scan::FolderScanProvider::discover_in_roots(desktops, containers, cancel)
+}
 
 pub trait GameProvider: Send {
     fn name(&self) -> &'static str;

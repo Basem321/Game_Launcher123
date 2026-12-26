@@ -161,7 +161,7 @@ fn remote_candidate_stores_original_and_redacts_sidecar_url() {
     };
     let result = artwork_from_remote_candidate(&dir, "game", "steam:1", "Resolver", url, &download)
         .expect("remote candidate normalized");
-    assert!(result.contains("game-card-v5."), "{result}");
+    assert!(result.contains("game-card-v7."), "{result}");
     assert!(
         std::path::Path::new(&result).is_file(),
         "derivative file exists: {result}"
@@ -211,7 +211,7 @@ fn corrupt_cached_original_is_quarantined_not_served() {
     std::fs::write(dir.join(&file_name), &broken).unwrap();
     std::fs::write(
         dir.join(format!("{stem}.json")),
-        serde_json::json!({"matchKey": match_key, "originalFile": file_name}).to_string(),
+        serde_json::json!({"matchKey": match_key, "originalFile": file_name, "provider": "Steam", "sourceUrl": "https://cdn.akamai.steamstatic.com/steam/apps/1/x/library_600x900.jpg"}).to_string(),
     )
     .unwrap();
 
@@ -220,8 +220,8 @@ fn corrupt_cached_original_is_quarantined_not_served() {
         "undecodable cached original must never be served"
     );
     assert!(
-        !dir.join(format!("{stem}.json")).exists(),
-        "bad association is invalidated so a fresh source can replace it"
+        dir.join(format!("{stem}.json")).exists(),
+        "sidecar kept until a valid replacement is obtained"
     );
     assert!(
         dir.join(&file_name).is_file(),
@@ -233,7 +233,7 @@ fn corrupt_cached_original_is_quarantined_not_served() {
     std::fs::write(dir.join(&good), image_bytes(320, 480, [10, 20, 30, 255])).unwrap();
     std::fs::write(
         dir.join(format!("{stem}.json")),
-        serde_json::json!({"matchKey": match_key, "originalFile": good}).to_string(),
+        serde_json::json!({"matchKey": match_key, "originalFile": good, "provider": "Steam", "sourceUrl": "https://cdn.akamai.steamstatic.com/steam/apps/1/x/library_600x900.jpg"}).to_string(),
     )
     .unwrap();
     let derivative = cached_derivative(&dir, stem, match_key).expect("valid cached derivative");

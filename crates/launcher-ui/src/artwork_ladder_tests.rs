@@ -83,6 +83,19 @@ fn portrait_ladder_and_logo_use_expected_assets() {
 }
 
 #[test]
+fn hashed_browse_portrait_urls_precede_legacy_steam_capsule() {
+    let assets = radial_media::steam_queue::SteamBrowseAssets {
+        library_capsule_2x: Some("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2406770/h/library_capsule_2x.jpg".to_owned()),
+        library_capsule: Some("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2406770/h/library_capsule.jpg".to_owned()),
+        ..Default::default()
+    };
+    let ladder = steam_portrait_ladder_with_assets("2406770", Some(&assets));
+    assert!(ladder[0].1.ends_with("/h/library_capsule_2x.jpg"));
+    assert!(ladder[1].1.ends_with("/h/library_capsule.jpg"));
+    assert!(ladder[2].1.ends_with("/library_600x900.jpg"));
+}
+
+#[test]
 fn wide_validation_checks_magic_dimensions_and_ratio() {
     assert_eq!(
         validate_wide_bytes(&wide_jpeg(1920, 1080)),

@@ -151,3 +151,12 @@ test("synthetic wheel order is restored, not re-sorted", () => {
   state.page = 0;
   state.selected = 0;
 });
+
+test("background collection refresh cannot leave cards in wheel order", () => {
+  state.playHistory = { steam_c: { lastLaunchedUtc: "2026-12-20T00:00:00.000Z" } };
+  cards.setDisplayMode("cards", { save: false });
+  assert.deepEqual(names(), ["Gamma", "Alpha", "Beta"], "cards sort by recent play");
+  state.visibleGames = sortedGames(); // background refreshAutoCollections overwrite
+  intervalTick();
+  assert.deepEqual(names(), ["Gamma", "Alpha", "Beta"], "cards sync restores card ordering");
+});

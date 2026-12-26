@@ -72,7 +72,7 @@ fn portrait_beats_earlier_landscape_candidate() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 #[test]
-fn landscape_only_candidate_is_used_and_served_without_recheck() {
+fn landscape_only_candidate_is_served_and_rechecked_without_freezing() {
     let dir = test_dir("landscape-only");
     let candidates = vec![PickCandidate::remote("Resolver", HEADER)];
     let mut fetch = |_url: &str| Ok(image_bytes(460, 215, [10, 20, 30, 255]));
@@ -91,12 +91,12 @@ fn landscape_only_candidate_is_used_and_served_without_recheck() {
     let sidecar = cache::read_sidecar(&dir, "game").unwrap();
     assert_eq!(sidecar.version, 3);
     assert!(sidecar.is_landscape && !sidecar.manual);
-    assert!(!cache::is_legacy_landscape_sidecar(&dir, "game", "steam:1"));
+    assert!(cache::is_legacy_landscape_sidecar(&dir, "game", "steam:1"));
 
     let mut calls = 0;
     let mut no_fetch = |_url: &str| {
         calls += 1;
-        Err(RetryKind::Network)
+        Err(RetryKind::RateLimited)
     };
     let second = resolve_with_candidates(
         &dir,
@@ -108,7 +108,8 @@ fn landscape_only_candidate_is_used_and_served_without_recheck() {
         &mut no_fetch,
     );
     assert!(matches!(second, Outcome::Ready(p) if p == path));
-    assert_eq!(calls, 0, "v3 landscape is final and served from cache");
+    assert_eq!(calls, 1, "v3 landscape rechecked; 429 keeps old banner");
+    assert!(cache::is_legacy_landscape_sidecar(&dir, "game", "steam:1"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 #[test]

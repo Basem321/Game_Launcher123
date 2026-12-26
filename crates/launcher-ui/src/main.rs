@@ -6,11 +6,23 @@ mod artwork_dims;
 mod artwork_hero;
 mod artwork_ladder;
 mod artwork_local;
+mod artwork_migration;
+mod artwork_poster;
+mod artwork_poster_builders;
+mod artwork_poster_compose;
+mod artwork_poster_glue;
+mod artwork_poster_measure;
+mod artwork_poster_sources;
+mod artwork_poster_tiers;
+mod artwork_provenance;
 mod artwork_queue;
 mod audio;
 mod auto_update;
 mod auto_update_verify;
 mod command_manifest;
+mod companion_base_lookup;
+mod companion_commands;
+mod companion_store;
 mod features;
 mod first_seen;
 mod guard_commands;
@@ -34,6 +46,7 @@ mod media_online;
 mod network_path_commands;
 mod p8_features;
 mod playtime;
+mod runtime_path;
 mod self_test;
 mod settings_commands;
 mod settings_fields;
@@ -76,6 +89,7 @@ fn main() {
     if let Some(code) = shell_cli::handle_early_flags(&args) {
         std::process::exit(code);
     }
+    runtime_path::log_startup_path_if_unexpected();
     let mut startup_target = None;
     let mut index = 0;
     while index < args.len() {
@@ -116,6 +130,7 @@ fn main() {
         // that scope and the frontend converts them with
         // `convertFileSrc`.
         .setup(move |app| {
+            artwork_migration::run_once(&FeaturesConfig::resolve_data_dir());
             tray_hotkey::init(app.handle(), &features_for_setup);
             Ok(())
         })
@@ -163,6 +178,8 @@ fn main() {
             library_commands::get_imported_playtime,
             library_commands::get_local_game_art,
             artwork_commands::get_card_artwork,
+            companion_commands::get_companions,
+            companion_commands::unlink_companion,
             artwork_hero::get_hero_artwork,
             artwork_local::get_local_source_art,
             icon_commands::get_game_icon,

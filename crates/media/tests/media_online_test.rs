@@ -92,8 +92,9 @@ fn igdb_first_merges_metadata_per_field_art_and_reuses_stored_ids() {
         assert!(!matches!(lower.as_str(), "authorization" | "client-id"));
     }
 
-    // Stored ids persist permanently: clear the success cache, keep media_ids,
-    // and a fresh resolver calls only /v1/game/{id} and /v1/sgdb/art/{id}.
+    // Stored ids persist permanently and are re-verified before art fetch:
+    // IGDB stored id uses /v1/game/{id} title gate; SGDB art has no title so
+    // non-manual stored ids re-verify via /v1/sgdb/match title search first.
     let paths = radial_media::cache::MediaPaths::from_dir(dir.clone());
     std::fs::remove_file(&paths.cache_file).unwrap();
     let ids_raw = std::fs::read_to_string(&paths.resolved_ids_file).unwrap();
@@ -111,9 +112,10 @@ fn igdb_first_merges_metadata_per_field_art_and_reuses_stored_ids() {
     );
     assert_eq!(
         transport.count("/v1/sgdb/match"),
-        before_sgdb_match,
-        "no second SGDB search"
+        before_sgdb_match + 1,
+        "SGDB stored id re-verified by title match before art fetch"
     );
+    assert!(transport.count("/v1/sgdb/art/55") >= 2);
     assert_eq!(transport.count("/v1/game/42"), before_game + 1);
     let _ = std::fs::remove_dir_all(&dir);
 }

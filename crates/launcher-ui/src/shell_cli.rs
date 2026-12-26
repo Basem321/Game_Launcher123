@@ -84,11 +84,15 @@ pub fn handle_early_flags(args: &[String]) -> Option<i32> {
         return Some(0);
     }
     if has("--version") || has("-v") {
-        message_box(
-            &format!("Radial Launcher v{}", env!("CARGO_PKG_VERSION")),
-            "Radial Launcher",
-            false,
+        let text = format!(
+            "Radial Launcher v{}\nBuild: {}\nMatcher migration: v{}\nCanonical path: {}",
+            env!("CARGO_PKG_VERSION"),
+            env!("RADIAL_BUILD_STAMP"),
+            radial_media::migration::MIGRATION_VERSION,
+            crate::runtime_path::canonical_launcher_exe().display()
         );
+        println!("{text}");
+        message_box(&text, "Radial Launcher", false);
         return Some(0);
     }
     if has("--generate") {

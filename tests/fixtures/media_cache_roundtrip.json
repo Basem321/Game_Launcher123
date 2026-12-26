@@ -17,7 +17,7 @@
       "LocalHeroPath": "",
       "LocalLogoPath": "",
       "CachedAt": "2026-12-01T10:00:00.000Z",
-      "LookupVersion": 6,
+      "LookupVersion": 8,
       "BackgroundCandidates": [
         {
           "Url": "https://cdn.example.invalid/hero.jpg",
@@ -63,7 +63,7 @@
       "Confidence": 1.0,
       "Method": "ManualOverride",
       "CachedAt": "2026-12-01T10:00:00.000Z",
-      "ResolverVersion": 2
+      "ResolverVersion": 3
     }
   }
 }

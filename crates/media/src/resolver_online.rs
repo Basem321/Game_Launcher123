@@ -108,9 +108,14 @@ impl<'a> MediaResolver<'a> {
                 &endpoints,
             )
         });
-        if !merged.igdb_game_id.is_empty()
-            && self.resolved_ids.set_igdb(cache_key, &merged.igdb_game_id)
+        let mut ids_changed = self.resolved_ids.set_igdb(cache_key, &merged.igdb_game_id);
+        if merged.igdb_game_id.trim().is_empty()
+            && igdb_ov.as_deref().is_none_or(|s| s.trim().is_empty())
+            && stored.as_deref().is_some_and(|s| !s.trim().is_empty())
         {
+            ids_changed |= self.resolved_ids.clear_igdb(cache_key);
+        }
+        if ids_changed {
             let _ = self.resolved_ids.save(&self.paths.resolved_ids_file);
         }
     }
@@ -179,11 +184,16 @@ impl<'a> MediaResolver<'a> {
                 &circuit,
             )
         });
-        if !merged.steam_grid_db_game_id.is_empty()
-            && self
-                .resolved_ids
-                .set_sgdb(cache_key, &merged.steam_grid_db_game_id)
+        let mut ids_changed = self
+            .resolved_ids
+            .set_sgdb(cache_key, &merged.steam_grid_db_game_id);
+        if merged.steam_grid_db_game_id.trim().is_empty()
+            && sgdb_ov.as_deref().is_none_or(|s| s.trim().is_empty())
+            && stored.as_deref().is_some_and(|s| !s.trim().is_empty())
         {
+            ids_changed |= self.resolved_ids.clear_sgdb(cache_key);
+        }
+        if ids_changed {
             let _ = self.resolved_ids.save(&self.paths.resolved_ids_file);
         }
     }

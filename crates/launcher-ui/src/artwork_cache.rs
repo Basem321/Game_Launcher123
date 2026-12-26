@@ -1,20 +1,6 @@
 //! Authoritative card-artwork cache association (BUG-A).
-//!
-//! The `<stem>.json` sidecar is the ONLY lookup key for a cached
-//! original: it records the exact `originalFile` name and the
-//! `matchKey` (provider + id) that produced it. Extension scans are
-//! gone, so a newly downloaded PNG can never be shadowed by an old
-//! JPEG. Originals are content-addressed (`<stem>-<sha16>.<ext>`)
-//! and never overwritten or deleted, so a Fix Match download
-//! preserves earlier artwork while making it unreachable.
-//!
-//! A sidecar whose `matchKey` differs from the game's current
-//! effective match is invalidated (sidecar removed, originals kept)
-//! and resolution continues to the new source. All association
-//! reads/writes for one stem are serialized by `stem_lock`, which
-//! `save_game_override_sync` also takes before changing overrides —
-//! an in-flight old-match download can therefore never resurrect a
-//! stale sidecar after Fix Match.
+//! `<stem>.json` names the exact `originalFile` and `matchKey`; content-addressed
+//! originals are never deleted. Associations are serialized by `stem_lock`.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -34,18 +20,47 @@ pub(crate) fn stem_lock(stem: &str) -> Arc<Mutex<()>> {
         .clone()
 }
 
-/// v3 records validated dimensions and the manual flag (one recheck for legacy landscapes).
+/// v3 records validated dimensions and the manual flag; `tier` (0 = legacy)
+/// records the 6-tier poster pipeline tier.
 pub(crate) const SIDECAR_VERSION: u64 = 3;
 
 pub(crate) use super::identity::{match_key_for, override_match_key_in};
 
-#[derive(Debug, Clone)]
+fn default_version() -> u64 {
+    1
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ArtworkSidecar {
     pub match_key: String,
     pub original_file: String,
+    #[serde(default = "default_version")]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub version: u64,
+    #[serde(default)]
     pub source_url: String,
+    #[serde(default)]
     pub manual: bool,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+    #[serde(default)]
+    pub artwork_type: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub tier: u8,
+    #[serde(default)]
+    pub origin: String,
+    #[serde(default)]
+    pub logo_file: String,
+    #[serde(default)]
+    pub dominant_color: String,
+    #[serde(default)]
+    pub inherited_from: String,
+    #[serde(skip)]
     pub is_landscape: bool,
 }
 
@@ -63,59 +78,47 @@ fn safe_file_name(name: &str) -> bool {
         && Path::new(name).components().count() == 1
 }
 
+#[cfg(test)]
 pub(super) fn read_json(dir: &Path, stem: &str) -> Option<serde_json::Value> {
     let raw = std::fs::read_to_string(sidecar_path(dir, stem)).ok()?;
     serde_json::from_str(&raw).ok()
 }
 
 pub(crate) fn read_sidecar(dir: &Path, stem: &str) -> Option<ArtworkSidecar> {
-    let value = read_json(dir, stem)?;
-    let match_key = value.get("matchKey")?.as_str()?.trim().to_owned();
-    let original_file = value.get("originalFile")?.as_str()?.trim().to_owned();
-    if match_key.is_empty() || !safe_file_name(&original_file) {
+    let raw = std::fs::read_to_string(sidecar_path(dir, stem)).ok()?;
+    let mut sidecar: ArtworkSidecar = serde_json::from_str(&raw).ok()?;
+    sidecar.match_key = sidecar.match_key.trim().to_owned();
+    sidecar.original_file = sidecar.original_file.trim().to_owned();
+    sidecar.source_url = sidecar.source_url.trim().to_owned();
+    if sidecar.match_key.is_empty() || !safe_file_name(&sidecar.original_file) {
         return None;
     }
-    let version = value.get("version").and_then(|v| v.as_u64()).unwrap_or(1);
-    let source_url = value
-        .get("sourceUrl")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_owned();
-    let width = value.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-    let height = value.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-    let manual = value
-        .get("manual")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let is_landscape =
-        super::candidates::stored_is_landscape(dir, &original_file, width, height, &source_url)
-            .unwrap_or_else(|| {
-                value.get("artworkType").and_then(|v| v.as_str()) == Some("landscape")
-            });
-    Some(ArtworkSidecar {
-        match_key,
-        original_file,
-        version,
-        source_url,
-        manual,
-        is_landscape,
-    })
+    if !sidecar.logo_file.is_empty() && !safe_file_name(&sidecar.logo_file) {
+        return None;
+    }
+    sidecar.is_landscape = super::candidates::stored_is_landscape(
+        dir,
+        &sidecar.original_file,
+        sidecar.width,
+        sidecar.height,
+        &sidecar.source_url,
+    )
+    .unwrap_or(sidecar.artwork_type == "landscape");
+    Some(sidecar)
 }
 
-/// True when an older non-manual sidecar cached landscape art for
-/// the current match and has not yet been rechecked for a portrait.
+/// True for ANY non-manual sidecar holding landscape art for the current
+/// match: always eligible for non-destructive portrait rechecks.
+#[cfg(test)]
 pub(crate) fn is_legacy_landscape_sidecar(dir: &Path, stem: &str, match_key: &str) -> bool {
     let Some(sidecar) = read_sidecar(dir, stem) else {
         return false;
     };
-    sidecar.match_key == match_key
-        && !sidecar.manual
-        && sidecar.version < SIDECAR_VERSION
-        && sidecar.is_landscape
+    sidecar.tier == 0 && sidecar.match_key == match_key && !sidecar.manual && sidecar.is_landscape
 }
 
 /// Mark a legacy association final (v3; `manual` records an explicit Fix Match).
+#[cfg(test)]
 pub(crate) fn mark_sidecar_final(dir: &Path, stem: &str, match_key: &str, manual: bool) -> bool {
     let Some(mut value) = read_json(dir, stem) else {
         return false;
@@ -179,25 +182,21 @@ pub(crate) fn store_original(
 
 /// Exact-file cache lookup. Returns the sidecar's original only
 /// when its match key is current and the file still starts with a
-/// supported image signature. A stale/broken sidecar is removed;
-/// originals are never deleted here.
+/// supported image signature. Non-destructive: a stale/mismatched or
+/// unreadable sidecar is never removed here — only a validated new
+/// pick (atomic `write_sidecar_entry`) or an explicit invalidation
+/// replaces it. Originals are never deleted here.
 pub(crate) fn find_cached(dir: &Path, stem: &str, expected_match_key: &str) -> Option<PathBuf> {
-    let Some(sidecar) = read_sidecar(dir, stem) else {
-        if sidecar_path(dir, stem).is_file() {
-            let _ = std::fs::remove_file(sidecar_path(dir, stem));
-        }
-        return None;
-    };
+    let sidecar = read_sidecar(dir, stem)?;
     if sidecar.match_key != expected_match_key {
-        let _ = std::fs::remove_file(sidecar_path(dir, stem));
+        return None;
+    }
+    if !crate::artwork_provenance::sidecar_basic_provenance_ok(&sidecar) {
         return None;
     }
     let candidate = dir.join(&sidecar.original_file);
     let prefix = read_prefix(&candidate, 512)?;
-    if image_extension(&prefix).is_none() {
-        let _ = std::fs::remove_file(sidecar_path(dir, stem));
-        return None;
-    }
+    image_extension(&prefix)?;
     Some(candidate)
 }
 
@@ -251,6 +250,7 @@ pub(crate) fn write_sidecar_sized(
 /// Full association record: dimensions, explicit-choice flag and schema
 /// version (v2 is only written for landscape picks awaiting a recheck).
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) fn write_sidecar_entry(
     dir: &Path,
     stem: &str,

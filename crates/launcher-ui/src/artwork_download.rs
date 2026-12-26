@@ -36,6 +36,7 @@ const ALLOWED_REMOTE_SUFFIXES: &[&str] = &[
 
 const MAX_REDIRECT_HOPS: usize = 3;
 
+#[cfg(test)]
 pub(crate) fn is_remote_candidate(value: &str) -> bool {
     let lower = value.trim().to_ascii_lowercase();
     lower.starts_with("http://") || lower.starts_with("https://")

@@ -171,6 +171,18 @@ pub(crate) fn resolve_card_media_sync(
     name: &str,
     steam_app_id: &str,
 ) -> radial_media::models::MediaResult {
+    let root = data_dir();
+    if let Some(base) = crate::companion_commands::media_inheritance_base(&root, unique_id) {
+        return resolve_own_card_media_sync(&base.unique_id, &base.name, &base.steam_app_id);
+    }
+    resolve_own_card_media_sync(unique_id, name, steam_app_id)
+}
+
+pub(crate) fn resolve_own_card_media_sync(
+    unique_id: &str,
+    name: &str,
+    steam_app_id: &str,
+) -> radial_media::models::MediaResult {
     let clock = SystemClock;
     let transport = UreqTransport;
     let mut resolver = create_media_resolver(&clock, &transport);
@@ -216,6 +228,19 @@ pub(super) fn resolve_media_for_game(
     steam_app_id: &str,
     rescan: bool,
 ) -> Result<serde_json::Value, String> {
+    if let Some(base) = crate::companion_commands::media_inheritance_base(&data_dir(), unique_id) {
+        let (u, n, a) = (&base.unique_id, &base.name, &base.steam_app_id);
+        return resolve_media_for_game_inner(u, n, a, rescan);
+    }
+    resolve_media_for_game_inner(unique_id, name, steam_app_id, rescan)
+}
+
+fn resolve_media_for_game_inner(
+    unique_id: &str,
+    name: &str,
+    steam_app_id: &str,
+    rescan: bool,
+) -> Result<serde_json::Value, String> {
     let clock = SystemClock;
     let transport = UreqTransport;
     let mut resolver = create_media_resolver(&clock, &transport);
@@ -226,11 +251,14 @@ pub(super) fn resolve_media_for_game(
     };
     if rescan {
         resolver.on_rescan_game(unique_id, cache_key);
-        // Explicit Rescan Media also retries keyless card artwork.
-        crate::artwork_commands::clear_artwork_fail_record(
-            &data_dir().join("artwork"),
-            &crate::artwork_commands::cache_stem(cache_key),
-        );
+        // Non-destructive Rescan: clear ONLY negative failure/retry records so
+        // providers retry immediately; keep existing positive card/hero sidecars
+        // until a valid replacement image actually downloads.
+        let artwork_dir = data_dir().join("artwork");
+        let stem = crate::artwork_commands::cache_stem(cache_key);
+        let hero_dir = artwork_dir.join("hero");
+        let _ = std::fs::remove_file(hero_dir.join(format!("{stem}.retry.json")));
+        crate::artwork_commands::clear_artwork_fail_record(&artwork_dir, &stem);
     }
     let media = resolver.resolve(
         unique_id,

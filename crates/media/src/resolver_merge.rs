@@ -113,3 +113,91 @@ pub(super) fn merge_into(dst: &mut MediaResult, src: MediaResult) {
         dst.steam_grid_db_lookup_result = src.steam_grid_db_lookup_result;
     }
 }
+
+/// True when a resolve produced any usable new data (before previous-cache
+/// fallback fills gaps). A resolve with none is a failure and must stay
+/// retryable instead of freezing preserved cache fields as final.
+pub(super) fn has_new_data(media: &MediaResult) -> bool {
+    media.has_image()
+        || media.has_video()
+        || !media.description.trim().is_empty()
+        || !media.genre.trim().is_empty()
+}
+
+/// Preserve valid fields from a plausible previous cache entry whenever a
+/// re-resolve (migration or Rescan) failed or returned only partial data.
+/// Never overwrites a valid newly-resolved field.
+pub(super) fn preserve_missing_fields(dst: &mut MediaResult, prev: &MediaResult) {
+    let dst_is_local = dst.source.is_empty() || dst.source.eq_ignore_ascii_case("Local");
+    if dst_is_local && !prev.source.trim().is_empty() && !prev.source.eq_ignore_ascii_case("Local")
+    {
+        dst.source = prev.source.clone();
+        if !prev.title.trim().is_empty() {
+            dst.title = prev.title.clone();
+        }
+    }
+    if dst.app_id.trim().is_empty() {
+        dst.app_id = prev.app_id.clone();
+    }
+    if dst.igdb_game_id.trim().is_empty() {
+        dst.igdb_game_id = prev.igdb_game_id.clone();
+    }
+    if dst.igdb_url.trim().is_empty() {
+        dst.igdb_url = prev.igdb_url.clone();
+    }
+    if dst.steam_grid_db_game_id.trim().is_empty() {
+        dst.steam_grid_db_game_id = prev.steam_grid_db_game_id.clone();
+    }
+    if dst.genre.trim().is_empty()
+        || (dst.genre.eq_ignore_ascii_case("Game") && !prev.genre.trim().is_empty())
+    {
+        dst.genre = prev.genre.clone();
+    }
+    if dst.description.trim().is_empty() {
+        dst.description = prev.description.clone();
+    }
+    if !dst.has_image() && prev.has_image() {
+        dst.cover_url = prev.cover_url.clone();
+        dst.hero_url = prev.hero_url.clone();
+        dst.poster_url = prev.poster_url.clone();
+        dst.local_hero_path = prev.local_hero_path.clone();
+        dst.image_source = prev.image_source.clone();
+    } else {
+        if dst.cover_url.trim().is_empty() {
+            dst.cover_url = prev.cover_url.clone();
+        }
+        if dst.hero_url.trim().is_empty() {
+            dst.hero_url = prev.hero_url.clone();
+        }
+        if dst.poster_url.trim().is_empty() {
+            dst.poster_url = prev.poster_url.clone();
+        }
+        if dst.local_hero_path.trim().is_empty() {
+            dst.local_hero_path = prev.local_hero_path.clone();
+        }
+        if dst.image_source.trim().is_empty() && !prev.image_source.trim().is_empty() {
+            dst.image_source = prev.image_source.clone();
+        }
+    }
+    if dst.portrait_candidates.is_empty() && !prev.portrait_candidates.is_empty() {
+        dst.portrait_candidates = prev.portrait_candidates.clone();
+    }
+    if dst.background_candidates.is_empty() && !prev.background_candidates.is_empty() {
+        dst.background_candidates = prev.background_candidates.clone();
+    }
+    if dst.logo_url.trim().is_empty() {
+        dst.logo_url = prev.logo_url.clone();
+    }
+    if dst.local_logo_path.trim().is_empty() {
+        dst.local_logo_path = prev.local_logo_path.clone();
+    }
+    if dst.dominant_color == "#191624" && prev.dominant_color != "#191624" {
+        dst.dominant_color = prev.dominant_color.clone();
+    }
+    if !dst.has_video() && prev.has_video() {
+        dst.video_url = prev.video_url.clone();
+        dst.video_type = prev.video_type.clone();
+        dst.video_source = prev.video_source.clone();
+        dst.video_ids = prev.video_ids.clone();
+    }
+}

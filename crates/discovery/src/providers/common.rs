@@ -191,45 +191,12 @@ fn is_shipping_binary(path: &Path) -> bool {
             .contains("/binaries/win64/")
 }
 
-pub fn is_helper_exe(path: &Path) -> bool {
-    let stem = path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    stem.starts_with("unins")
-        || stem.starts_with("uninstall")
-        || stem.contains("crashhandler")
-        || stem.starts_with("crashreport")
-        || stem.starts_with("bugreport")
-        || stem.starts_with("crashpad")
-        || stem.starts_with("vcredist")
-        || stem.starts_with("easyanticheat")
-        || stem.starts_with("battleye")
-        || stem.starts_with("beservice")
-        || stem.starts_with("belauncher")
-        || stem.contains("prereq")
-        // BUG-073: token-based helper matching — "ShipRepair" is a game,
-        // while UEPrereqSetup_x64 (setup token) is a prerequisite.
-        || stem
-            .split(['_', '-'])
-            .any(|token| {
-                matches!(
-                    token,
-                    "dxsetup"
-                        | "dxwebsetup"
-                        | "setup"
-                        | "install"
-                        | "touchup"
-                        | "cleanup"
-                        | "quicksfv"
-                        | "repair"
-                        | "updater"
-                        | "patcher"
-                        | "helper"
-                )
-            })
-}
+#[path = "filters.rs"]
+mod filters;
+pub use filters::{
+    is_helper_exe, is_own_launcher_path, is_publisher_stub_exe, is_publisher_stub_name,
+    is_publisher_stub_shortcut, registry_entry_is_stub,
+};
 
 pub fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
